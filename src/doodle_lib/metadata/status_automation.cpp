@@ -32,7 +32,7 @@ orm::sql_modify_statement_vector_t run(
         auto l_task_status     = l_sql.get_by_uuid<task_status>(in_status_automation.in_task_status_id_);
         auto l_task_out_status = l_sql.get_by_uuid<task_status>(in_status_automation.out_task_status_id_);
         auto l_comment         = std::make_shared<comment>(comment{
-            .object_id_ = l_task->uuid_id_,
+            .task_id_  = l_task->uuid_id_,
             .text_ = fmt::format("自动化任务 {} 更改触发, 设置状态 {} ", l_task_type.name_, l_task_out_status.name_),
             .task_status_id_ = l_task_status.uuid_id_,
             .person_id_      = in_person_id,

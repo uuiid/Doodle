@@ -1,4 +1,4 @@
-﻿//
+//
 // Created by TD on 2021/5/18.
 //
 
@@ -29,8 +29,7 @@ struct comment_acknoledgments {
 struct DOODLE_CORE_API comment {
   DOODLE_BASE_FIELDS();
   std::int32_t shotgun_id_;
-  uuid object_id_; // 关联对象ID 实体ID
-  std::string object_type_{"Task"};
+  uuid task_id_;
   std::string text_;
   nlohmann::json data_;
   nlohmann::json replies_{nlohmann::json::array()};
@@ -57,7 +56,7 @@ struct DOODLE_CORE_API comment {
     return std::tuple{
         std::pair{"text", &comment::text_},                       //
         std::pair{"task_status_id", &comment::task_status_id_},   //
-        std::pair{"object_id", &comment::object_id_},             //
+        std::pair{"task_id", &comment::task_id_},                 //
         std::pair{"checklist", &comment::checklist_},             //
     };
   }
@@ -66,8 +65,7 @@ struct DOODLE_CORE_API comment {
   friend void to_json(nlohmann::json& j, const comment& p) {
     j["id"]                  = p.uuid_id_;
     j["shotgun_id"]          = p.shotgun_id_;
-    j["object_id"]           = p.object_id_;
-    j["object_type"]         = p.object_type_;
+    j["task_id"]             = p.task_id_;
     j["text"]                = p.text_;
     j["data"]                = p.data_;
     j["replies"]             = p.replies_;
@@ -99,7 +97,7 @@ struct DOODLE_CORE_API comment {
         p.text_ = fmt::to_string(l_c.get<std::double_t>());
     }
     if (j.contains("task_status_id")) j.at("task_status_id").get_to(p.task_status_id_);
-    if (j.contains("object_id")) j.at("object_id").get_to(p.object_id_);
+    if (j.contains("object_id")) j.at("object_id").get_to(p.task_id_);
     if (j.contains("text")) j.at("text").get_to(p.text_);
   }
 };

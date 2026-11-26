@@ -122,8 +122,7 @@ void to_json(nlohmann::json& j, const get_comments_t::attachment_files_t& p) {
 void to_json(nlohmann::json& j, const get_comments_t& p) {
   j["id"]                  = p.uuid_id_;
   j["shotgun_id"]          = p.shotgun_id_;
-  j["object_id"]           = p.object_id_;
-  j["object_type"]         = p.object_type_;
+  j["task_id"]             = p.task_id_;
   j["text"]                = p.text_;
   j["data"]                = p.data_;
   j["replies"]             = p.replies_;

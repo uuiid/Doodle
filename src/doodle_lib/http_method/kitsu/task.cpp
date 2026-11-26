@@ -37,9 +37,9 @@ auto get_todo_post_process(std::vector<todo_t>& in_todos) {
     for (auto&& i : select(l_sql)
                         .columns(object<comment>())
                         .from<comment>()
-                        .where(c(&comment::object_id_).in(l_task_ids))
+                        .where(c(&comment::task_id_).in(l_task_ids))
                         .order_by (&comment::created_at_)()) {
-      if (!l_map_comm.contains(i.object_id_)) l_map_comm[i.object_id_] = i;
+      if (!l_map_comm.contains(i.task_id_)) l_map_comm[i.task_id_] = i;
     }
 
     for (auto& i : in_todos) {
@@ -281,7 +281,7 @@ auto get_comments(const uuid& in_task_id) {
   auto l_comm = select(l_sql)
                     .columns(object<comment>())
                     .from<comment>()
-                    .where(c(&comment::object_id_) == in_task_id)
+                    .where(c(&comment::task_id_) == in_task_id)
                     .order_by(&comment::created_at_, false)()
                     .to_vector<comment>();
 
@@ -399,8 +399,7 @@ auto get_comments(const uuid& in_task_id) {
     get_comments_t l_comment{
         .uuid_id_         = l_c.uuid_id_,
         .shotgun_id_      = l_c.shotgun_id_,
-        .object_id_       = l_c.object_id_,
-        .object_type_     = l_c.object_type_,
+        .task_id_         = l_c.task_id_,
         .text_            = l_c.text_,
         .data_            = l_c.data_,
         .replies_         = l_c.replies_,

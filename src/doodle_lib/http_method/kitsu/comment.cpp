@@ -27,11 +27,11 @@
 namespace doodle::http {
 namespace {
 
-std::vector<uuid> get_comment_object_ids_by_comment_id(const uuid& in_comment_id) {
+std::vector<uuid> get_comment_task_ids_by_comment_id(const uuid& in_comment_id) {
   auto l_sql = get_sqlite_database();
   using namespace orm;
   return select(l_sql)
-      .columns(&comment::object_id_)
+      .columns(&comment::task_id_)
       .from<comment>()
       .where(c(&comment::uuid_id_) == in_comment_id)()
       .to_vector();
@@ -71,10 +71,10 @@ create_comment_result create_comment(
 
   in_comment->person_id_ = in_person->person_.uuid_id_;
 
-  if (!in_task_id.is_nil()) in_comment->object_id_ = in_task_id;
+  if (!in_task_id.is_nil()) in_comment->task_id_ = in_task_id;
 
   auto l_sql  = get_sqlite_database();
-  auto l_task = in_task ? in_task : std::make_shared<task>(l_sql.get_by_uuid<task>(in_comment->object_id_));
+  auto l_task = in_task ? in_task : std::make_shared<task>(l_sql.get_by_uuid<task>(in_comment->task_id_));
 
   if (in_comment->task_status_id_.is_nil()) in_comment->task_status_id_ = l_task->task_status_id_;
 
@@ -149,7 +149,7 @@ create_comment_result create_comment(
 
     l_deferred_broadcasts.emplace_back(
         socket_io::broadcast_deferred(
-            socket_io::task_update_broadcast_t{.task_id_ = in_comment->object_id_, .project_id_ = l_task->project_id_}
+            socket_io::task_update_broadcast_t{.task_id_ = in_comment->task_id_, .project_id_ = l_task->project_id_}
         )
     );
 
@@ -158,7 +158,7 @@ create_comment_result create_comment(
       l_deferred_broadcasts.emplace_back(
           socket_io::broadcast_deferred(
               socket_io::task_status_change_broadcast_t{
-                  .task_id_                 = in_comment->object_id_,
+                  .task_id_                 = in_comment->task_id_,
                   .new_task_status_id_      = l_task_status.uuid_id_,
                   .previous_task_status_id_ = l_task_status.uuid_id_,
                   .person_id_               = in_comment->person_id_,
@@ -211,7 +211,7 @@ create_comment_result create_comment(
       socket_io::broadcast_deferred(
           socket_io::comment_new_broadcast_t{
               .comment_id_     = in_comment->uuid_id_,
-              .task_id_        = in_comment->object_id_,
+              .task_id_        = in_comment->task_id_,
               .task_status_id_ = in_comment->task_status_id_,
               .project_id_     = l_task->project_id_
           }
@@ -335,7 +335,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_tasks_comments_ack, post) {
       person_.person_.get_full_name(), comment_id_
   );
 
-  auto l_task_id = get_comment_object_ids_by_comment_id(comment_id_);
+  auto l_task_id = get_comment_task_ids_by_comment_id(comment_id_);
 
   if (l_task_id.empty())
     throw_exception(

@@ -178,8 +178,7 @@ struct todo_t {
 struct get_comments_t {
   decltype(comment::uuid_id_) uuid_id_;
   decltype(comment::shotgun_id_) shotgun_id_;
-  decltype(comment::object_id_) object_id_;
-  decltype(comment::object_type_) object_type_;
+  decltype(comment::task_id_) task_id_;
   decltype(comment::text_) text_;
   decltype(comment::data_) data_;
   decltype(comment::replies_) replies_;

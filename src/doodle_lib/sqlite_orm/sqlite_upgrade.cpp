@@ -112,6 +112,7 @@ struct upgrade_3_t : sqlite_upgrade {
 
       l_s.sync_schema();
       l_s.rebuild_table<seedance2::ai_category>();
+      l_s.rebuild_table<comment>();
 
       l_s.exec(R"(UPDATE "sqlite_sequence" SET "seq" = 0 WHERE "name" = "seedance2_ai_category";)");
       l_g.commit();

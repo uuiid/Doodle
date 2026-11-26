@@ -185,7 +185,7 @@ std::vector<attachment_file> get_attachment_files_by_comment_id_and_task_id(cons
   auto l_sql = get_sqlite_database();
   using namespace orm;
   auto l_comment_ids =
-      select(l_sql).columns(&comment::uuid_id_).from<comment>().where(c(&comment::object_id_) == in_task_id);
+      select(l_sql).columns(&comment::uuid_id_).from<comment>().where(c(&comment::task_id_) == in_task_id);
   return select(l_sql)
       .columns(object<attachment_file>())
       .from<attachment_file>()

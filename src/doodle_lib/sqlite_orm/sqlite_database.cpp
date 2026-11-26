@@ -702,8 +702,7 @@ void sqlite_storage::regs_all() {
       .add_column("id", &comment::id_, primary_key(), autoincrement())
       .add_column("uuid", &comment::uuid_id_, unique(), not_null())
       .add_column("shotgun_id", &comment::shotgun_id_)
-      .add_column("object_id", &comment::object_id_, not_null())
-      .add_column("object_type", &comment::object_type_, not_null())
+      .add_column("task_id", &comment::task_id_, not_null())
       .add_column("text", &comment::text_)
       .add_column("data", &comment::data_)
       .add_column("replies", &comment::replies_)
@@ -724,11 +723,10 @@ void sqlite_storage::regs_all() {
       .add_foreign_key(&comment::person_id_, &person::uuid_id_, foreign_key_action::no_action)
       .add_foreign_key(&comment::editor_id_, &person::uuid_id_, foreign_key_action::set_null)
       .add_foreign_key(&comment::preview_file_id_, &preview_file::uuid_id_, foreign_key_action::set_null)
-      // comment.object_id 是配合 object_type 的关联对象 ID, 实际指向 task (object_type 默认即为 "Task").
-      // 原先是 REFERENCES entity(uuid), 但真实数据中没有一行 object_id 能匹配 entity.uuid,
-      // 该外键对全部数据都不成立, 已修正为指向 task.
-      .add_foreign_key(&comment::object_id_, &task::uuid_id_, foreign_key_action::cascade)
-      .add_index(&comment::object_type_);
+      // comment.task_id 就是评论挂在哪个任务上. 原先是 (object_id, object_type) 这组"多类型引用",
+      // 但真实库里 object_type 全是 'Task', object_id 也 100% 指向 task, 没有任何一行是别的类型;
+      // 按 object_type 分派的路由从未落地, 而它带来的只有一列冗余数据加一棵只有一个 key 的索引.
+      .add_foreign_key(&comment::task_id_, &task::uuid_id_, foreign_key_action::cascade);
 
   reg_table<task>("task")
       .add_column("id", &task::id_, primary_key(), autoincrement())
@@ -1995,7 +1993,7 @@ std::optional<comment> sqlite_database::get_last_comment(const uuid& in_task_id)
   return select(*this)
       .columns(object<comment>())
       .from<comment>()
-      .where(c(&comment::object_id_) == in_task_id)
+      .where(c(&comment::task_id_) == in_task_id)
       .order_by(&comment::created_at_, false)
       .limit(1)()
       .to_optional();
