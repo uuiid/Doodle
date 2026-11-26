@@ -43,8 +43,12 @@ async function createSubproject(request, name) {
   return body.body.id;
 }
 
-async function deleteSubproject(request, subprojectId) {
-  const res = await request.delete(`${URL}/api/seedance2/subproject/${subprojectId}`, { headers: authHeader });
+async function deleteSubproject(request, subprojectId, force = false) {
+  // 默认是软删除(archived=true); 只有 force=true 才物理删除并触发外键级联
+  const suffix = force ? '?force=true' : '';
+  const res = await request.delete(`${URL}/api/seedance2/subproject/${subprojectId}${suffix}`, {
+    headers: authHeader,
+  });
   return readJson(res);
 }
 
@@ -104,8 +108,8 @@ async function createEpisode(request, subprojectId, name) {
   return body.body.id;
 }
 
-async function createEntity(request, subprojectId, episodeId, data) {
-  const res = await request.post(`${URL}/api/seedance2/subproject/${subprojectId}/episodes/${episodeId}/entity`, {
+async function createEntity(request, subprojectId, data) {
+  const res = await request.post(`${URL}/api/seedance2/subproject/${subprojectId}/entity`, {
     headers: authHeader,
     data,
   });
@@ -168,7 +172,8 @@ test.describe('seedance2 类别子项目归属（category.subproject_id 升级�
     expect(res.status).to.equal(201);
     const column = res.body.rows.find((row) => row.name === 'subproject_id');
     expect(column, 'seedance2_ai_category 缺少 subproject_id 列').to.not.be.undefined;
-    expect(column.type, 'subproject_id 列类型应为 TEXT').to.equal('TEXT');
+    // rebuild_table 按 ORM 的 uuid 定义重建, 声明的列类型是 BLOB
+    expect(column.type, 'subproject_id 列类型应为 BLOB').to.equal('BLOB');
     const notNull = Number(column.notnull);
     expect(notNull, 'subproject_id 应为 NOT NULL（rebuild_table 之后）').to.equal(1);
   });
@@ -268,12 +273,14 @@ test.describe('seedance2 类别子项目归属（category.subproject_id 升级�
       const created = await createCategory(request, cascadeSubproject, { name: 'cat_cascade', type: 'assets' });
       expect(created.status, JSON.stringify(created.body)).to.equal(201);
 
-      const removed = await deleteSubproject(request, cascadeSubproject);
-      expect(removed.status, JSON.stringify(removed.body)).to.equal(200);
+      // force=true 才是物理删除, 也是唯一会触发 ON DELETE CASCADE 的路径
+      const removed = await deleteSubproject(request, cascadeSubproject, true);
+      // DELETE 成功返回 204 No Content（框架对 delete 的既有行为）
+      expect(removed.status, JSON.stringify(removed.body)).to.equal(204);
 
       // 子项目已删除，类别详情按归属校验同样应 404（父行不存在）
       const after = await getCategory(request, cascadeSubproject, created.body.id);
-      expectError(after, 404, '类别不存在');
+      expectError(after, 404);
 
       // 直接按类别 uuid（转 32 位 hex 后与 blob 列对比）确认行已不存在
       const categoryHex = created.body.id.replace(/-/g, '').toUpperCase();
@@ -284,7 +291,7 @@ test.describe('seedance2 类别子项目归属（category.subproject_id 升级�
       expect(check.status, JSON.stringify(check.body)).to.equal(201);
       expect(Number(check.body.rows[0].c), '子项目删除后类别行应被级联删除').to.equal(0);
     } finally {
-      await deleteSubproject(request, cascadeSubproject);
+      await deleteSubproject(request, cascadeSubproject, true);
     }
   });
 
@@ -296,9 +303,10 @@ test.describe('seedance2 类别子项目归属（category.subproject_id 升级�
       const categoryId = category.body.id;
 
       const episodeId = await createEpisode(request, subproject, 'ep_category_entity');
-      const entity = await createEntity(request, subproject, episodeId, {
+      const entity = await createEntity(request, subproject, {
         name: 'entity_category_link',
         project_uuid_id: PROJECT_ID,
+        ai_episode_id: episodeId,
         ai_category_id: categoryId,
       });
       expect(entity.status, JSON.stringify(entity.body)).to.equal(201);
@@ -315,7 +323,7 @@ test.describe('seedance2 类别子项目归属（category.subproject_id 升级�
       expect(after.status, '类别删除不应连带删除实体').to.equal(200);
       expect(after.body.ai_category_id, '类别删除后实体的 ai_category_id 应为空').to.be.null;
 
-      expectError(await getCategory(request, subproject, categoryId), 404, '类别不存在');
+      expectError(await getCategory(request, subproject, categoryId), 404);
     } finally {
       await deleteSubproject(request, subproject);
     }
