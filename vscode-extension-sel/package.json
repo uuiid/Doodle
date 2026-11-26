@@ -23,7 +23,8 @@
   "activationEvents": [
     "onCommand:dshSel.sendSelection",
     "onCommand:dshSel.getBranchName",
-    "onCommand:dshSel.inspectBranch"
+    "onCommand:dshSel.inspectBranch",
+    "onCommand:dshSel.showLog"
   ],
   "contributes": {
     "commands": [
@@ -45,6 +46,11 @@
       {
         "command": "dshSel.inspectBranch",
         "title": "诊断 Git 分支取值",
+        "category": "DSH"
+      },
+      {
+        "command": "dshSel.showLog",
+        "title": "打开输出日志（DSH Selection Bridge）",
         "category": "DSH"
       }
     ],
@@ -89,6 +95,19 @@
           "type": "boolean",
           "default": true,
           "description": "是否在路径后附加起始行/结束行。"
+        },
+        "dshSel.branchSource": {
+          "type": "string",
+          "enum": [
+            "git-command",
+            "git-extension"
+          ],
+          "enumDescriptions": [
+            "以 `git -C <工作区> rev-parse --abbrev-ref HEAD` 为准（与 build_script/build/set_env.ps1、CMakePresets 的 DOODLE_GIT_BRANCH 同源，默认）",
+            "以 VS Code 内置 Git 扩展的 HEAD.name 为准（按本窗口仓库匹配，取不到时才退回 git 命令）"
+          ],
+          "default": "git-command",
+          "description": "命令 dshSel.getBranchName 的分支取值来源。多窗口/多 worktree 时建议保持默认 git-command。"
         }
       }
     }
