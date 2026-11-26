@@ -111,7 +111,6 @@ struct upgrade_3_t : sqlite_upgrade {
       .where(c(&seedance2::ai_generate_entity::ai_category_id_) != nullptr)();
       delete_from(l_s).from<seedance2::ai_category>().where(c(&seedance2::ai_category::subproject_id_) == nullptr)();
       
-      l_s.sync_schema();
       l_s.rebuild_table<seedance2::ai_category>();
       l_s.rename_column("comment", "object_id", "task_id");
       l_s.rebuild_table<comment>();
