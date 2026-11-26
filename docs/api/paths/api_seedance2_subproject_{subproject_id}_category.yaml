@@ -2,7 +2,10 @@ get:
   tags:
     - AI实体类别
   summary: 获取子项目下的实体类别列表
-  description: 返回指定子项目下的所有 AI 实体类别，子项目成员可查看
+  description: |
+    返回**指定子项目下**的所有 AI 实体类别，子项目成员可查看。
+
+    `subproject_id` 只用于鉴权，但返回结果按类别的 `subproject_id` 过滤——不会带出其它子项目的类别。
   parameters:
     - name: subproject_id
       in: path
@@ -25,7 +28,11 @@ post:
   tags:
     - AI实体类别
   summary: 创建 AI 实体类别
-  description: 制片及以上权限（非外包）可创建。类别用于对 AI 生成实体进行分组管理
+  description: |
+    制片及以上权限（非外包）可创建。类别用于对 AI 生成实体进行分组管理。
+
+    新类别的归属**只由 URL 里的 `subproject_id` 决定**：请求体里带 `subproject_id` 会被忽略并覆盖，
+    无法把类别创建到别的子项目下。
   parameters:
     - name: subproject_id
       in: path

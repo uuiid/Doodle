@@ -2,6 +2,10 @@ get:
   tags:
     - AI实体类别
   summary: 获取类别详情
+  description: |
+    返回指定类别的详情，子项目成员可查看。
+
+    类别必须属于 URL 里的 `subproject_id`，否则返回 404（不区分“类别不存在”和“属于别的子项目”，避免泄露）。
   parameters:
     - name: subproject_id
       in: path
@@ -22,13 +26,19 @@ get:
         application/json:
           schema:
             $ref: ../components/schemas/AiCategory.yaml
+    '404':
+      description: 类别不存在，或不属于该子项目
   security:
     - bearerAuth: []
 put:
   tags:
     - AI实体类别
   summary: 更新类别
-  description: 制片及以上权限（非外包）可更新。可更新字段：name, description, type
+  description: |
+    制片及以上权限（非外包）可更新。可更新字段：name, description, type
+
+    - 类别必须属于 URL 里的 `subproject_id`，否则返回 404
+    - 请求体里的 `subproject_id` 会被忽略，**类别归属不可修改**
   parameters:
     - name: subproject_id
       in: path
@@ -68,13 +78,18 @@ put:
         application/json:
           schema:
             $ref: ../components/schemas/AiCategory.yaml
+    '404':
+      description: 类别不存在，或不属于该子项目
   security:
     - bearerAuth: []
 delete:
   tags:
     - AI实体类别
   summary: 删除类别
-  description: 制片及以上权限（非外包）可删除。删除时会将该类别下所有实体的 ai_category_id 置空
+  description: |
+    制片及以上权限（非外包）可删除。删除时会将该类别下所有实体的 `ai_category_id` 置空（实体本身保留）。
+
+    类别必须属于 URL 里的 `subproject_id`，否则返回 404。删除子项目（`?force=true` 硬删除）时，其下类别按外键级联删除。
   parameters:
     - name: subproject_id
       in: path
@@ -89,9 +104,9 @@ delete:
         type: string
         format: uuid
   responses:
-    '204':
-      description: 删除成功
-    '400':
-      description: 类别不存在
+    '200':
+      description: 删除成功，返回包含 category_id 的对象
+    '404':
+      description: 类别不存在，或不属于该子项目
   security:
     - bearerAuth: []

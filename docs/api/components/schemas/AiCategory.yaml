@@ -18,3 +18,7 @@ properties:
       - shot
       - assets
     description: 类别类型（必填）。shot - 镜头类别, assets - 素材类别
+  subproject_id:
+    type: string
+    format: uuid
+    description: 所属子项目（必填，由 URL 中的 `subproject_id` 决定，请求体里的同名键会被覆盖且不可修改）。删除该子项目时本类别级联删除
