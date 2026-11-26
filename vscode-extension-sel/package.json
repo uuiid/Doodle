@@ -22,7 +22,8 @@
   "main": "./extension.js",
   "activationEvents": [
     "onCommand:dshSel.sendSelection",
-    "onCommand:dshSel.getBranchName"
+    "onCommand:dshSel.getBranchName",
+    "onCommand:dshSel.inspectBranch"
   ],
   "contributes": {
     "commands": [
@@ -39,6 +40,11 @@
       {
         "command": "dshSel.getBranchName",
         "title": "获取当前 Git 分支名",
+        "category": "DSH"
+      },
+      {
+        "command": "dshSel.inspectBranch",
+        "title": "诊断 Git 分支取值",
         "category": "DSH"
       }
     ],

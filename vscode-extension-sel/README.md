@@ -28,6 +28,7 @@ DSH 输入框光标处出现：
 | `dshSel.sendSelection` | 推送当前选区 |
 | `dshSel.checkEndpoint` | 探测 DSH 端点是否可达，并报告待取条数 |
 | `dshSel.getBranchName` | 返回当前 git 分支名（供 `${command:...}` 变量展开）|
+| `dshSel.inspectBranch` | 弹窗显示诊断信息：本窗口工作区、`git` 命令读到的分支、最终取值、以及共享 Git 扩展里每个仓库的 HEAD |
 
 ### 在变量里取当前 git 分支
 
@@ -39,6 +40,7 @@ VS Code 的内置变量里没有「当前 git 分支」，所以新建构建目�
 ```
 
 - 分支名取自 VS Code 内置 Git 扩展的 `HEAD.name`；内置 Git 扩展不可用时退回执行 `git rev-parse --abbrev-ref HEAD`，detached HEAD 时返回短 commit hash。
+- 内置 Git 扩展是**全进程共享**的：开了三个窗口就有三个仓库。因此本命令**先按当前窗口**挑仓库（优先活动编辑器所在目录，其次工作区文件夹，取最深的包含它的仓库），并且**以 `git -C <该目录> rev-parse` 的结果为准**——Git 扩展的 HEAD 与命令读到的分支不一致时（侧边栏还没刷新等）不回落到 Git 扩展的值。
 - 与 [CMakePresets.json](../CMakePresets.json) 中 `binaryDir` 的 `${sourceParentDir}/build/$env{DOODLE_GIT_BRANCH}/${presetName}` 用的是同一个分支名。
 - 分支名匹配仓库 `master` 等纯名；分支里有 `/`（如 `feature/x`）时展开成嵌套目录，与构建脚本一致。
 - 该命令**不是**给命令面板用的，也不弹通知；展开失败（工作区不是 git 仓库 / 无 git）时返回 `${workspaceFolder}` 并弹出错误提示。

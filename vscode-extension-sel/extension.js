@@ -122,16 +122,7 @@ function firstExistingDirectory(candidates) {
   return null
 }
 
-function fallbackBranch() {
-  const folders = []
-  if (vscode.workspace.workspaceFolders) {
-    for (const folder of vscode.workspace.workspaceFolders) folders.push(folder.uri.fsPath)
-  }
-  let directory = firstExistingDirectory(folders)
-  if (!directory) {
-    const active = vscode.window.activeTextEditor
-    directory = active ? path.dirname(active.document.uri.fsPath) : process.cwd()
-  }
+function branchAt(directory) {
   let branch = ''
   try {
     branch = git(directory, 'rev-parse', '--abbrev-ref', 'HEAD')
@@ -148,34 +139,113 @@ function fallbackBranch() {
   return branch
 }
 
-let branchCache = { value: '', at: 0 }
-let gitWatcher = null
+function normalizePathEntry(value) {
+  if (!value || typeof value !== 'string') return ''
+  const resolved = path.resolve(value)
+  return resolved === path.parse(resolved).root ? resolved : resolved.replace(/[\\/]+$/, '')
+}
 
-async function currentBranch() {
-  for (const repository of vscode.extensions.getExtension('vscode.git')?.exports?.getAPI(1)?.repositories ?? []) {
-    const head = repository.state && repository.state.HEAD
-    if (head && head.name) return head.name
-    if (head && head.commit) {
-      const short = String(head.commit).slice(0, 8)
-      if (short !== '') return short
+function isWithin(root, candidate) {
+  if (!candidate) return false
+  if (candidate === root) return true
+  const prefix = root + path.sep
+  return candidate.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase()
+}
+
+function repositoryRoot(repository) {
+  return normalizePathEntry(repository && repository.rootUri ? repository.rootUri.fsPath : '')
+}
+
+function workspaceCandidates() {
+  const folders = []
+  if (vscode.workspace.workspaceFolders) {
+    for (const folder of vscode.workspace.workspaceFolders) {
+      const entry = normalizePathEntry(folder.uri.fsPath)
+      if (entry !== '') folders.push(entry)
     }
   }
+  return folders
+}
+
+function preferredRepositoryRoot() {
+  const candidates = []
+  const active = vscode.window.activeTextEditor
+  if (active) candidates.push(normalizePathEntry(path.dirname(active.document.uri.fsPath)))
+  for (const folder of workspaceCandidates()) candidates.push(folder)
+  const repositories = vscode.extensions.getExtension('vscode.git')?.exports?.getAPI(1)?.repositories ?? []
+  let best = null
+  for (const candidate of candidates) {
+    for (const repository of repositories) {
+      const root = repositoryRoot(repository)
+      if (root === '' || !isWithin(root, candidate)) continue
+      if (best === null || root.length > best.length) best = root
+    }
+    if (best !== null) return best
+  }
+  return ''
+}
+
+function workingDirectory() {
+  const preferred = preferredRepositoryRoot()
+  if (preferred !== '') return preferred
+  return firstExistingDirectory(workspaceCandidates())
+}
+
+function fallbackBranch() {
+  const directory = workingDirectory()
+  if (!directory) return ''
+  return branchAt(directory)
+}
+
+let branchCache = { value: '', at: 0 }
+let gitWatcher = null
+let gitRepositoryWatcher = null
+let gitStatusWatcher = null
+
+async function currentBranch() {
+  const directory = workingDirectory()
+  const expected = directory === '' ? '' : branchAt(directory)
+  const nameOf = (head) => {
+    if (!head) return ''
+    if (head.name) return String(head.name)
+    if (head.commit) return String(head.commit).slice(0, 8)
+    return ''
+  }
+  for (const repository of vscode.extensions.getExtension('vscode.git')?.exports?.getAPI(1)?.repositories ?? []) {
+    const candidate = nameOf(repository.state && repository.state.HEAD)
+    if (candidate === '') continue
+    if (directory === '') return candidate
+    if (!isWithin(repositoryRoot(repository), directory) && !isWithin(directory, repositoryRoot(repository))) continue
+    if (expected !== '' && candidate.toLowerCase() !== expected.toLowerCase()) continue
+    return candidate
+  }
+  if (expected !== '') return expected
   const now = Date.now()
   if (branchCache.value !== '' && now - branchCache.at < 5000) return branchCache.value
   branchCache = { value: fallbackBranch(), at: now }
   return branchCache.value
 }
 
+function invalidateBranchCache() {
+  branchCache.at = 0
+}
+
+function watchRepository(repository) {
+  if (repository.__dshSelWatching === true) return
+  repository.__dshSelWatching = true
+  if (repository.state && typeof repository.state.onDidChange === 'function') {
+    repository.state.onDidChange(invalidateBranchCache)
+  }
+}
+
 function watchGit() {
-  if (gitWatcher) return
   const api = vscode.extensions.getExtension('vscode.git')?.exports
   if (!api) return
-  gitWatcher = api.onDidOpenRepository((repository) => {
-    branchCache.at = 0
-    repository.state.onDidChange(() => {
-      branchCache.at = 0
-    })
-  })
+  for (const repository of api.repositories ?? []) watchRepository(repository)
+  if (typeof api.onDidOpenRepository === 'function') {
+    gitRepositoryWatcher = api.onDidOpenRepository(watchRepository)
+  }
+  if (typeof api.onDidChangeState === 'function') gitStatusWatcher = api.onDidChangeState(invalidateBranchCache)
 }
 
 async function getBranchName() {
@@ -187,11 +257,34 @@ async function getBranchName() {
   return branch
 }
 
+async function inspectBranch() {
+  const api = vscode.extensions.getExtension('vscode.git')?.exports?.getAPI(1)
+  const lines = ['DSH 分支取值诊断']
+  lines.push(`工作区：${vscode.workspace.name || '(无)'}`)
+  for (const folder of vscode.workspace.workspaceFolders || []) lines.push(`  文件夹 ${folder.uri.fsPath}`)
+  lines.push(`git 命令读取：${fallbackBranch() || '(无)'}`)
+  lines.push(`最终取值：${await getBranchName()}`)
+  for (const repository of (api && api.repositories) || []) {
+    const head = repository.state && repository.state.HEAD
+    const label = head && head.name ? head.name : head && head.commit ? String(head.commit).slice(0, 8) : '(未知)'
+    lines.push(`  git 仓库 ${repository.rootUri.fsPath} -> ${label}`)
+  }
+  vscode.window.showInformationMessage(lines.join('\n'), { modal: true })
+}
+
 function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand('dshSel.sendSelection', sendSelection))
   context.subscriptions.push(vscode.commands.registerCommand('dshSel.checkEndpoint', checkEndpoint))
-  context.subscriptions.push(vscode.commands.registerCommand('dshSel.getBranchName', getBranchName))
-  context.subscriptions.push({ dispose: () => gitWatcher && gitWatcher.dispose() })
+  context.subscriptions.push(
+    vscode.commands.registerCommand('dshSel.getBranchName', getBranchName),
+    vscode.commands.registerCommand('dshSel.inspectBranch', inspectBranch)
+  )
+  context.subscriptions.push({
+    dispose: () => {
+      if (gitRepositoryWatcher) gitRepositoryWatcher.dispose()
+      if (gitStatusWatcher) gitStatusWatcher.dispose()
+    }
+  })
   watchGit()
 }
 

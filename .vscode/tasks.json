@@ -183,6 +183,22 @@
       "hide": false
     },
     {
+      "label": "echo branch",
+      "detail": "回显 ${command:dshSel.getBranchName} 的展开结果，用于验证扩展取到的分支",
+      "type": "shell",
+      "command": "Write-Host 'dshSel.getBranchName = ${command:dshSel.getBranchName}'; Write-Host 'build dir = ${workspaceFolder}/../build/${command:dshSel.getBranchName}'; git -C ${workspaceFolder} rev-parse --abbrev-ref HEAD",
+      "args": [],
+      "problemMatcher": [],
+      "presentation": {
+        "echo": true,
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated",
+        "showReuseMessage": false,
+        "clear": true
+      }
+    },
+    {
       "label": "build_all_2020",
       "type": "shell",
       "command": "${workspaceFolder}/build_script/build/set_env.ps1",
