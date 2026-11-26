@@ -113,7 +113,7 @@ struct upgrade_3_t : sqlite_upgrade {
       
       l_s.rebuild_table<seedance2::ai_category>();
       l_s.rename_column("comment", "object_id", "task_id");
-      l_s.drop_column("idx_comment_object_type_index");
+      l_s.drop_index("idx_comment_object_type_index");
       l_s.drop_column("comment", "object_type");
 
 
