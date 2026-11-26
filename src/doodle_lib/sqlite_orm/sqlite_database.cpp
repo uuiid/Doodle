@@ -715,17 +715,10 @@ void sqlite_storage::regs_all() {
       .add_column("person_id", &comment::person_id_, not_null())
       .add_column("editor_id", &comment::editor_id_)
       .add_column("preview_file_id", &comment::preview_file_id_)
-      // task_status 是字典数据: 有评论引用该状态就不允许删除, 否则会连带删掉这些评论
       .add_foreign_key(&comment::task_status_id_, &task_status::uuid_id_, foreign_key_action::no_action)
-      // person_id 是 not_null (评论必须有作者), 不能配 ON DELETE SET NULL: 删除 person 时
-      // SQLite 会尝试把该列置 NULL, 直接撞上 NOT NULL 约束而失败.
-      // no_action 表示"有评论的人不允许删除", 既不丢数据, 报错也明确.
       .add_foreign_key(&comment::person_id_, &person::uuid_id_, foreign_key_action::no_action)
       .add_foreign_key(&comment::editor_id_, &person::uuid_id_, foreign_key_action::set_null)
       .add_foreign_key(&comment::preview_file_id_, &preview_file::uuid_id_, foreign_key_action::set_null)
-      // comment.task_id 就是评论挂在哪个任务上. 原先是 (object_id, object_type) 这组"多类型引用",
-      // 但真实库里 object_type 全是 'Task', object_id 也 100% 指向 task, 没有任何一行是别的类型;
-      // 按 object_type 分派的路由从未落地, 而它带来的只有一列冗余数据加一棵只有一个 key 的索引.
       .add_foreign_key(&comment::task_id_, &task::uuid_id_, foreign_key_action::cascade);
 
   reg_table<task>("task")

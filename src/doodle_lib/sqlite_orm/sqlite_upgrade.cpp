@@ -105,14 +105,15 @@ struct upgrade_3_t : sqlite_upgrade {
       auto l_g = l_s.transaction();
       l_s.pragma().foreign_keys(false);
       l_s.add_column("seedance2_ai_category", "subproject_id", column_type::text);
-
+      
       delete_from(l_s)
-          .from<seedance2::ai_generate_entity>()
-          .where(c(&seedance2::ai_generate_entity::ai_category_id_) != nullptr)();
+      .from<seedance2::ai_generate_entity>()
+      .where(c(&seedance2::ai_generate_entity::ai_category_id_) != nullptr)();
       delete_from(l_s).from<seedance2::ai_category>().where(c(&seedance2::ai_category::subproject_id_) == nullptr)();
-
+      
       l_s.sync_schema();
       l_s.rebuild_table<seedance2::ai_category>();
+      l_s.rename_column("comment", "object_id", "task_id");
       l_s.rebuild_table<comment>();
 
       l_s.exec(R"(UPDATE "sqlite_sequence" SET "seq" = 0 WHERE "name" = "seedance2_ai_category";)");
