@@ -7,6 +7,7 @@
 #include "doodle_core/metadata/task.h"
 #include <doodle_core/metadata/assets_file.h>
 #include <doodle_core/metadata/entity_type.h>
+#include <doodle_core/metadata/comment.h>
 #include <doodle_core/metadata/project_status.h>
 #include <doodle_core/metadata/seedance2/ai_category.h>
 #include <doodle_core/metadata/seedance2/ai_episode.h>
