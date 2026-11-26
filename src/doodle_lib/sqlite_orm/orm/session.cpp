@@ -322,6 +322,13 @@ void session::add_column(
   auto l_stmt = sqlite_stmt(*this, l_sql);
   l_stmt.step();
 }
+void session::drop_column(const std::string& table_name, const std::string& column_name) {
+  if (table_name.empty() || column_name.empty())
+    throw std::invalid_argument("Table and column names cannot be empty");
+  auto l_sql  = fmt::format(R"(ALTER TABLE "{}" DROP COLUMN "{}";)", table_name, column_name);
+  auto l_stmt = sqlite_stmt(*this, l_sql);
+  l_stmt.step();
+}
 
 void session::create_table(const std::type_index& table_name) {
   auto& l_s = *data_->s_;

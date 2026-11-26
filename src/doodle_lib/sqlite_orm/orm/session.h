@@ -169,6 +169,8 @@ class DOODLELIB_API session {
       const std::string& table_name, const std::string& column_name, const column_type& column_type,
       std::optional<std::string> in_default_value = std::nullopt
   );
+  // 删除列
+  void drop_column(const std::string& table_name, const std::string& column_name);
   // 单独创建某张表
   void create_table(const std::type_index& table_name);
   template <typename T>
