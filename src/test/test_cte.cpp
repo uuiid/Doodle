@@ -76,7 +76,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
               .order_by(&attendance_t::start_time_, false)
               .limit(10));
   auto l_top2 =
-      cte("test_cte_top",
+      cte("test_cte_top2",
           select(l_session)
               .columns(
                   object<attendance_t>()
