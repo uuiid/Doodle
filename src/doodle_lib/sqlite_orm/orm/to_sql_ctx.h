@@ -2,7 +2,10 @@
 
 #include <doodle_core/doodle_core_fwd.h>
 
+#include <memory>
+
 namespace doodle::orm {
+struct cte_context_t;
 // 序列化 sql 上下文标准
 class to_sql_ctx {
  public:
@@ -26,6 +29,8 @@ class to_sql_ctx {
   to_sql_ctx_e ctx_{select_sql};
   // namespace magic_enum::bitwise_operators;
   bool is_bind_param_{true};  // 是否生成 bind 参数，还是直接使用值
+  // 当前语句的 CTE 上下文, 为空表示这条语句没有 CTE
+  std::shared_ptr<cte_context_t> cte_{};
 };
 
 // to_sql_ctx_e 位运算符重载

@@ -154,6 +154,7 @@ struct DOODLELIB_API column_operations : column_operations_base_t {
   explicit column_operations(auto T::* in_ptr);
   explicit column_operations(const table_columns_t& in_column);
   explicit column_operations(const alias_column_info_t& in_column);
+  explicit column_operations(const cte_column_info_t& in_column);
   explicit column_operations(any_column_info_t in_any_column);
   explicit column_operations(rowid_column_info_t in_rowid_column);
   explicit column_operations(rank_info_t in_rank_column);
@@ -435,7 +436,7 @@ auto c(auto T::* in_ptr) {
   return column_operations{in_ptr};
 }
 template <typename T>
-  requires is_alias_column_t_v<T>
+  requires is_alias_like_column_v<T>
 auto c(T&& in_column) {
   return column_operations{std::forward<T>(in_column)};
 }

@@ -10,6 +10,7 @@
 #include <doodle_lib/sqlite_orm/orm/column_operations.h>
 #include <doodle_lib/sqlite_orm/orm/column.h>
 #include <doodle_lib/sqlite_orm/orm/count.h>
+#include <doodle_lib/sqlite_orm/orm/cte.h>
 #include <doodle_lib/sqlite_orm/orm/create_trigger.h>
 #include <doodle_lib/sqlite_orm/orm/delete.h>
 #include <doodle_lib/sqlite_orm/orm/exception.h>

@@ -6,6 +6,7 @@
 #include <doodle_lib/sqlite_orm/orm/column.h>
 #include <doodle_lib/sqlite_orm/orm/column_operations.h>
 #include <doodle_lib/sqlite_orm/orm/count.h>
+#include <doodle_lib/sqlite_orm/orm/cte.h>
 #include <doodle_lib/sqlite_orm/orm/fwd.h>
 #include <doodle_lib/sqlite_orm/orm/select.h>
 #include <doodle_lib/sqlite_orm/orm/storage.h>
@@ -24,11 +25,17 @@ select_t select_t::from() {
   return *this;
 }
 
+template <typename... Ctcs>
+  requires(sizeof...(Ctcs) > 0) && (is_cte_t_v<Ctcs> && ...)
+select_t select_t::with(Ctcs&&... in_ctes) {
+  return with(std::vector<std::shared_ptr<cte_info_t>>{in_ctes...});
+}
+
 template <typename FromTable>
 select_t select_t::join(auto in_ptr, auto in_ref_ptr, join_type in_join_type)
   requires(
-      (std::is_member_pointer_v<decltype(in_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ptr)>>) &&
-      (std::is_member_pointer_v<decltype(in_ref_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ref_ptr)>>)
+      (std::is_member_pointer_v<decltype(in_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ptr)>> || is_cte_column_v<decltype(in_ptr)>) &&
+      (std::is_member_pointer_v<decltype(in_ref_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ref_ptr)>> || is_cte_column_v<decltype(in_ref_ptr)>)
   )
 {
   join_info_t join_info{};
@@ -42,11 +49,11 @@ select_t select_t::join(auto in_ptr, auto in_ref_ptr, join_type in_join_type)
 template <typename JoinTable>
 select_t select_t::join(JoinTable&& join_table, auto in_ptr, auto in_ref_ptr, join_type in_join_type)
   requires(
-      (std::is_member_pointer_v<decltype(in_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ptr)>>) &&
-      (std::is_member_pointer_v<decltype(in_ref_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ref_ptr)>>) &&
+      (std::is_member_pointer_v<decltype(in_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ptr)>> || is_cte_column_v<decltype(in_ptr)>) &&
+      (std::is_member_pointer_v<decltype(in_ref_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ref_ptr)>> || is_cte_column_v<decltype(in_ref_ptr)>) &&
 
-      (is_alias_column_t_v<std::decay_t<decltype(in_ptr)>> ||
-       is_alias_column_t_v<std::decay_t<decltype(in_ref_ptr)>>) &&
+      (is_alias_column_t_v<std::decay_t<decltype(in_ptr)>> || is_cte_column_v<decltype(in_ptr)> ||
+       is_alias_column_t_v<std::decay_t<decltype(in_ref_ptr)>> || is_cte_column_v<decltype(in_ref_ptr)>) &&
       is_alias_t_v<JoinTable>
   )
 {
@@ -88,7 +95,7 @@ select_t select_t::order_by(auto T::* in_column_fun, bool ascending) {
 }
 
 template <typename T>
-  requires is_alias_column_t_v<std::decay_t<T>>
+  requires is_alias_like_column_v<T>
 select_t select_t::order_by(T&& alias_column, bool ascending) {
   impl_->order_bys_.push_back({std::make_shared<std::decay_t<T>>(std::forward<T>(alias_column)), ascending});
   return *this;
@@ -249,6 +256,26 @@ select_template_t<Columns...> select_template_t<Columns...>::from(subquery_alias
   select_t::from(subquery_alias_info);
   return *this;
 }
+
+template <typename... Columns>
+select_template_t<Columns...> select_template_t<Columns...>::from(const std::shared_ptr<cte_info_t>& in_cte) {
+  select_t::from(in_cte);
+  return *this;
+}
+
+template <typename... Columns>
+template <typename... Ctcs>
+  requires(sizeof...(Ctcs) > 0) && (is_cte_t_v<Ctcs> && ...)
+select_template_t<Columns...> select_template_t<Columns...>::with(Ctcs&&... in_ctes) {
+  select_t::with(std::forward<Ctcs>(in_ctes)...);
+  return *this;
+}
+
+template <typename... Columns>
+select_template_t<Columns...> select_template_t<Columns...>::with(std::vector<std::shared_ptr<cte_info_t>> in_ctes) {
+  select_t::with(std::move(in_ctes));
+  return *this;
+}
 template <typename... Columns>
 template <typename FromTable>
 select_template_t<Columns...> select_template_t<Columns...>::join(
@@ -282,7 +309,7 @@ select_template_t<Columns...> select_template_t<Columns...>::order_by(auto T::* 
 }
 template <typename... Columns>
 template <typename T>
-  requires is_alias_column_t_v<std::decay_t<T>>
+  requires is_alias_like_column_v<T>
 select_template_t<Columns...> select_template_t<Columns...>::order_by(T&& alias_column, bool ascending) {
   select_t::order_by(std::forward<T>(alias_column), ascending);
   return *this;
@@ -392,6 +419,18 @@ void get_column_info(const session& s, T&& alias_column, std::vector<std::shared
 {
   column_infos.push_back(std::make_shared<count_column_info_t>(std::forward<T>(alias_column)));
   // return true;
+}
+template <typename T>
+void get_column_info(const session& s, T&& cte_column, std::vector<std::shared_ptr<base_column_info_t>>& column_infos)
+  requires is_cte_column_v<T>
+{
+  column_infos.push_back(std::make_shared<cte_column_info_t>(std::forward<T>(cte_column)));
+}
+template <typename T>
+void get_column_info(const session& s, T&& cte_object, std::vector<std::shared_ptr<base_column_info_t>>& column_infos)
+  requires is_cte_object_v<T>
+{
+  for (auto& l_column : cte_object.cte_->get_columns(s, to_sql_ctx{})) column_infos.push_back(std::move(l_column));
 }
 template <typename T>
 void get_column_info(const session& s, T&& sum_column, std::vector<std::shared_ptr<base_column_info_t>>& column_infos)

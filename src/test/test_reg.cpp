@@ -1,6 +1,7 @@
 #include "test_reg.h"
 
 #include "test_debug_sql.h"
+#include "test_cte.h"
 #include <doodle_lib/http_method/kitsu.h>
 
 namespace doodle::http {
@@ -11,6 +12,7 @@ http_route_ptr create_test_route() {
   reg_kitsu_urls(*l_route);
   reg_kitsu_local_urls(*l_route);
   l_route->reg_c<debug_sql>();
+  l_route->reg_c<test_cte>();
   return l_route;
 }
 

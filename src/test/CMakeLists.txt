@@ -5,6 +5,7 @@ add_executable(
         test_exe_runner.cpp
         test_reg.cpp
         test_debug_sql.cpp
+        test_cte.cpp
         ${PROJECT_SOURCE_DIR}/src/DoodleExe.manifest
         ${PROJECT_SOURCE_DIR}/src/icon.ico
         ${PROJECT_SOURCE_DIR}/src/win_exe.rc

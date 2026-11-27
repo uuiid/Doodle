@@ -7,7 +7,7 @@
 
 namespace doodle::orm {
 
-struct count_column_info_t : public base_column_info_t {
+struct DOODLELIB_API count_column_info_t : public base_column_info_t {
   table_columns_t column_infos_;
   explicit count_column_info_t(table_columns_t count) : column_infos_(std::move(count)) {}
   count_column_info_t() = default;

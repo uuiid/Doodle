@@ -102,4 +102,8 @@ inline constexpr bool is_alias_column_t_v = std::is_base_of_v<alias_column_info_
                                             std::is_base_of_v<rowid_column_info_t, std::remove_cvref_t<T>> ||
                                             std::is_base_of_v<rank_info_t, std::remove_cvref_t<T>>;
 
+template <typename T>
+inline constexpr bool is_alias_like_column_v =
+    is_alias_column_t_v<std::decay_t<T>> || is_cte_column_v<T>;
+
 }  // namespace doodle::orm

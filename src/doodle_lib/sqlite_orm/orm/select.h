@@ -63,6 +63,7 @@ struct DOODLELIB_API select_t : public statement_info_base_t {
     std::optional<std::size_t> limit_;
     std::optional<std::size_t> offset_;
     std::vector<column_info_ptr> group_bys_;
+    std::shared_ptr<cte_context_t> ctes_{};
     session s_{};
     std::shared_ptr<sqlite_stmt> stmt_;
     bind_value_collector_t bind_variants_{};
@@ -86,20 +87,32 @@ struct DOODLELIB_API select_t : public statement_info_base_t {
 
   select_t from(subquery_alias_info_t subquery_alias_info);
 
+  select_t from(const std::shared_ptr<cte_info_t>& in_cte);
+
+  template <typename... Ctcs>
+    requires(sizeof...(Ctcs) > 0) && (is_cte_t_v<Ctcs> && ...)
+  select_t with(Ctcs&&... in_ctes);
+
+  select_t with(std::vector<std::shared_ptr<cte_info_t>> in_ctes);
+
+  const std::shared_ptr<cte_context_t>& ctes() const { return impl_->ctes_; }
+
+  const std::vector<column_info_ptr>& result_columns() const { return impl_->column_names_; }
+
   template <typename FromTable>
   select_t join(auto in_ptr, auto in_ref_ptr, join_type in_join_type = join_type::inner)
     requires(
-        (std::is_member_pointer_v<decltype(in_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ptr)>>) &&
-        (std::is_member_pointer_v<decltype(in_ref_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ref_ptr)>>)
+        (std::is_member_pointer_v<decltype(in_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ptr)>> || is_cte_column_v<decltype(in_ptr)>) &&
+        (std::is_member_pointer_v<decltype(in_ref_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ref_ptr)>> || is_cte_column_v<decltype(in_ref_ptr)>)
     );
   template <typename JoinTable>
   select_t join(JoinTable&& join_table, auto in_ptr, auto in_ref_ptr, join_type in_join_type = join_type::inner)
     requires(
-        (std::is_member_pointer_v<decltype(in_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ptr)>>) &&
-        (std::is_member_pointer_v<decltype(in_ref_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ref_ptr)>>) &&
+        (std::is_member_pointer_v<decltype(in_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ptr)>> || is_cte_column_v<decltype(in_ptr)>) &&
+        (std::is_member_pointer_v<decltype(in_ref_ptr)> || is_alias_column_t_v<std::decay_t<decltype(in_ref_ptr)>> || is_cte_column_v<decltype(in_ref_ptr)>) &&
 
-        (is_alias_column_t_v<std::decay_t<decltype(in_ptr)>> ||
-         is_alias_column_t_v<std::decay_t<decltype(in_ref_ptr)>>) &&
+        (is_alias_column_t_v<std::decay_t<decltype(in_ptr)>> || is_cte_column_v<decltype(in_ptr)> ||
+         is_alias_column_t_v<std::decay_t<decltype(in_ref_ptr)>> || is_cte_column_v<decltype(in_ref_ptr)>) &&
         is_alias_t_v<JoinTable>
     );
   template <typename FromTable>
@@ -115,7 +128,7 @@ struct DOODLELIB_API select_t : public statement_info_base_t {
   select_t order_by(auto T::* in_column_fun, bool ascending = true);
   // 别名的 order by
   template <typename T>
-    requires is_alias_column_t_v<std::decay_t<T>>
+    requires is_alias_like_column_v<T>
   select_t order_by(T&& alias_column, bool ascending = true);
 
   select_t limit(std::size_t count) {
@@ -244,6 +257,11 @@ struct select_template_t : public select_t {
   template <typename FormTable>
   select_template_t from();
   select_template_t from(subquery_alias_info_t subquery_alias_info);
+  select_template_t from(const std::shared_ptr<cte_info_t>& in_cte);
+  template <typename... Ctcs>
+    requires(sizeof...(Ctcs) > 0) && (is_cte_t_v<Ctcs> && ...)
+  select_template_t with(Ctcs&&... in_ctes);
+  select_template_t with(std::vector<std::shared_ptr<cte_info_t>> in_ctes);
   template <typename FromTable>
   select_template_t join(auto in_ptr, auto in_ref_ptr, join_type in_join_type = join_type::inner);
   template <typename JoinTable>
@@ -301,7 +319,7 @@ struct select_template_t : public select_t {
   template <typename T>
   select_template_t order_by(auto T::* in_column_fun, bool ascending = true);
   template <typename T>
-    requires is_alias_column_t_v<std::decay_t<T>>
+    requires is_alias_like_column_v<T>
   select_template_t order_by(T&& alias_column, bool ascending = true);
 
   select_template_t order_by(const rank_info_t& rank_column, bool ascending = true) {

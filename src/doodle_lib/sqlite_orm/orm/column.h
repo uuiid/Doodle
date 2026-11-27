@@ -34,6 +34,22 @@ struct is_result_column_info_t<result_column_info_t<Table, Value, BaseClass>> : 
 template <typename T>
 inline constexpr bool is_result_column_info_t_v = is_result_column_info_t<std::remove_cvref_t<T>>::value;
 
+template <typename T>
+struct result_column_base_class {
+  using type = void;
+};
+template <typename Table, typename Value, typename BaseClass>
+struct result_column_base_class<result_column_info_t<Table, Value, BaseClass>> {
+  using type = BaseClass;
+};
+template <typename T>
+using result_column_base_class_t = typename result_column_base_class<std::remove_cvref_t<T>>::type;
+
+template <typename T>
+inline constexpr bool is_cte_column_v =
+    is_cte_column_t_v<std::remove_cvref_t<T>> ||
+    (is_result_column_info_t_v<T> && is_cte_column_t_v<result_column_base_class_t<T>>);
+
 // 特化：class_attr_type
 template <typename Table, typename Value, typename BaseClass>
   requires(!std::is_void_v<Table> && !std::is_void_v<Value>)

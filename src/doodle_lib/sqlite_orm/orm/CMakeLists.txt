@@ -13,6 +13,7 @@ target_sources(
         orm.h   
         sqlite_statement.h
         count.h
+        cte.h
         sum.h
         create_index.h
         table_info.h
@@ -38,6 +39,7 @@ target_sources(
         alias.cpp
         bind_value.cpp
         count.cpp
+        cte.cpp
         sum.cpp
         create_index.cpp
         table_info.cpp

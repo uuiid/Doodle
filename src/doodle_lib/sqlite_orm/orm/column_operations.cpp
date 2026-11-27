@@ -2,6 +2,7 @@
 
 #include <doodle_lib/sqlite_orm/orm/bind_value.h>
 #include <doodle_lib/sqlite_orm/orm/bind_value_impl.h>
+#include <doodle_lib/sqlite_orm/orm/cte.h>
 #include <doodle_lib/sqlite_orm/orm/storage_impl.h>
 #include <doodle_lib/sqlite_orm/orm/session.h>
 
@@ -132,6 +133,11 @@ column_operations::column_operations(const table_columns_t& in_column) : data_im
 column_operations::column_operations(const alias_column_info_t& in_column)
     : data_impl_ptr_(std::make_shared<data_impl>()) {
   data_impl_ptr_->ptr_shared_ = std::make_shared<alias_column_info_t>(in_column);
+  data_impl_ptr_->to_str_ptr_ = std::make_shared<column_to_str>();
+}
+column_operations::column_operations(const cte_column_info_t& in_column)
+    : data_impl_ptr_(std::make_shared<data_impl>()) {
+  data_impl_ptr_->ptr_shared_ = std::make_shared<cte_column_info_t>(in_column);
   data_impl_ptr_->to_str_ptr_ = std::make_shared<column_to_str>();
 }
 column_operations::column_operations(any_column_info_t in_any_column) : data_impl_ptr_(std::make_shared<data_impl>()) {

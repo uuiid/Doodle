@@ -25,6 +25,17 @@ struct create_trigger_t;
 struct bind_value_collector_t;
 struct on_operations;
 struct create_index_base_t;
+struct cte_info_t;
+struct cte_column_info_t;
+
+template <typename T>
+inline constexpr bool is_cte_column_t_v = false;
+template <>
+inline constexpr bool is_cte_column_t_v<cte_column_info_t> = true;
+
+}  // namespace doodle::orm
+
+namespace doodle::orm {
 
 using sql_modify_statement_t        = std::variant<delete_t, update_t, insert_t>;
 using sql_modify_statement_vector_t = std::vector<sql_modify_statement_t>;
