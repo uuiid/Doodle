@@ -11,7 +11,9 @@ namespace doodle::orm {
 void cte_context_t::add(const std::shared_ptr<cte_info_t>& in_cte) {
   if (!in_cte) throw sqlite_orm_exception{"CTE 不能为空"};
   if (in_cte->name().empty()) throw sqlite_orm_exception{"CTE 名称不能为空"};
-  if (has(in_cte->name())) return;
+  if (std::any_of(ctes_.begin(), ctes_.end(), [&](const auto& in_item) { return in_item == in_cte; })) return;
+  if (has(in_cte->name()))
+    throw sqlite_orm_exception{fmt::format("CTE 名称重复: {}, 同一条语句里每个 CTE 必须使用不同的名称", in_cte->name())};
   ctes_.push_back(in_cte);
 }
 

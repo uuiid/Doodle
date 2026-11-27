@@ -121,6 +121,13 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
               attendance_t>(on(c((*l_top)->*&attendance_t::uuid_id_) == c(&attendance_t::uuid_id_)), join_type::inner)()
           .to_vector<test_cte_row_t>();
 
+  auto l_full = select(l_session)
+                    .with(l_top2)
+                    .columns(l_top2->object<attendance_t>())
+                    .from(l_top2)
+                    .order_by((*l_top2)->*&attendance_t::start_time_, false)()
+                    .to_vector<attendance_t>();
+
   auto l_count = select(l_session)
                      .with(l_recent)
                      .columns(count(&attendance_t::uuid_id_))
@@ -133,9 +140,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
   l_result["rows"]        = to_json_array(l_rows);
   l_result["objects"]     = to_json_array(l_objects);
   l_result["joined"]      = to_json_array(l_joined);
+  l_result["full"]        = to_json_array(l_full);
   l_result["count"]       = l_count;
   l_result["sql"]         = select(l_session)
-                                .with(l_top, l_recent)
+                                .with(l_top, l_top2, l_recent)
                                 .columns((*l_top)->*&attendance_t::uuid_id_)
                                 .from(l_top)
                                 .to_sql(l_session, to_sql_ctx{});
