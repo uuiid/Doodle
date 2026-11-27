@@ -103,7 +103,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(projects_assets_new, post) {
       person_.person_.get_full_name(), l_data.project_id, l_data.name, l_data.asset_type_id
   );
 
-  auto l_sql   = get_sqlite_database();
+  auto l_sql = get_sqlite_database();
   entity l_entity{
       .name_           = l_data.name,
       .description_    = l_data.description,
@@ -138,9 +138,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(projects_assets_new, post) {
   }
   socket_io::broadcast(
       socket_io::asset_new_broadcast_t{
-          .asset_id_   = l_entity.uuid_id_,
-          .asset_type_ = l_entity.entity_type_id_,
-          .project_id_ = l_entity.project_id_
+          .asset_id_ = l_entity.uuid_id_, .asset_type_ = l_entity.entity_type_id_, .project_id_ = l_entity.project_id_
       }
   );
 
@@ -372,16 +370,10 @@ struct make_with_tasks_sql_result_t {
               c(&entity_asset_extend::pin_yin_ming_cheng_).like(fmt::format("%{}%", search_key_.substr(20)))
           );
         else
-          l_dynamic_where.add_condition(c(&entity::uuid_id_)
-                                            .in(select(l_sql)
-                                                    .columns(&entity_fts::entity_id_)
-                                                    .from<entity_fts>()
-                                                    .where(
-                                                        c(any_column<entity_fts>()).match(search_key_) &&
-                                                        c(&entity_fts::entity_type_id_).not_in(l_t) &&
-                                                        c(&entity_fts::project_id_) == project_id_
-                                                    )
-                                                    .order_by(rank())));
+          l_dynamic_where.add_condition(
+              c(&entity::name_).like(fmt::format("%{}%", search_key_)) ||
+              c(&entity::description_).like(fmt::format("%{}%", search_key_))
+          );
       }
       if (!scenes_.empty() && scenes_is_null)
         l_dynamic_where.add_condition(
@@ -527,7 +519,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(asset_details, delete_) {
   co_await l_sql.run_sql(std::move(l_sqls));
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_ass));
 }
-DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(shared_used, get) { co_return std::make_unique<http_body_json_t>(nlohmann::json::array()); }
+DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(shared_used, get) {
+  co_return std::make_unique<http_body_json_t>(nlohmann::json::array());
+}
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_assets_cast_in, get) {
   co_return std::make_unique<http_body_json_t>(nlohmann::json::array());
