@@ -108,7 +108,12 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
                        .from(l_top)
                        .order_by((*l_top)->*&attendance_t::start_time_, false)()
                        .to_vector<attendance_t>();
-
+  auto l_objects2 = select(l_session)
+                       .with(l_top2)
+                       .columns(l_top2->object<attendance_t>())
+                       .from(l_top2)
+                       .order_by((*l_top2)->*&attendance_t::start_time_, false)()
+                       .to_vector<attendance_t>();
   auto l_joined =
       select(l_session)
           .with(l_top)
