@@ -66,31 +66,41 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
 
   auto l_session = l_storage.create_session();
 
-  auto l_top = cte(
-      "test_cte_top",
-      select(l_session)
-          .columns(
-              &attendance_t::uuid_id_, &attendance_t::start_time_, &attendance_t::end_time_, &attendance_t::remark_
-          )
-          .from<attendance_t>()
-          .order_by(&attendance_t::start_time_, false)
-          .limit(10)
-  );
-  auto l_recent = cte(
-      "test_cte_recent",
-      select(l_session).columns(&attendance_t::uuid_id_).from<attendance_t>().order_by(&attendance_t::start_time_, false).limit(1)
-  );
+  auto l_top =
+      cte("test_cte_top",
+          select(l_session)
+              .columns(
+                  &attendance_t::uuid_id_, &attendance_t::start_time_, &attendance_t::end_time_, &attendance_t::remark_
+              )
+              .from<attendance_t>()
+              .order_by(&attendance_t::start_time_, false)
+              .limit(10));
+  auto l_top2 =
+      cte("test_cte_top",
+          select(l_session)
+              .columns(
+                  object<attendance_t>()
+              )
+              .from<attendance_t>()
+              .order_by(&attendance_t::start_time_, false)
+              .limit(10));
+  auto l_recent =
+      cte("test_cte_recent", select(l_session)
+                                 .columns(&attendance_t::uuid_id_)
+                                 .from<attendance_t>()
+                                 .order_by(&attendance_t::start_time_, false)
+                                 .limit(1));
 
-  auto l_rows = select(l_session)
-                    .with(l_top, l_recent)
-                    .with(l_top)
-                    .columns(
-                        (*l_top)->*&attendance_t::uuid_id_, (*l_top)->*&attendance_t::start_time_,
-                        (*l_top)->*&attendance_t::end_time_, (*l_top)->*&attendance_t::remark_
-                    )
-                    .from(l_top)
-                    .order_by((*l_top)->*&attendance_t::start_time_, false)()
-                    .to_vector<test_cte_row_t>();
+  auto l_rows    = select(l_session)
+                       .with(l_top, l_recent)
+                       .with(l_top)
+                       .columns(
+                           (*l_top)->*&attendance_t::uuid_id_, (*l_top)->*&attendance_t::start_time_,
+                           (*l_top)->*&attendance_t::end_time_, (*l_top)->*&attendance_t::remark_
+                       )
+                       .from(l_top)
+                       .order_by((*l_top)->*&attendance_t::start_time_, false)()
+                       .to_vector<test_cte_row_t>();
 
   auto l_objects = select(l_session)
                        .with(l_top)
@@ -99,26 +109,24 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
                        .order_by((*l_top)->*&attendance_t::start_time_, false)()
                        .to_vector<attendance_t>();
 
-  auto l_joined = select(l_session)
-                      .with(l_top)
-                      .columns(
-                          (*l_top)->*&attendance_t::uuid_id_, (*l_top)->*&attendance_t::start_time_,
-                          (*l_top)->*&attendance_t::end_time_, (*l_top)->*&attendance_t::remark_
-                      )
-                      .from(l_top)
-                      .join<attendance_t>(
-                          on(c((*l_top)->*&attendance_t::uuid_id_) == c(&attendance_t::uuid_id_)), join_type::inner
-                      )
-                      ()
-                      .to_vector<test_cte_row_t>();
+  auto l_joined =
+      select(l_session)
+          .with(l_top)
+          .columns(
+              (*l_top)->*&attendance_t::uuid_id_, (*l_top)->*&attendance_t::start_time_,
+              (*l_top)->*&attendance_t::end_time_, (*l_top)->*&attendance_t::remark_
+          )
+          .from(l_top)
+          .join<
+              attendance_t>(on(c((*l_top)->*&attendance_t::uuid_id_) == c(&attendance_t::uuid_id_)), join_type::inner)()
+          .to_vector<test_cte_row_t>();
 
   auto l_count = select(l_session)
                      .with(l_recent)
                      .columns(count(&attendance_t::uuid_id_))
                      .from<attendance_t>()
                      .where(c(&attendance_t::uuid_id_)
-                                .in(select(l_session).columns((*l_recent)->*&attendance_t::uuid_id_).from(l_recent)))
-                     ()
+                                .in(select(l_session).columns((*l_recent)->*&attendance_t::uuid_id_).from(l_recent)))()
                      .to_single();
 
   nlohmann::json l_result = nlohmann::json::object();
@@ -127,10 +135,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
   l_result["joined"]      = to_json_array(l_joined);
   l_result["count"]       = l_count;
   l_result["sql"]         = select(l_session)
-                            .with(l_top, l_recent)
-                            .columns((*l_top)->*&attendance_t::uuid_id_)
-                            .from(l_top)
-                            .to_sql(l_session, to_sql_ctx{});
+                                .with(l_top, l_recent)
+                                .columns((*l_top)->*&attendance_t::uuid_id_)
+                                .from(l_top)
+                                .to_sql(l_session, to_sql_ctx{});
 
   co_await boost::asio::dispatch(boost::asio::bind_executor(l_this_executor, boost::asio::use_awaitable));
 
