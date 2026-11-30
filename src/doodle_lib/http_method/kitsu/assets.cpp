@@ -385,21 +385,27 @@ struct make_with_tasks_sql_result_t {
         l_dynamic_where.add_condition(c(&entity_asset_extend::chang_ci_) == nullptr);
     }
 
+    auto l_entity_cte =
+        cte("entity_cte", select(l_sql)
+                              .columns(object<entity>(), object<entity_asset_extend>())
+                              .from<entity>()
+                              .left_outer_join<entity_asset_extend>(&entity_asset_extend::entity_id_, &entity::uuid_id_)
+                              .where(l_dynamic_where)
+                              .offset(offset_)
+                              .limit(limit_));
+
     return select(l_sql)
+        .with(l_entity_cte)
         .columns(
-            object<entity>(), object<task>(), object<entity_asset_extend>(), object<asset_type>(),
-            &assignees_table::person_id_
+            l_entity_cte->object<entity>(), l_entity_cte->object<entity_asset_extend>(), object<task>(),
+            object<asset_type>(), &assignees_table::person_id_
         )
-        .from<entity>()
-        .join<asset_type>(&entity::entity_type_id_, &asset_type::uuid_id_)
-        .left_outer_join<task>(&entity::uuid_id_, &task::entity_id_)
+        .from(l_entity_cte)
+        .join<asset_type>((*l_entity_cte)->*&entity::entity_type_id_, &asset_type::uuid_id_)
+        .left_outer_join<task>((*l_entity_cte)->*&entity::uuid_id_, &task::entity_id_)
         .left_outer_join<assignees_table>(&assignees_table::task_id_, &task::uuid_id_)
-        .left_outer_join<entity_asset_extend>(&entity_asset_extend::entity_id_, &entity::uuid_id_)
-        .where(l_dynamic_where)
         .order_by(&asset_type::name_)
-        .order_by(&entity::name_)
-        .offset(offset_)
-        .limit(limit_)();
+        .order_by((*l_entity_cte)->*&entity::name_)();
   }
 };
 
@@ -441,7 +447,7 @@ auto make_with_tasks_sql_result(person& in_person, const boost::urls::url& in_ur
   l_ret.reserve(l_sql.get_project_entity_count(l_data.project_id_));
   std::map<uuid, std::size_t> l_entities_and_tasks_map{};
   std::map<uuid, std::size_t> l_task_id_set{};
-  for (auto&& [l_entity, l_task, l_entity_asset_extend, l_asset_type, l_person_id] : l_data()) {
+  for (auto&& [l_entity, l_entity_asset_extend, l_task, l_asset_type, l_person_id] : l_data()) {
     if (!l_entities_and_tasks_map.contains(l_entity.uuid_id_)) {
       l_ret.emplace_back(with_tasks_get_result_t{l_entity, l_entity_asset_extend, l_asset_type});
       l_entities_and_tasks_map.emplace(l_entity.uuid_id_, l_ret.size() - 1);
