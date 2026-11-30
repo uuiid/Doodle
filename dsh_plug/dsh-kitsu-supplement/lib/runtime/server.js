@@ -2,7 +2,7 @@
 //
 // 起服务、等就绪、登记实例；停服时终止进程树并等停稳。
 
-import { baseUrlOf, errorText, sanitizeForJson, tailText } from "../pure/common.js";
+import { DEFAULT_MAX_TAIL_CHARS, baseUrlOf, errorText, readyUrlOf, sanitizeForJson, tailText } from "../pure/common.js";
 import { findPortLine, startFailure } from "../pure/start.js";
 
 import { registry } from "./registry.js";
