@@ -105,6 +105,9 @@ struct upgrade_3_t : sqlite_upgrade {
       auto l_g = l_s.transaction();
       l_s.pragma().foreign_keys(false);
       l_s.drop_table("entity_fts");
+      l_s.drop_trigger("entity_fts_delete_trigger");
+      l_s.drop_trigger("entity_fts_insert_trigger");
+      l_s.drop_trigger("entity_fts_update_trigger");
       l_s.add_column("seedance2_ai_category", "subproject_id", column_type::text);
       
       delete_from(l_s)
