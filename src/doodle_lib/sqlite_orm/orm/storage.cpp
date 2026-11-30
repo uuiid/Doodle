@@ -151,6 +151,11 @@ void sqlite_stmt::prepare(const sqlite_connection_ptr& db, const std::string& sq
   DOODLE_ORM_ERROR_SQLITE3(l_r, (*db));
   connection_ = db;
 }
+void sqlite_stmt::prepare_read_only(storage* in_owner, const sqlite_connection_ptr& db, const std::string& sql) {
+  prepare(db, sql);
+  connection_owner_ = in_owner;
+  is_read_only_     = true;
+}
 std::int64_t sqlite_stmt::get_column_count() const { return sqlite3_column_count(stmt_); }
 bool sqlite_stmt::column_is_null(int columnIndex) const {
   return sqlite3_column_type(stmt_, columnIndex) == SQLITE_NULL;
@@ -164,7 +169,13 @@ void sqlite_stmt::step() {
 std::int32_t sqlite_stmt::step_not_throw() { return sqlite3_step(stmt_); }
 std::int64_t sqlite_stmt::get_last_insert_rowid() const { return sqlite3_last_insert_rowid(sqlite3_db_handle(stmt_)); }
 
-sqlite_stmt::~sqlite_stmt() { sqlite3_finalize(stmt_); }
+sqlite_stmt::~sqlite_stmt() {
+  sqlite3_finalize(stmt_);
+  stmt_ = nullptr;
+  if (connection_owner_ && is_read_only_ && connection_ && !connection_owner_->finalized_) {
+    connection_owner_->add_read_only_db(connection_);
+  }
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -323,7 +334,10 @@ fts5_api* storage::get_fts5_api(sqlite3* in_sqlite) {
 
 session storage::create_session() { return session{*this}; }
 
-storage::~storage() { read_write_connection_.store({}, std::memory_order_release); }
+storage::~storage() {
+  finalized_.store(true, std::memory_order_release);
+  read_write_connection_.store({}, std::memory_order_release);
+}
 void storage::register_custom_extension(sqlite3* in_sqlite) {}
 
 void storage::exec_pragma(sqlite3* in_db, std::string_view in_sql) {

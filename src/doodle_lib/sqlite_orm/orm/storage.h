@@ -200,6 +200,8 @@ struct DOODLELIB_API sqlite_stmt {
   sqlite3_stmt* stmt_{nullptr};
   std::int32_t bind_index_{0};  // sqlite bind index starts from 1, but we use 0-based index internally
   sqlite_connection_ptr connection_{};
+  storage* connection_owner_{nullptr};  // 只读连接的所有者, 析构时把连接交回它的池
+  bool is_read_only_{false};
  public:
   sqlite_stmt() = default;
   explicit sqlite_stmt(const sqlite_connection_ptr& db, const std::string& sql);
@@ -213,6 +215,8 @@ struct DOODLELIB_API sqlite_stmt {
   sqlite_stmt& operator=(sqlite_stmt&&)      = delete;
 
   void prepare(const sqlite_connection_ptr& db, const std::string& sql);
+  // 只读语句: 连接在析构时交回 in_owner 的只读连接池
+  void prepare_read_only(storage* in_owner, const sqlite_connection_ptr& db, const std::string& sql);
   // 重置绑定参数索引，以便重用 sqlite_stmt 对象执行多次 SQL 语句
   void reset_bind();
   std::int32_t get_bind_index();
