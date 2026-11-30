@@ -695,21 +695,21 @@ void shot_render_light_builder::check_files() {
 #ifdef NDEBUG
   for (auto&& l_path : ret_.ue_asset_path_) {
     DOODLE_CHICK_HTTP(!l_path.from_.empty(), bad_request, "UE 场景可能没有启动器等原因");
-    DOODLE_CHICK_HTTP(FSys::exists(l_path.from_), bad_request, "UE 资产源路径不存在: {}", l_path.from_.string())
+    DOODLE_CHICK_HTTP(FSys::exists(l_path.from_), bad_request, "UE 资产源路径不存在: {}", l_path.from_)
   }
   for (auto&& l_info : ret_.asset_infos_) {
     DOODLE_CHICK_HTTP(
         !(!FSys::exists(l_info.ue_project_dir_ / l_info.skin_path_)), bad_request,
-        "无法找到输出文件 {} 生成对应的 ue 资产路径: {}", l_info.shot_output_path_.string(),
-        (l_info.ue_project_dir_ / l_info.skin_path_).string()
+        "无法找到输出文件 {} 生成对应的 ue 资产路径: {}", l_info.shot_output_path_,
+        (l_info.ue_project_dir_ / l_info.skin_path_)
 
     )
     if (!l_info.groom_name_.empty())
       DOODLE_CHICK_HTTP(
           !(l_info.type_ == import_and_render_ue_ns::import_ue_type::groom &&
             !FSys::exists(l_info.ue_project_dir_ / l_info.groom_bind_path_)),
-          bad_request, "无法找到输出文件 {} 生成对应的 ue 资产路径: {}", l_info.shot_output_path_.string(),
-          (l_info.ue_project_dir_ / l_info.groom_bind_path_).string()
+          bad_request, "无法找到输出文件 {} 生成对应的 ue groom binding 资产路径: {}",
+          l_info.shot_output_path_, (l_info.ue_project_dir_ / l_info.groom_bind_path_)
       )
     auto l_gromm_dir = (l_info.ue_project_dir_ / l_info.skin_path_).parent_path() / "Groom";
     if (FSys::exists(l_gromm_dir)) {
@@ -724,8 +724,8 @@ void shot_render_light_builder::check_files() {
         auto l_binding_file = l_groom_file.parent_path() /
                               fmt::format("{}_{}_Binding.uasset", l_groom_file.stem(), l_info.skin_path_.stem());
         DOODLE_CHICK_HTTP(
-            FSys::exists(l_binding_file), bad_request, "无法找到输出文件 {} 生成对应的 ue 资产路径: {}",
-            l_info.shot_output_path_.string(), l_binding_file.string()
+            FSys::exists(l_binding_file), bad_request, "无法找到输出文件 {} 生成对应的 ue groom binding 资产路径: {}",
+            l_info.shot_output_path_, l_binding_file
         )
         // 专换为对应的 /Game/--  路径, 并插入map中
         auto l_groom_game_file   = conv_ue_game_path(l_groom_file.lexically_relative(l_info.ue_project_dir_));
@@ -778,11 +778,11 @@ shot_render_light_sync_result shot_render_light_builder::run_sync_only() {
   const auto l_scene = resolve_scene_ue_path();
   const auto l_id    = make_sync_identifier();
 
-  const auto l_ctx = shot_path_context{
+  const auto l_ctx   = shot_path_context{
       .id_             = l_id,
       .project_path_   = input_.prj_.path_,
       .episode_entity_ = input_.episode_entity_,
-      .scene_           = l_scene,
+      .scene_          = l_scene,
   };
 
   // 相机文件必须靠扫描才能拿到: 文件名里的 "_camera_" 段是自由文本, 没有路径公式
@@ -806,18 +806,17 @@ shot_render_light_sync_result shot_render_light_builder::run_sync_only() {
       .begin_time_            = input_.shot_extend_.frame_in_.value(),
       .end_time_              = input_.shot_extend_.frame_out_.value(),
       // 工程根按 task_sync 的口径(auto_task.cpp:1062): {code}/{归档编号}/{uproj stem}
-      .project_dir_           = FSys::path{input_.prj_.code_} / l_scene.scene_extend_value_.bian_hao_ /
-                                l_scene.uproject_file_.stem(),
-      .uproject_file_name_    = l_scene.uproject_file_.filename(),
-      .camera_file_path_      = l_paths.camera_file_path_.get(),
-      .assembly_files_        = std::move(assembly_files_),
+      .project_dir_ =
+          FSys::path{input_.prj_.code_} / l_scene.scene_extend_value_.bian_hao_ / l_scene.uproject_file_.stem(),
+      .uproject_file_name_ = l_scene.uproject_file_.filename(),
+      .camera_file_path_   = l_paths.camera_file_path_.get(),
+      .assembly_files_     = std::move(assembly_files_),
   };
 }
 
 FSys::path shot_render_light_builder::find_shot_camera_file() const {
-  const auto l_dir = input_.prj_.path_ / get_shots_animation_output_path(
-                                             input_.episode_entity_, input_.shot_entity_, input_.prj_
-                                         );
+  const auto l_dir =
+      input_.prj_.path_ / get_shots_animation_output_path(input_.episode_entity_, input_.shot_entity_, input_.prj_);
   const auto l_shot_file_name =
       get_shots_animation_file_name(input_.episode_entity_, input_.shot_entity_, input_.prj_).string();
   const auto l_end_str =
@@ -825,8 +824,7 @@ FSys::path shot_render_light_builder::find_shot_camera_file() const {
 
   for (auto&& l_path : FSys::directory_iterator{l_dir}) {
     const auto l_stem = l_path.path().stem().string();
-    if (!(l_stem.starts_with(l_shot_file_name) && l_stem.ends_with(l_end_str) &&
-          l_path.path().extension() == ".fbx"))
+    if (!(l_stem.starts_with(l_shot_file_name) && l_stem.ends_with(l_end_str) && l_path.path().extension() == ".fbx"))
       continue;
     if (l_stem.find("_camera_") != std::string::npos) return l_path.path();
   }
@@ -895,9 +893,9 @@ void shot_render_light_builder::build_assembly_files(
 ) {
   // 与 task_sync(auto_task.cpp:1035-1234)同一个写法: 路径一条条列出来, 不去扫描目录、
   // 也不从别处的中间产物反推。`to_` 一律挂 l_prj_dir(工程根)之下, `from_` 一律是共享盘真身。
-  const auto& l_prj  = input_.prj_;
-  const auto& l_prj_dir = FSys::path{l_prj.code_} / in_scene.scene_extend_value_.bian_hao_ /
-                          in_scene.uproject_file_.stem();
+  const auto& l_prj = input_.prj_;
+  const auto& l_prj_dir =
+      FSys::path{l_prj.code_} / in_scene.scene_extend_value_.bian_hao_ / in_scene.uproject_file_.stem();
   const auto& l_scene_extend_value = in_scene.scene_extend_value_;
 
   assembly_files_.clear();
@@ -936,17 +934,18 @@ void shot_render_light_builder::build_assembly_files(
       if (l_row.asset_extend_.pin_yin_ming_cheng_.empty()) continue;
       const auto l_prop_ue_path = l_prj.path_ / get_entity_prop_ue_path(l_prj, l_asset_extend_value);
       l_add(l_prop_ue_path / get_entity_prop_ue_public_files_path(), get_entity_prop_ue_public_files_path());
-      l_add(l_prop_ue_path / get_entity_prop_ue_files_path(l_asset_extend_value),
-            get_entity_prop_ue_files_path(l_asset_extend_value));
+      l_add(
+          l_prop_ue_path / get_entity_prop_ue_files_path(l_asset_extend_value),
+          get_entity_prop_ue_files_path(l_asset_extend_value)
+      );
     }
     // 地面只设 skin_path_, 没有要同步的目录(task_sync auto_task.cpp:1107-1108 是空分支)
   }
 
   // 自动灯光产物: 解算与动画两条 (task_sync auto_task.cpp:1110-1116 同款)
   {
-    const auto l_root   = l_prj.path_ / get_shots_auto_lighting_upload_path(
-                                            episodes{input_.episode_entity_}, l_scene_extend_value
-                                        );
+    const auto l_root =
+        l_prj.path_ / get_shots_auto_lighting_upload_path(episodes{input_.episode_entity_}, l_scene_extend_value);
     const auto l_path_1 = get_shots_auto_lighting_upload_animation_name(
         episodes{input_.episode_entity_}, shot{input_.shot_entity_}, l_prj.code_
     );
@@ -959,31 +958,30 @@ void shot_render_light_builder::build_assembly_files(
 
   // 灯光分支额外要的目录 (task_sync auto_task.cpp:1118-1158 同款)
   // 这里不区分必拷/可选: 客户端自己确认该不该覆盖, 服务端只把可能要的文件说全。
-  const auto l_episodes     = episodes{input_.episode_entity_};
-  const auto l_shot         = shot{input_.shot_entity_};
-  const auto l_uproj_stem   = in_scene.uproject_file_.stem();
-  const auto l_ep_sc_dir    = FSys::path{doodle_config::ue4_content} / doodle_config::ue4_shot /
-                              fmt::format("ep{:04}", l_episodes) /
-                              fmt::format("{}{:03}_sc{:03}", l_prj.code_, l_episodes, l_shot);
+  const auto l_episodes   = episodes{input_.episode_entity_};
+  const auto l_shot       = shot{input_.shot_entity_};
+  const auto l_uproj_stem = in_scene.uproject_file_.stem();
+  const auto l_ep_sc_dir  = FSys::path{doodle_config::ue4_content} / doodle_config::ue4_shot /
+                            fmt::format("ep{:04}", l_episodes) /
+                            fmt::format("{}{:03}_sc{:03}", l_prj.code_, l_episodes, l_shot);
 
   // 特效: Import_Vfx 与 ep 级 Vfx
-  const auto l_vfx_path  = l_ep_sc_dir / "Import_Vfx";
-  const auto l_vfx_path2 = FSys::path{doodle_config::ue4_content} / doodle_config::ue4_shot /
-                           fmt::format("ep{:04}", l_episodes) / "Vfx";
+  const auto l_vfx_path   = l_ep_sc_dir / "Import_Vfx";
+  const auto l_vfx_path2 =
+      FSys::path{doodle_config::ue4_content} / doodle_config::ue4_shot / fmt::format("ep{:04}", l_episodes) / "Vfx";
   const auto l_vfx_root = l_prj.path_ / get_shots_effect_ue_path(input_.episode_entity_) / l_uproj_stem;
   l_add(l_vfx_root / l_vfx_path, l_vfx_path);
   l_add(l_vfx_root / l_vfx_path2, l_vfx_path2);
 
   // 地编预调: Import_WB / {ep_sc}.uasset / {ep_sc}_Zong.umap
-  const auto l_light_root = l_prj.path_ / get_shots_ground_pretreatment_movie_path(input_.episode_entity_) /
-                            l_uproj_stem;
+  const auto l_light_root =
+      l_prj.path_ / get_shots_ground_pretreatment_movie_path(input_.episode_entity_) / l_uproj_stem;
   const auto l_light_path2 = l_ep_sc_dir / "Import_WB";
-  const auto l_light_path3 = l_ep_sc_dir /
-                             fmt::format("{}_EP{:03}_SC{:03}{}", l_prj.code_, l_episodes, l_shot,
-                                         doodle_config::ue4_uasset_ext);
-  const auto l_light_path4 = l_ep_sc_dir /
-                             fmt::format("{}_EP{:03}_SC{:03}_Zong{}", l_prj.code_, l_episodes, l_shot,
-                                         doodle_config::ue4_umap_ext);
+  const auto l_light_path3 =
+      l_ep_sc_dir / fmt::format("{}_EP{:03}_SC{:03}{}", l_prj.code_, l_episodes, l_shot, doodle_config::ue4_uasset_ext);
+  const auto l_light_path4 =
+      l_ep_sc_dir /
+      fmt::format("{}_EP{:03}_SC{:03}_Zong{}", l_prj.code_, l_episodes, l_shot, doodle_config::ue4_umap_ext);
   l_add(l_light_root / l_light_path2, l_light_path2);
   l_add(l_light_root / l_light_path3, l_light_path3);
   l_add(l_light_root / l_light_path4, l_light_path4);
@@ -1025,9 +1023,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(actions_tasks_export_rig_sk, get) {
   auto l_asset_extends = l_sql.get_entity_asset_extend(l_asset.uuid_id_);
   auto l_prj           = l_sql.get_by_uuid<project>(l_asset.project_id_);
   if (!l_asset_extends)
-    co_return std::make_unique<http_body_error_t>(
-        boost::beast::http::status::bad_request, "实体缺少资产扩展信息"
-    );
+    co_return std::make_unique<http_body_error_t>(boost::beast::http::status::bad_request, "实体缺少资产扩展信息");
   export_rig_sk_arg::data_t l_arg{};
   auto l_ue_scene_path       = FSys::path{"D:/sy_magic/ue_projects"} / doodle_config::doodle_token_name / l_prj.code_;
   bool l_is_sim              = l_task.task_type_id_ == task_type::get_simulation_id();
