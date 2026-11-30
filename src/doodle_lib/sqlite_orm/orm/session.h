@@ -18,7 +18,6 @@ class DOODLELIB_API session {
     // 嵌套事务的层数
     std::uint32_t is_transaction_{0};
     session_data() = default;
-    ~session_data();
   };
   std::shared_ptr<session_data> data_;
 
@@ -97,7 +96,7 @@ class DOODLELIB_API session {
   session(session&&)                 = default;
   session& operator=(session&&)      = default;
 
-  operator bool() const { return data_ && data_->connection_ && data_->s_; }
+  operator bool() const { return data_ && data_->s_; }
 
   struct DOODLELIB_API transaction_guard : public boost::noncopyable {
    private:
@@ -117,6 +116,8 @@ class DOODLELIB_API session {
 
   transaction_guard transaction();
   sqlite_connection_ptr get_connection() const;
+  sqlite_connection_ptr get_read_connection() const;
+  storage* get_storage() const { return data_ ? data_->s_ : nullptr; }
 
   backup_t backup(const FSys::path& dest_path);
   void backup_to(const FSys::path& dest_path) {

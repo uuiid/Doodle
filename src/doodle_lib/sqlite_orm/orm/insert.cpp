@@ -19,7 +19,7 @@ void insert_t::prepare(session& in_s, const to_sql_ctx& ctx) {
   }
   auto l_sql    = to_sql(in_s, ctx);
   state_->stmt_ = std::make_shared<sqlite_stmt>();
-  state_->stmt_->prepare(in_s, l_sql);
+  state_->stmt_->prepare(in_s.get_connection(), l_sql);
   collect_bind_variants(state_->values_);
 }
 

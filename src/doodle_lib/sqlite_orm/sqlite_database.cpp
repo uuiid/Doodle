@@ -56,6 +56,7 @@
 
 #include <boost/scope/scope_exit.hpp>
 
+#include "core/global_function.h"
 #include "sqlite_orm/orm/session.h"
 #include "sqlite_orm/orm/update.h"
 #include <algorithm>
@@ -86,8 +87,7 @@ void sqlite_storage::regs_all() {
   //     链接行本来就是字典项与业务对象的关联, 字典项删除时一并清理是正确的, 不该反过来阻止删除.
   // 注意: 可空引用列未赋值时是 nil uuid, 由 sqlite_statement.h 绑定成 NULL, 而 NULL 永远满足外键,
   // 所以"未赋值的可选引用"不会误报违规.
-  // 注意: 修改外键动作**不会**改动已有表 —— ON DELETE 是写进 CREATE TABLE 的, 必须重建表才能生效
-  // (sqlite_storage::rebuild_all_tables).
+  // 注意: 修改外键动作**不会**改动已有表 —— ON DELETE 是写进 CREATE TABLE 的, 必须重建表才能生效.
   reg_table<seedance2::ai_preview_file>("seedance2_ai_preview_file")
       .add_column("id", &seedance2::ai_preview_file::id_, primary_key(), autoincrement())
       .add_column("uuid_id", &seedance2::ai_preview_file::uuid_id_, unique(), not_null())
@@ -1337,221 +1337,13 @@ void sqlite_storage::upgrade() {
   SPDLOG_INFO("upgrade: WAL 检查点 (truncate) 完成, 计数 {} / {}", l_ckpt.log_frames_, l_ckpt.checkpointed_frames_);
 }
 
-std::size_t sqlite_storage::fix_foreign_key_violations(
-    orm::session& in_session, std::size_t in_max_rounds, std::size_t in_chunk_size
-) {
-  using namespace orm;
-  if (in_chunk_size == 0) in_chunk_size = 500;
-  std::size_t l_total_deleted{0};
-  std::size_t l_total_nulled{0};
-  for (std::size_t l_round = 0; l_round < in_max_rounds; ++l_round) {
-    // 每一轮都**先置空悬空的可选引用, 再删孤儿行**. 这个顺序不能颠倒, 也不能只放在循环外:
-    // 删父行会在同一轮里造出新的悬空引用, 而下一轮会把"唯一问题就是悬空可选引用"的行整行删掉,
-    // 可那些行本身是有效的 (真实库上会因此多删 142 个任务、108 条工时记录).
-    // 放在循环内, 每一轮新产生的悬空引用都能在被删之前先救回来.
-    const auto l_round_nulled = null_dangling_optional_references(in_session);
-    l_total_nulled += l_round_nulled;
-
-    auto l_bad = in_session.pragma().foreign_key_check();
-    if (l_bad.empty()) {
-      SPDLOG_INFO(
-          "foreign_key_check: 第 {} 轮已无违规, 累计置空 {} 行 / 删除 {} 行", l_round, l_total_nulled, l_total_deleted
-      );
-      return l_total_deleted;
-    }
-
-    // 同一子行违反多个外键会产生多条记录, 需按 (表, rowid) 去重
-    std::map<std::string, std::set<std::int64_t>> l_grouped{};
-    for (const auto& l_entry : l_bad) l_grouped[l_entry.table].insert(l_entry.rowid);
-
-    std::size_t l_round_deleted{0};
-    for (const auto& [l_table, l_rowids] : l_grouped) {
-      std::vector<std::int64_t> l_v{l_rowids.begin(), l_rowids.end()};
-      for (std::size_t l_i = 0; l_i < l_v.size(); l_i += in_chunk_size) {
-        auto l_end = std::min(l_i + in_chunk_size, l_v.size());
-        std::vector<std::int64_t> l_chunk{l_v.begin() + l_i, l_v.begin() + l_end};
-        delete_from(in_session).from(l_table).where(c(rowid_column(l_table)).in(l_chunk))();
-        l_round_deleted += l_chunk.size();
-      }
-      SPDLOG_INFO("foreign_key_check 第 {} 轮: 表 {} 删除 {} 行", l_round + 1, l_table, l_rowids.size());
-    }
-    SPDLOG_INFO(
-        "foreign_key_check 第 {} 轮: {} 条违规 / {} 张表, 删除 {} 行", l_round + 1, l_bad.size(), l_grouped.size(),
-        l_round_deleted
-    );
-    l_total_deleted += l_round_deleted;
-
-    // 无进展说明剩下的都无法按 rowid 处理, 继续循环也不会收敛
-    if (l_round_deleted == 0 && l_round_nulled == 0) {
-      SPDLOG_ERROR("foreign_key_check: 第 {} 轮无删除但仍有 {} 条违规, 停止清理", l_round + 1, l_bad.size());
-      return l_total_deleted;
-    }
-  }
-  SPDLOG_ERROR(
-      "foreign_key_check: 达到最大轮数 {}, 累计置空 {} 行 / 删除 {} 行", in_max_rounds, l_total_nulled, l_total_deleted
-  );
-  return l_total_deleted;
-}
-
-std::size_t sqlite_storage::rebuild_all_tables(orm::session& in_session) {
-  using namespace orm;
-  auto l_all_db_tables   = in_session.get_all_table_names();
-  // 重建过程会 DROP TABLE; 开着外键会触发级联或约束错误.
-  // PRAGMA foreign_keys 在事务内是 no-op, 所以必须在 rebuild_table 开启事务之前关闭.
-  const auto l_fk_was_on = in_session.pragma().foreign_keys();
-  in_session.pragma().foreign_keys(false);
-  // 中途抛异常时必须恢复, 否则这条连接会带着关闭的外键状态回到连接池被后续 session 复用.
-  // 恢复成调用前的值而不是硬编码 true: 调用方可能本就在有意关闭外键.
-  boost::scope::scope_exit l_fk_guard([&in_session, l_fk_was_on]() { in_session.pragma().foreign_keys(l_fk_was_on); });
-  std::size_t l_count{0};
-  for (const auto& l_table : get_all_reg_tables()) {
-    // 伪表: sqlite_master 不能 DROP; pragma_foreign_key_check 是 eponymous 虚拟表
-    if (l_table->type_index_ == typeid(orm::detail::sqlite_master_entry) ||
-        l_table->type_index_ == typeid(orm::detail::pragma_foreign_key_check_entry)) {
-      SPDLOG_DEBUG("rebuild_all_tables: 跳过伪表 {}", l_table->name_);
-      continue;
-    }
-    // FTS5 虚拟表不能按普通表重建: 外部内容表不允许直接写索引
-    if (dynamic_cast<table_fts_info*>(l_table.get()) != nullptr) {
-      SPDLOG_INFO("rebuild_all_tables: 跳过 FTS5 虚拟表 {}", l_table->name_);
-      continue;
-    }
-    // 已注册但库中尚未建表 (例如新增的表还没 sync_schema)
-    if (!l_all_db_tables.contains(l_table->name_)) {
-      SPDLOG_DEBUG("rebuild_all_tables: 库中不存在 {}, 跳过", l_table->name_);
-      continue;
-    }
-    SPDLOG_INFO("rebuild_all_tables: 重建 {}", l_table->name_);
-    in_session.rebuild_table(l_table->type_index_);
-    ++l_count;
-  }
-  SPDLOG_INFO("rebuild_all_tables: 完成, 共重建 {} 张表", l_count);
-  return l_count;
-}
-
-namespace {
-// 把查询结果的第一列收集为字符串列表
-std::vector<std::string> collect_first_column(orm::session& in_session, const std::string& in_sql) {
-  orm::sqlite_stmt l_stmt{in_session, in_sql};
-  std::vector<std::string> l_result{};
-  while (l_stmt.step_not_throw() == SQLITE_ROW) l_result.push_back(l_stmt.get_column_value<std::string>(0));
-  return l_result;
-}
-
-// 某索引的列名按索引内顺序连接成一个字符串, 便于比较列集合是否相同
-std::string index_columns_key(orm::session& in_session, const std::string& in_index) {
-  return fmt::format(
-      "{}",
-      fmt::join(
-          collect_first_column(in_session, fmt::format("SELECT name FROM pragma_index_info('{}');", in_index)), ","
-      )
-  );
-}
-}  // namespace
-
-std::size_t sqlite_storage::drop_redundant_indexes(orm::session& in_session) {
-  using namespace orm;
-  // 全部走常量参数调用 pragma_* 表值函数 (相关子查询形式在不同 SQLite 版本行为不一致)
-  std::vector<std::string> l_drop{};
-  for (const auto& l_table : collect_first_column(
-           in_session, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';"
-       )) {
-    // 自动索引 (sql IS NULL) 由 UNIQUE / PRIMARY KEY 生成, 列集合即其列序
-    std::set<std::string> l_auto_keys{};
-    for (const auto& l_index : collect_first_column(
-             in_session,
-             fmt::format(
-                 "SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NULL AND tbl_name = '{}';", l_table
-             )
-         )) {
-      l_auto_keys.insert(index_columns_key(in_session, l_index));
-    }
-    if (l_auto_keys.empty()) continue;
-
-    // 显式索引中, 列集合与某个自动索引完全相同的即为纯冗余
-    for (const auto& l_index : collect_first_column(
-             in_session,
-             fmt::format(
-                 "SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL AND tbl_name = '{}';", l_table
-             )
-         )) {
-      if (l_auto_keys.contains(index_columns_key(in_session, l_index))) {
-        SPDLOG_INFO("drop_redundant_indexes: {}.{} 与自动索引重复, 删除", l_table, l_index);
-        l_drop.push_back(l_index);
-      }
-    }
-  }
-  for (const auto& l_name : l_drop) {
-    auto l_stmt = sqlite_stmt{in_session, fmt::format(R"(DROP INDEX IF EXISTS "{}";)", l_name)};
-    l_stmt.step();
-  }
-  SPDLOG_INFO("drop_redundant_indexes: 共删除 {} 个纯冗余索引", l_drop.size());
-  return l_drop.size();
-}
-
-std::size_t sqlite_storage::null_dangling_optional_references(orm::session& in_session) {
-  using namespace orm;
-  // 可空的可选归属列. 表/列/目标必须与 regs_all() 里的外键声明保持一致.
-  struct optional_ref_t {
-    const char* table_;
-    const char* column_;
-    const char* ref_table_;
-    const char* ref_column_;
-  };
-  static constexpr optional_ref_t g_refs[]{
-      {"task", "last_preview_file_id", "preview_file", "uuid"},
-      {"work_xlsx_task_info_tab", "kitsu_task_ref_id", "task", "uuid"},
-  };
-  std::size_t l_nulled{0};
-  for (const auto& l_ref : g_refs) {
-    // 表或列不存在时跳过: 这张列表是全局的, 而调用方的库未必建全 (例如只建了几张表的测试库),
-    // 也可能来自更旧的版本. 缺表不是错误, 只是这里没有可清理的东西.
-    auto l_has_column =
-        !collect_first_column(
-             in_session,
-             fmt::format("SELECT 1 FROM pragma_table_info('{}') WHERE name = '{}';", l_ref.table_, l_ref.column_)
-        )
-             .empty();
-    auto l_has_ref_table =
-        !collect_first_column(
-             in_session,
-             fmt::format("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '{}';", l_ref.ref_table_)
-        )
-             .empty();
-    if (!l_has_column || !l_has_ref_table) continue;
-
-    // 悬空 = 本列非空, 但目标表里找不到对应的行
-    auto l_where = fmt::format(
-        R"("{0}"."{1}" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "{2}" WHERE "{2}"."{3}" = "{0}"."{1}"))", l_ref.table_,
-        l_ref.column_, l_ref.ref_table_, l_ref.ref_column_
-    );
-    // 先数再改: UPDATE 的影响行数不好从 sqlite_stmt 上取, 而这两个查询的匹配集合完全相同
-    std::int64_t l_count{0};
-    {
-      auto l_stmt =
-          sqlite_stmt{in_session, fmt::format(R"(SELECT count(*) FROM "{0}" WHERE {1};)", l_ref.table_, l_where)};
-      l_stmt.step();
-      l_count = l_stmt.get_column_value<std::int64_t>(0);
-    }
-    if (l_count == 0) continue;
-    {
-      auto l_stmt = sqlite_stmt{
-          in_session, fmt::format(R"(UPDATE "{0}" SET "{1}" = NULL WHERE {2};)", l_ref.table_, l_ref.column_, l_where)
-      };
-      l_stmt.step();
-    }
-    SPDLOG_INFO("null_dangling_optional_references: {}.{} 置空 {} 行", l_ref.table_, l_ref.column_, l_count);
-    l_nulled += static_cast<std::size_t>(l_count);
-  }
-  SPDLOG_INFO("null_dangling_optional_references: 共置空 {} 行悬空引用", l_nulled);
-  return l_nulled;
-}
-
 boost::asio::awaitable<void> sqlite_database::run_sql(orm::sql_modify_statement_vector_t in_sqls) {
-  for (auto&& i : in_sqls) std::visit([&](auto&& in_sql) { in_sql.set_session(session_); }, i);
+  // 这里新建一个会话, 这样在事务里执行的 SQL 语句就不会被外部 session 的事务干扰, 也不会干扰外部 session 的事务.
+  auto l_session = get_sqlite_database().session_;
+  for (auto&& i : in_sqls) std::visit([&](auto&& in_sql) { in_sql.set_session(l_session); }, i);
 
   DOODLE_TO_SQLITE_THREAD()
-  auto l_g = session_.transaction();
+  auto l_g = l_session.transaction();
   for (auto&& i : in_sqls)
     std::visit(
         [&](auto&& in_sql) {
@@ -1578,7 +1370,7 @@ std::vector<attendance_helper::database_t> sqlite_database::get_attendance(
     const uuid& in_person_id, const chrono::local_days& in_data
 ) {
   using namespace orm;
-  auto l_select = select(*this).columns(object<attendance_helper::database_t>());
+  auto l_select = select(get_session()).columns(object<attendance_helper::database_t>());
   l_select.from<attendance_helper::database_t>().where(
       c(&attendance_helper::database_t::person_id_) == in_person_id &&
       c(&attendance_helper::database_t::create_date_) == in_data
@@ -1589,7 +1381,7 @@ std::vector<attendance_helper::database_t> sqlite_database::get_attendance(
     const uuid& in_person_id, const std::vector<chrono::local_days>& in_data
 ) {
   using namespace orm;
-  auto l_select = select(*this).columns(object<attendance_helper::database_t>());
+  auto l_select = select(get_session()).columns(object<attendance_helper::database_t>());
   l_select.from<attendance_helper::database_t>().where(
       c(&attendance_helper::database_t::person_id_) == in_person_id &&
       c(&attendance_helper::database_t::create_date_).in(in_data)
@@ -1600,7 +1392,7 @@ std::vector<work_xlsx_task_info_helper::database_t> sqlite_database::get_work_xl
     const uuid& in_person_id, const chrono::local_days& in_data
 ) {
   using namespace orm;
-  auto l_select = select(*this).columns(object<work_xlsx_task_info_helper::database_t>());
+  auto l_select = select(get_session()).columns(object<work_xlsx_task_info_helper::database_t>());
   l_select.from<work_xlsx_task_info_helper::database_t>().where(
       c(&work_xlsx_task_info_helper::database_t::person_id_) == in_person_id &&
       c(&work_xlsx_task_info_helper::database_t::year_month_) == in_data
@@ -1610,7 +1402,7 @@ std::vector<work_xlsx_task_info_helper::database_t> sqlite_database::get_work_xl
 
 person sqlite_database::get_person_for_email(const std::string& in_email) {
   using namespace orm;
-  auto l_p = select(*this).columns(object<person>()).from<person>().where(c(&person::email_) == in_email)().to_single();
+  auto l_p = select(get_session()).columns(object<person>()).from<person>().where(c(&person::email_) == in_email)().to_single();
   return l_p;
 }
 std::vector<uuid> sqlite_database::get_temporal_type_ids() {
@@ -1620,7 +1412,7 @@ std::vector<uuid> sqlite_database::get_temporal_type_ids() {
 
 std::vector<project> sqlite_database::get_person_projects(const person& in_user) {
   using namespace orm;
-  auto l_select = select(*this).columns(object<project>()).from<project>();
+  auto l_select = select(get_session()).columns(object<project>()).from<project>();
   l_select.join<project_status>(&project::project_status_id_, &project_status::uuid_id_)
       .join<project_person_link>(&project::uuid_id_, &project_person_link::project_id_)
       .where(
@@ -1635,7 +1427,7 @@ std::optional<project_task_type_link> sqlite_database::get_project_task_type_lin
 ) {
   // Migrated from sqlite_orm to doodle::orm
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<project_task_type_link>())
       .from<project_task_type_link>()
       .where(c(&project_task_type_link::project_id_) == in_project_id && c(&project_task_type_link::task_type_id_) == in_task_type_id)()
@@ -1646,7 +1438,7 @@ std::optional<project_task_status_link> sqlite_database::get_project_task_status
     const uuid& in_project_id, const uuid& in_task_status_uuid
 ) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<project_task_status_link>())
       .from<project_task_status_link>()
       .where(c(&project_task_status_link::project_id_) == in_project_id && c(&project_task_status_link::task_status_id_) == in_task_status_uuid)()
@@ -1657,7 +1449,7 @@ std::optional<project_asset_type_link> sqlite_database::get_project_asset_type_l
     const uuid& in_project_id, const uuid& in_asset_type_uuid
 ) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<project_asset_type_link>())
       .from<project_asset_type_link>()
       .where(c(&project_asset_type_link::project_id_) == in_project_id && c(&project_asset_type_link::asset_type_id_) == in_asset_type_uuid)()
@@ -1668,7 +1460,7 @@ bool sqlite_database::is_person_in_project(const person& in_person, const uuid& 
 }
 bool sqlite_database::is_person_in_project(const uuid& in_person, const uuid& in_project_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
              .columns(count(&project_person_link::id_))
              .from<project_person_link>()
              .where(c(&project_person_link::project_id_) == in_project_id && c(&project_person_link::person_id_) == in_person)()
@@ -1677,7 +1469,7 @@ bool sqlite_database::is_person_in_project(const uuid& in_person, const uuid& in
 
 bool sqlite_database::is_task_exist(const uuid& in_entity_id, const uuid& in_task_type_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
              .columns(count(&task::id_))
              .from<task>()
              .where(c(&task::entity_id_) == in_entity_id && c(&task::task_type_id_) == in_task_type_id)()
@@ -1685,7 +1477,7 @@ bool sqlite_database::is_task_exist(const uuid& in_entity_id, const uuid& in_tas
 }
 task_status sqlite_database::get_task_status_by_name(const std::string& in_name) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<task_status>())
       .from<task_status>()
       .where(c(&task_status::name_) == in_name)()
@@ -1705,7 +1497,7 @@ std::set<uuid> sqlite_database::get_person_subscriptions(
   else
     l_dynamic_column_operations.add_condition(c(&entity::entity_type_id_).in(get_temporal_type_ids()));
 
-  return select(*this)
+  return select(get_session())
       .columns(&subscription::task_id_)
       .from<subscription>()
       .join<task>(&subscription::task_id_, &task::uuid_id_)
@@ -1716,7 +1508,7 @@ std::set<uuid> sqlite_database::get_person_subscriptions(
 
 asset_type sqlite_database::get_entity_type_by_name(const std::string& in_name) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<asset_type>())
       .from<asset_type>()
       .where(c(&asset_type::name_) == in_name)()
@@ -1725,7 +1517,7 @@ asset_type sqlite_database::get_entity_type_by_name(const std::string& in_name) 
 
 std::vector<person> sqlite_database::get_project_persons(const uuid& in_project_uuid) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<person>())
       .from<person>()
       .join<project_person_link>(&person::uuid_id_, &project_person_link::person_id_)
@@ -1735,7 +1527,7 @@ std::vector<person> sqlite_database::get_project_persons(const uuid& in_project_
 
 std::set<uuid> sqlite_database::get_notification_recipients(const task& in_task) {
   using namespace orm;
-  auto l_recipients = select(*this)
+  auto l_recipients = select(get_session())
                           .columns(&subscription::person_id_)
                           .from<subscription>()
                           .where(c(&subscription::task_id_) == in_task.uuid_id_)()
@@ -1743,7 +1535,7 @@ std::set<uuid> sqlite_database::get_notification_recipients(const task& in_task)
   if (uuid_to_id<entity>(in_task.uuid_id_))
     if (auto l_entt = get_by_uuid<entity>(in_task.entity_id_); !l_entt.project_id_.is_nil()) {
       auto l_project_recipients =
-          select(*this)
+          select(get_session())
               .columns(&subscription::person_id_)
               .from<subscription>()
               .join<task>(&subscription::task_id_, &task::uuid_id_)
@@ -1754,7 +1546,7 @@ std::set<uuid> sqlite_database::get_notification_recipients(const task& in_task)
 }
 std::set<uuid> sqlite_database::get_mentioned_people(const uuid& in_project_id, const comment& in_comment_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(&person::uuid_id_)
       .from<person>()
       .join<project_person_link>(&person::uuid_id_, &project_person_link::person_id_)
@@ -1765,7 +1557,7 @@ std::set<uuid> sqlite_database::get_mentioned_people(const uuid& in_project_id, 
 
 std::vector<status_automation> sqlite_database::get_project_status_automations(const uuid& in_project_uuid) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<status_automation>())
       .from<status_automation>()
       .join<project_status_automation_link>(
@@ -1780,7 +1572,7 @@ std::map<uuid, std::int32_t> sqlite_database::get_task_type_priority_map(
 ) {
   using namespace orm;
   auto l_t =
-      select(*this)
+      select(get_session())
           .columns(&project_task_type_link::task_type_id_, &project_task_type_link::priority_)
           .from<project_task_type_link>()
           .join<task_type>(&project_task_type_link::task_type_id_, &task_type::uuid_id_)
@@ -1797,7 +1589,7 @@ std::optional<task> sqlite_database::get_tasks_for_entity_and_task_type(
     const uuid& in_entity_id, const uuid& in_task_type_id
 ) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<task>())
       .from<task>()
       .where(c(&task::entity_id_) == in_entity_id && c(&task::task_type_id_) == in_task_type_id)()
@@ -1806,7 +1598,7 @@ std::optional<task> sqlite_database::get_tasks_for_entity_and_task_type(
 
 bool sqlite_database::has_assets_tree_assets_link(const uuid& in_uuid) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
              .columns(count(&assets_file_helper::link_parent_t::id_))
              .from<assets_file_helper::link_parent_t>()
              .where(c(&assets_file_helper::link_parent_t::assets_type_uuid_) == in_uuid)()
@@ -1814,7 +1606,7 @@ bool sqlite_database::has_assets_tree_assets_link(const uuid& in_uuid) {
 }
 bool sqlite_database::has_assets_tree_assets_link(const uuid& in_label_uuid, const uuid& in_asset_uuid) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
              .columns(count(&assets_file_helper::link_parent_t::id_))
              .from<assets_file_helper::link_parent_t>()
              .where(c(&assets_file_helper::link_parent_t::assets_type_uuid_) == in_label_uuid && c(&assets_file_helper::link_parent_t::assets_uuid_) == in_asset_uuid)()
@@ -1825,7 +1617,7 @@ assets_file_helper::link_parent_t sqlite_database::get_assets_tree_assets_link(
 ) {
   using namespace orm;
 
-  return select(*this)
+  return select(get_session())
       .columns(object<assets_file_helper::link_parent_t>())
       .from<assets_file_helper::link_parent_t>()
       .where(c(&assets_file_helper::link_parent_t::assets_type_uuid_) == in_label_uuid && c(&assets_file_helper::link_parent_t::assets_uuid_) == in_asset_uuid)()
@@ -1833,7 +1625,7 @@ assets_file_helper::link_parent_t sqlite_database::get_assets_tree_assets_link(
 }
 bool sqlite_database::has_assets_tree_child(const uuid& in_label_uuid) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
              .columns(count(&assets_helper::database_t::uuid_parent_))
              .from<assets_helper::database_t>()
              .where(c(&assets_helper::database_t::uuid_parent_) == in_label_uuid)()
@@ -1861,7 +1653,7 @@ std::map<uuid, std::vector<preview_files_for_entity_t>> sqlite_database::get_pre
   std::map<uuid, std::vector<preview_files_for_entity_t>> l_ret{};
 
   auto l_select =
-      select(*this)
+      select(get_session())
           .columns(
               &task::uuid_id_, &task_type::uuid_id_, &preview_file::uuid_id_, &preview_file::revision_,
               &preview_file::position_, &preview_file::original_name_, &preview_file::extension_, &preview_file::width_,
@@ -1912,11 +1704,11 @@ std::map<uuid, std::vector<preview_files_for_entity_t>> sqlite_database::get_pre
 }
 std::optional<preview_file> sqlite_database::get_preview_file_for_comment(const uuid& in_comment_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<preview_file>())
       .from<preview_file>()
       .where(c(&preview_file::uuid_id_)
-                 .in(select(*this)
+                 .in(select(get_session())
                          .columns(&comment_preview_link::preview_file_id_)
                          .from<comment_preview_link>()
                          .where(c(&comment_preview_link::comment_id_) == in_comment_id)
@@ -1928,7 +1720,7 @@ std::optional<preview_file> sqlite_database::get_preview_file_for_comment(const 
 
 bool sqlite_database::is_task_assigned_to_person(const uuid& in_task, const uuid& in_person) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
              .columns(count(&assignees_table::id_))
              .from<assignees_table>()
              .where(c(&assignees_table::task_id_) == in_task && c(&assignees_table::person_id_) == in_person)()
@@ -1936,7 +1728,7 @@ bool sqlite_database::is_task_assigned_to_person(const uuid& in_task, const uuid
 }
 std::int64_t sqlite_database::get_next_preview_revision(const uuid& in_task_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
              .columns(&preview_file::revision_)
              .from<preview_file>()
              .where(c(&preview_file::task_id_) == in_task_id)
@@ -1948,7 +1740,7 @@ std::int64_t sqlite_database::get_next_preview_revision(const uuid& in_task_id) 
 }
 bool sqlite_database::has_preview_file(const uuid& in_comment) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
              .columns(count(&comment_preview_link::id_))
              .from<comment_preview_link>()
              .where(c(&comment_preview_link::comment_id_) == in_comment)()
@@ -1957,7 +1749,7 @@ bool sqlite_database::has_preview_file(const uuid& in_comment) {
 std::int64_t sqlite_database::get_next_position(const uuid& in_task_id, const std::int64_t& in_revision) {
   using namespace orm;
 
-  auto l_r = select(*this)
+  auto l_r = select(get_session())
                  .columns(count(&preview_file::id_))
                  .from<preview_file>()
                  .where(c(&preview_file::task_id_) == in_task_id && c(&preview_file::revision_) == in_revision)()
@@ -1966,11 +1758,11 @@ std::int64_t sqlite_database::get_next_position(const uuid& in_task_id, const st
 }
 std::int64_t sqlite_database::get_preview_revision(const uuid& in_comment) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(&preview_file::revision_)
       .from<preview_file>()
       .where(c(&preview_file::uuid_id_)
-                 .in(select(*this)
+                 .in(select(get_session())
                          .columns(&comment_preview_link::preview_file_id_)
                          .from<comment_preview_link>()
                          .where(c(&comment_preview_link::comment_id_) == in_comment)
@@ -1983,7 +1775,7 @@ std::int64_t sqlite_database::get_preview_revision(const uuid& in_comment) {
 
 std::optional<comment> sqlite_database::get_last_comment(const uuid& in_task_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<comment>())
       .from<comment>()
       .where(c(&comment::task_id_) == in_task_id)
@@ -1993,12 +1785,12 @@ std::optional<comment> sqlite_database::get_last_comment(const uuid& in_task_id)
 }
 std::vector<task> sqlite_database::get_tasks_for_entity(const uuid& in_asset_id) {
   using namespace orm;
-  return select(*this).columns(object<task>()).from<task>().where(c(&task::entity_id_) == in_asset_id)().to_vector();
+  return select(get_session()).columns(object<task>()).from<task>().where(c(&task::entity_id_) == in_asset_id)().to_vector();
 }
 
 std::optional<entity_link> sqlite_database::get_entity_link(const uuid& in_entity_in_id, const uuid& in_asset_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<entity_link>())
       .from<entity_link>()
       .where(c(&entity_link::entity_in_id_) == in_entity_in_id && c(&entity_link::entity_out_id_) == in_asset_id)()
@@ -2011,7 +1803,7 @@ std::optional<entity_asset_extend_value> sqlite_database::get_entity_asset_exten
   auto l_jishu        = alias<entity>("jishu");
   auto l_kaishi_jishu = alias<entity>("kaishi_jishu");
   auto l_opt =
-      select(*this)
+      select(get_session())
           .columns(object<entity_asset_extend>(), l_jishu->*&entity::name_, l_kaishi_jishu->*&entity::name_)
           .from<entity_asset_extend>()
           .left_outer_join(l_jishu, &entity_asset_extend::ji_shu_lie_, l_jishu->*&entity::uuid_id_)
@@ -2026,7 +1818,7 @@ std::optional<entity_asset_extend_value> sqlite_database::get_entity_asset_exten
 
 std::optional<entity_shot_extend> sqlite_database::get_entity_shot_extend(const uuid& in_entity_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<entity_shot_extend>())
       .from<entity_shot_extend>()
       .where(c(&entity_shot_extend::entity_id_) == in_entity_id)()
@@ -2035,7 +1827,7 @@ std::optional<entity_shot_extend> sqlite_database::get_entity_shot_extend(const 
 
 std::vector<playlist_shot> sqlite_database::get_playlist_shot_entity(const uuid& in_playlist_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<playlist_shot>())
       .from<playlist_shot>()
       .where(c(&playlist_shot::playlist_id_) == in_playlist_id)
@@ -2047,7 +1839,7 @@ std::optional<task_type_asset_type_link> sqlite_database::get_task_type_asset_ty
 ) {
   using namespace orm;
 
-  return select(*this)
+  return select(get_session())
       .columns(object<task_type_asset_type_link>())
       .from<task_type_asset_type_link>()
       .where(c(&task_type_asset_type_link::task_type_id_) == in_task_type_id && c(&task_type_asset_type_link::asset_type_id_) == in_asset_type_id)()
@@ -2056,7 +1848,7 @@ std::optional<task_type_asset_type_link> sqlite_database::get_task_type_asset_ty
 
 uuid sqlite_database::get_project_status_open() {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(&project_status::uuid_id_)
       .from<project_status>()
       .where(c(&project_status::name_) == "Open")()
@@ -2065,7 +1857,7 @@ uuid sqlite_database::get_project_status_open() {
 
 uuid sqlite_database::get_project_status_closed() {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(&project_status::uuid_id_)
       .from<project_status>()
       .where(c(&project_status::name_) == "Closed")()
@@ -2074,7 +1866,7 @@ uuid sqlite_database::get_project_status_closed() {
 
 std::size_t sqlite_database::get_project_entity_count(const uuid& in_project_id) {
   using namespace orm;
-  auto l_select = select(*this).columns(count(&entity::id_)).from<entity>();
+  auto l_select = select(get_session()).columns(count(&entity::id_)).from<entity>();
   if (!in_project_id.is_nil()) l_select.where(c(&entity::project_id_) == in_project_id);
   return l_select().to_single();
 }
@@ -2085,7 +1877,7 @@ bool sqlite_database::is_entity_outsourced(
   using namespace orm;
 
   auto l_select =
-      select(*this).columns(count(&outsource_studio_authorization::id_)).from<outsource_studio_authorization>();
+      select(get_session()).columns(count(&outsource_studio_authorization::id_)).from<outsource_studio_authorization>();
 
   std::vector<uuid> l_entity_ids{};
   l_entity_ids.push_back(in_entity_id);
@@ -2099,7 +1891,7 @@ bool sqlite_database::is_entity_outsourced(
 std::vector<server_task_info> sqlite_database::get_server_tasks_by_submitted() {
   using namespace orm;
 
-  return select(*this)
+  return select(get_session())
       .columns(object<server_task_info>())
       .from<server_task_info>()
       .where(c(&server_task_info::status_) == server_task_info_status::submitted)
@@ -2112,7 +1904,7 @@ std::set<uuid> sqlite_database::get_running_task_computer_ids() {
   using namespace orm;
 
   // 只取绑定关系: 有 running 任务绑在身上的机器就还有未完成的工作
-  return select(*this)
+  return select(get_session())
       .columns(&server_task_info::run_computer_id_)
       .from<server_task_info>()
       .where(c(&server_task_info::status_) == server_task_info_status::running)()
@@ -2122,7 +1914,7 @@ std::set<uuid> sqlite_database::get_running_task_computer_ids() {
 std::optional<computer> sqlite_database::get_computer_by_hardware_id(const uuid& in_hardware_id) {
   using namespace orm;
 
-  return select(*this)
+  return select(get_session())
       .columns(object<computer>())
       .from<computer>()
       .where(c(&computer::hardware_id_) == in_hardware_id)
@@ -2136,7 +1928,7 @@ entity_asset_extend_value sqlite_database::get_entity_shot_extend_by_task(const 
   auto l_sequence     = alias<entity>("sequence");
   auto l_jishu        = alias<entity>("jishu");
   auto l_kaishi_jishu = alias<entity>("kaishi_jishu");
-  auto l_assets       = select(*this)
+  auto l_assets       = select(get_session())
                       .columns(object<entity_asset_extend>(), l_jishu->*&entity::name_, l_kaishi_jishu->*&entity::name_)
                       .from<entity_asset_extend>()
                       .join<entity>(&entity_asset_extend::entity_id_, &entity::uuid_id_)
@@ -2147,7 +1939,7 @@ entity_asset_extend_value sqlite_database::get_entity_shot_extend_by_task(const 
                       .where(
                           c(&entity::uuid_id_)
                               .in(
-                                  select(*this)
+                                  select(get_session())
                                       .columns(&entity_link::entity_out_id_)
                                       .from<entity_link>()
                                       .join(l_shot, &entity_link::entity_in_id_, l_shot->*&entity::uuid_id_)
@@ -2170,7 +1962,7 @@ entity_asset_extend_value sqlite_database::get_entity_shot_extend_by_task(const 
 
 std::vector<ai_light::ai_light_session> sqlite_database::get_ai_light_sessions_by_entity(const uuid& in_entity_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<ai_light::ai_light_session>())
       .from<ai_light::ai_light_session>()
       .where(c(&ai_light::ai_light_session::entity_id_) == in_entity_id)
@@ -2180,7 +1972,7 @@ std::vector<ai_light::ai_light_session> sqlite_database::get_ai_light_sessions_b
 
 std::vector<ai_light::ai_light_session> sqlite_database::get_ai_light_sessions_by_project(const uuid& in_project_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<ai_light::ai_light_session>())
       .from<ai_light::ai_light_session>()
       .where(c(&ai_light::ai_light_session::project_id_) == in_project_id)
@@ -2194,7 +1986,7 @@ std::vector<ai_light::ai_light_reference> sqlite_database::get_ai_light_referenc
   // 用 (created_at, uuid_id) 两个键: created_at 是秒级时间戳, 同一批上传里多张图可能落在
   // 同一秒上, 只按它排会得到不稳定的顺序 (SQLite 不保证同值行的相对次序),
   // 而调用方(前端展示、提示词里的逐图统计)都依赖这个顺序稳定。uuid_id 唯一, 足以破平。
-  return select(*this)
+  return select(get_session())
       .columns(object<ai_light::ai_light_reference>())
       .from<ai_light::ai_light_reference>()
       .where(c(&ai_light::ai_light_reference::session_id_) == in_session_id)
@@ -2205,7 +1997,7 @@ std::vector<ai_light::ai_light_reference> sqlite_database::get_ai_light_referenc
 
 std::vector<ai_light::ai_light_iteration> sqlite_database::get_ai_light_iterations(const uuid& in_session_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<ai_light::ai_light_iteration>())
       .from<ai_light::ai_light_iteration>()
       .where(c(&ai_light::ai_light_iteration::session_id_) == in_session_id)
@@ -2217,7 +2009,7 @@ std::optional<ai_light::ai_light_iteration> sqlite_database::get_ai_light_iterat
     const uuid& in_session_id, std::int32_t in_iteration
 ) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<ai_light::ai_light_iteration>())
       .from<ai_light::ai_light_iteration>()
       .where(
@@ -2233,7 +2025,7 @@ std::optional<ai_light::ai_light_iteration> sqlite_database::get_ai_light_iterat
 ) {
   using namespace orm;
   // 工作机报完渲染结果后靠这条反查回填候选
-  return select(*this)
+  return select(get_session())
       .columns(object<ai_light::ai_light_iteration>())
       .from<ai_light::ai_light_iteration>()
       .where(c(&ai_light::ai_light_iteration::server_task_info_id_) == in_server_task_info_id)
@@ -2243,7 +2035,7 @@ std::optional<ai_light::ai_light_iteration> sqlite_database::get_ai_light_iterat
 
 std::vector<ai_light::ai_light_candidate> sqlite_database::get_ai_light_candidates(const uuid& in_iteration_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<ai_light::ai_light_candidate>())
       .from<ai_light::ai_light_candidate>()
       .where(c(&ai_light::ai_light_candidate::iteration_id_) == in_iteration_id)
@@ -2256,7 +2048,7 @@ std::vector<ai_light::ai_light_candidate> sqlite_database::get_ai_light_candidat
 ) {
   using namespace orm;
   // session_id 是 ai_light_candidate 上的冗余列，正是为了这条查询免 join
-  return select(*this)
+  return select(get_session())
       .columns(object<ai_light::ai_light_candidate>())
       .from<ai_light::ai_light_candidate>()
       .where(c(&ai_light::ai_light_candidate::session_id_) == in_session_id)
@@ -2271,7 +2063,7 @@ std::optional<ai_light::ai_light_candidate> sqlite_database::get_ai_light_select
   using namespace orm;
   // 本轮起点 = 上一轮被美术选中作为基准的候选。
   // 刻意不存 base_candidate_id 列：那会造成 iteration → candidate → iteration 的跨表循环外键。
-  return select(*this)
+  return select(get_session())
       .columns(object<ai_light::ai_light_candidate>())
       .from<ai_light::ai_light_candidate>()
       .join<ai_light::ai_light_iteration>(
@@ -2288,7 +2080,7 @@ std::optional<ai_light::ai_light_candidate> sqlite_database::get_ai_light_select
 
 std::vector<ai_light::ai_light_preset> sqlite_database::get_ai_light_presets(bool in_enabled_only) {
   using namespace orm;
-  auto l_select = select(*this).columns(object<ai_light::ai_light_preset>()).from<ai_light::ai_light_preset>();
+  auto l_select = select(get_session()).columns(object<ai_light::ai_light_preset>()).from<ai_light::ai_light_preset>();
   if (in_enabled_only) l_select.where(c(&ai_light::ai_light_preset::enabled_) == true);
   // 全表取出后在内存里算余弦相似度：sqlite 没有向量索引，
   // 而首批预设是几十条（美术整理的三点布光/伦勃朗/剪影/夜景霓虹 + 内置），全表扫描完全够用。
@@ -2297,7 +2089,7 @@ std::vector<ai_light::ai_light_preset> sqlite_database::get_ai_light_presets(boo
 
 std::optional<ai_light::ai_light_preset> sqlite_database::get_ai_light_preset(const uuid& in_preset_id) {
   using namespace orm;
-  return select(*this)
+  return select(get_session())
       .columns(object<ai_light::ai_light_preset>())
       .from<ai_light::ai_light_preset>()
       .where(c(&ai_light::ai_light_preset::uuid_id_) == in_preset_id)

@@ -8,17 +8,17 @@
 #include "storage.h"
 
 namespace doodle::orm {
-session::session_data::~session_data() {
-  if (connection_ && s_) s_->add_thread_db(connection_);
-}
-
 session::session(storage& s) : data_(std::make_shared<session_data>()) {
-  if (!s.is_opened_) data_->connection_ = s.get_thread_db();
   data_->s_ = &s;
 }
 sqlite_connection_ptr session::get_connection() const {
-  if (!data_ || !data_->connection_) throw std::runtime_error("Session is not connected to a database");
+  if (!data_ || !data_->s_) throw std::runtime_error("Session is not connected to a database");
+  if (!data_->connection_) data_->connection_ = data_->s_->get_read_write_db();
   return data_->connection_;
+}
+sqlite_connection_ptr session::get_read_connection() const {
+  if (!data_ || !data_->s_) throw std::runtime_error("Session is not connected to a database");
+  return data_->s_->get_read_only_db();
 }
 
 session::backup_t::backup_t(sqlite_connection_ptr dest_db, sqlite_connection_ptr src_db)
@@ -58,22 +58,22 @@ session::transaction_guard session::transaction() { return transaction_guard{*th
 
 void session::drop_table(const std::string& table_name) {
   auto l_sql  = fmt::format("DROP TABLE IF EXISTS {}", table_name);
-  auto l_stmt = sqlite_stmt(*this, l_sql);
+  auto l_stmt = sqlite_stmt(get_connection(), l_sql);
   l_stmt.step();
 }
 void session::drop_index(const std::string& index_name) {
   auto l_sql  = fmt::format("DROP INDEX IF EXISTS {}", index_name);
-  auto l_stmt = sqlite_stmt(*this, l_sql);
+  auto l_stmt = sqlite_stmt(get_connection(), l_sql);
   l_stmt.step();
 }
 void session::drop_trigger(const std::string& trigger_name) {
   auto l_sql  = fmt::format("DROP TRIGGER IF EXISTS {}", trigger_name);
-  auto l_stmt = sqlite_stmt(*this, l_sql);
+  auto l_stmt = sqlite_stmt(get_connection(), l_sql);
   l_stmt.step();
 }
 void session::drop_view(const std::string& view_name) {
   auto l_sql  = fmt::format("DROP VIEW IF EXISTS {}", view_name);
-  auto l_stmt = sqlite_stmt(*this, l_sql);
+  auto l_stmt = sqlite_stmt(get_connection(), l_sql);
   l_stmt.step();
 }
 
@@ -141,7 +141,7 @@ bool session::trigger_exists(const std::string& trigger_name) {
 
 void session::vacuum() {
   auto l_sql  = "VACUUM;";
-  auto l_stmt = sqlite_stmt(*this, l_sql);
+  auto l_stmt = sqlite_stmt(get_connection(), l_sql);
   l_stmt.step();
 }
 wal_checkpoint_result_t session::wal_checkpoint(wal_checkpoint_mode_t in_mode) {
@@ -161,7 +161,7 @@ wal_checkpoint_result_t session::wal_checkpoint(wal_checkpoint_mode_t in_mode) {
   return l_result;
 }
 void session::exec(std::string_view sql) {
-  auto l_stmt = sqlite_stmt(*this, std::string(sql));
+  auto l_stmt = sqlite_stmt(get_connection(), std::string(sql));
   l_stmt.step();
 }
 
@@ -181,7 +181,7 @@ void session::sync_schema() {
       continue;
 
     auto l_create_table_sql = table->to_sql(*this, to_sql_ctx{.ctx_ = to_sql_ctx::create_table_sql});
-    auto l_stmt             = sqlite_stmt{*this, l_create_table_sql};
+    auto l_stmt             = sqlite_stmt{get_connection(), l_create_table_sql};
     l_stmt.step();
   }
   std::set<create_index_base_t::index_info> l_existing_indexes;
@@ -199,7 +199,7 @@ void session::sync_schema() {
       }
 
       auto l_create_index_sql = index->to_sql(*this, to_sql_ctx{.ctx_ = to_sql_ctx::create_index_sql});
-      auto l_stmt             = sqlite_stmt{*this, l_create_index_sql};
+      auto l_stmt             = sqlite_stmt{get_connection(), l_create_index_sql};
       l_stmt.step();
     }
   }
@@ -210,7 +210,7 @@ void session::sync_schema() {
     }
 
     auto l_create_trigger_sql = l_trigger->to_sql(*this, to_sql_ctx{.ctx_ = to_sql_ctx::create_trigger_sql});
-    auto l_stmt               = sqlite_stmt{*this, l_create_trigger_sql};
+    auto l_stmt               = sqlite_stmt{get_connection(), l_create_trigger_sql};
     l_stmt.step();
   }
   l_transaction.commit();
@@ -248,15 +248,15 @@ void session::rebuild_table(const std::type_index& table_name) {
           trigger->info_->table_name_->to_sql(*this, to_sql_ctx{}) != l_old_table->name_)
         continue;
       auto l_drop_trigger_stmt =
-          sqlite_stmt{*this, fmt::format(R"(DROP TRIGGER IF EXISTS "{}";)", trigger->info_->name_)};
+          sqlite_stmt{get_connection(), fmt::format(R"(DROP TRIGGER IF EXISTS "{}";)", trigger->info_->name_)};
       l_drop_trigger_stmt.step();
     }
     // 执行 SQL 语句
-    auto l_create_stmt = sqlite_stmt{*this, l_create_sql};
+    auto l_create_stmt = sqlite_stmt{get_connection(), l_create_sql};
     l_create_stmt.step();
-    auto l_copy_stmt = sqlite_stmt{*this, l_copy_sql};
+    auto l_copy_stmt = sqlite_stmt{get_connection(), l_copy_sql};
     l_copy_stmt.step();
-    auto l_drop_stmt = sqlite_stmt{*this, l_drop_sql};
+    auto l_drop_stmt = sqlite_stmt{get_connection(), l_drop_sql};
     l_drop_stmt.step();
     {
       // SQLite 3.25+ 的 ALTER TABLE RENAME 会重新解析库中所有触发器和视图. 此刻旧表刚被 DROP,
@@ -265,14 +265,14 @@ void session::rebuild_table(const std::type_index& table_name) {
       // 任何对象引用, 不需要 SQLite 去改写引用.
       pragma().legacy_alter_table(true);
       boost::scope::scope_exit l_legacy_guard([this]() { pragma().legacy_alter_table(false); });
-      auto l_rename_stmt = sqlite_stmt{*this, l_rename_sql};
+      auto l_rename_stmt = sqlite_stmt{get_connection(), l_rename_sql};
       l_rename_stmt.step();
     }
     auto l_all_triggers = get_all_trigger_names();
     // 5. 创建索引和触发器
     for (const auto& index : l_old_table->indexes_) {
       auto l_create_index_sql = index->to_sql(*this, to_sql_ctx{.ctx_ = to_sql_ctx::create_index_sql});
-      auto l_stmt             = sqlite_stmt{*this, l_create_index_sql};
+      auto l_stmt             = sqlite_stmt{get_connection(), l_create_index_sql};
       l_stmt.step();
     }
     for (const auto& trigger : l_s.triggers_) {
@@ -286,7 +286,7 @@ void session::rebuild_table(const std::type_index& table_name) {
         continue;
       }
       auto l_create_trigger_sql = trigger->to_sql(*this, to_sql_ctx{.ctx_ = to_sql_ctx::create_trigger_sql});
-      auto l_stmt               = sqlite_stmt{*this, l_create_trigger_sql};
+      auto l_stmt               = sqlite_stmt{get_connection(), l_create_trigger_sql};
       l_stmt.step();
     }
   }
@@ -297,7 +297,7 @@ void session::rebuild_table(const std::type_index& table_name) {
 void session::rename_table(const std::string& old_name, const std::string& new_name) {
   if (old_name.empty() || new_name.empty()) throw std::invalid_argument("Table names cannot be empty");
   auto l_sql  = fmt::format(R"(ALTER TABLE "{}" RENAME TO "{}";)", old_name, new_name);
-  auto l_stmt = sqlite_stmt(*this, l_sql);
+  auto l_stmt = sqlite_stmt(get_connection(), l_sql);
   l_stmt.step();
 }
 void session::rename_column(
@@ -307,7 +307,7 @@ void session::rename_column(
     throw std::invalid_argument("Table and column names cannot be empty");
   auto l_sql =
       fmt::format(R"(ALTER TABLE "{}" RENAME COLUMN "{}" TO "{}";)", table_name, old_column_name, new_column_name);
-  auto l_stmt = sqlite_stmt(*this, l_sql);
+  auto l_stmt = sqlite_stmt(get_connection(), l_sql);
   l_stmt.step();
 }
 void session::add_column(
@@ -319,14 +319,14 @@ void session::add_column(
   auto l_sql = fmt::format(R"(ALTER TABLE "{}" ADD COLUMN "{}" {})", table_name, column_name, column_type);
   if (in_default_value) l_sql += fmt::format(" DEFAULT {}", *in_default_value);
   l_sql += ";";
-  auto l_stmt = sqlite_stmt(*this, l_sql);
+  auto l_stmt = sqlite_stmt(get_connection(), l_sql);
   l_stmt.step();
 }
 void session::drop_column(const std::string& table_name, const std::string& column_name) {
   if (table_name.empty() || column_name.empty())
     throw std::invalid_argument("Table and column names cannot be empty");
   auto l_sql  = fmt::format(R"(ALTER TABLE "{}" DROP COLUMN "{}";)", table_name, column_name);
-  auto l_stmt = sqlite_stmt(*this, l_sql);
+  auto l_stmt = sqlite_stmt(get_connection(), l_sql);
   l_stmt.step();
 }
 
@@ -339,11 +339,11 @@ void session::create_table(const std::type_index& table_name) {
   auto l_table_index = l_s.type_to_table_index_.at(table_name);
   auto& l_table      = l_s.tables_[l_table_index];
   auto l_create_sql  = l_table->to_sql(*this, to_sql_ctx{.ctx_ = to_sql_ctx::create_table_sql});
-  auto l_stmt        = sqlite_stmt{*this, l_create_sql};
+  auto l_stmt        = sqlite_stmt{get_connection(), l_create_sql};
   l_stmt.step();
 }
 
-session::transaction_guard::transaction_guard(session& s) : connection_(s.data_->connection_), s_(&s) { begin(); }
+session::transaction_guard::transaction_guard(session& s) : connection_(s.get_connection()), s_(&s) { begin(); }
 
 void session::transaction_guard::begin() {
   sqlite_stmt l_stmt{};
@@ -424,7 +424,7 @@ void session::pragma_t::recursive_triggers(bool in_recursive) { run("recursive_t
 void session::pragma_t::foreign_keys(bool in_foreign_keys) { run("foreign_keys", in_foreign_keys); }
 bool session::pragma_t::foreign_keys() {
   sqlite_stmt l_stmt{};
-  l_stmt.prepare(s_, "PRAGMA foreign_keys;");
+  l_stmt.prepare(s_.get_connection(), "PRAGMA foreign_keys;");
   l_stmt.step();
   return l_stmt.get_column_value<std::int32_t>(0) != 0;
 }
@@ -433,13 +433,13 @@ void session::pragma_t::locking_mode(bool in_exclusive) { run("locking_mode", in
 void session::pragma_t::user_version(std::int32_t version) { run("user_version", version); }
 std::int32_t session::pragma_t::user_version() {
   sqlite_stmt l_stmt{};
-  l_stmt.prepare(s_, "PRAGMA user_version;");
+  l_stmt.prepare(s_.get_connection(), "PRAGMA user_version;");
   l_stmt.step();
   return l_stmt.get_column_value<std::int32_t>(0);
 }
 std::vector<detail::pragma_foreign_key_check_entry> session::pragma_t::foreign_key_check() {
   sqlite_stmt l_stmt{};
-  l_stmt.prepare(s_, "PRAGMA foreign_key_check;");
+  l_stmt.prepare(s_.get_connection(), "PRAGMA foreign_key_check;");
   std::vector<detail::pragma_foreign_key_check_entry> l_result{};
   while (l_stmt.step_not_throw() == SQLITE_ROW) {
     auto l_table = l_stmt.get_column_value<std::string>(0);
@@ -468,13 +468,13 @@ void session::pragma_t::vacuum_into(const FSys::path& in_path) {
     l_escaped.push_back(l_c);
     if (l_c == '\'') l_escaped.push_back('\'');
   }
-  auto l_stmt = sqlite_stmt{s_, fmt::format("VACUUM INTO '{}';", l_escaped)};
+  auto l_stmt = sqlite_stmt{s_.get_connection(), fmt::format("VACUUM INTO '{}';", l_escaped)};
   l_stmt.step();
 }
 
 auto_vacuum_t session::pragma_t::auto_vacuum() {
   sqlite_stmt l_stmt{};
-  l_stmt.prepare(s_, "PRAGMA auto_vacuum;");
+  l_stmt.prepare(s_.get_connection(), "PRAGMA auto_vacuum;");
   l_stmt.step();
   return static_cast<auto_vacuum_t>(l_stmt.get_column_value<std::int32_t>(0));
 }
@@ -485,7 +485,7 @@ void session::pragma_t::incremental_vacuum(std::int32_t in_pages) {
   // 不带参数时 SQLite 归还全部空闲页
   auto l_sql  = in_pages < 0 ? std::string{"PRAGMA incremental_vacuum;"}
                              : fmt::format("PRAGMA incremental_vacuum({});", in_pages);
-  auto l_stmt = sqlite_stmt{s_, l_sql};
+  auto l_stmt = sqlite_stmt{s_.get_connection(), l_sql};
   // 这条语句每归还一页就返回一行 (结果列数为 0, 所以命令行看不到任何输出),
   // 必须一直步进到 SQLITE_DONE, 否则一次调用只会归还一页.
   auto l_r    = l_stmt.step_not_throw();
@@ -495,18 +495,18 @@ void session::pragma_t::incremental_vacuum(std::int32_t in_pages) {
 
 void session::pragma_t::run(std::string_view in_pragma_sql, bool in_value) {
   auto l_sql  = fmt::format("PRAGMA {} = {};", in_pragma_sql, in_value ? "ON" : "OFF");
-  auto l_stmt = sqlite_stmt(s_, l_sql);
+  auto l_stmt = sqlite_stmt(s_.get_connection(), l_sql);
   l_stmt.step();
 }
 
 void session::pragma_t::run(std::string_view in_pragma_sql, std::string_view in_value) {
   auto l_sql  = fmt::format("PRAGMA {} = {};", in_pragma_sql, in_value);
-  auto l_stmt = sqlite_stmt(s_, l_sql);
+  auto l_stmt = sqlite_stmt(s_.get_connection(), l_sql);
   l_stmt.step();
 }
 void session::pragma_t::run(std::string_view in_pragma_sql, std::int32_t in_value) {
   auto l_sql  = fmt::format("PRAGMA {} = {};", in_pragma_sql, in_value);
-  auto l_stmt = sqlite_stmt(s_, l_sql);
+  auto l_stmt = sqlite_stmt(s_.get_connection(), l_sql);
   l_stmt.step();
 }
 

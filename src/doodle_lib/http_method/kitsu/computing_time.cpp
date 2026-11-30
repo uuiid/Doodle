@@ -737,7 +737,6 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(computing_time_custom, post) {
   *l_block_ptr      = l_sql.get_work_xlsx_task_info(l_user.uuid_id_, chrono::local_days{l_data.year_month_ / 1});
   auto l_time_clock = create_time_clock(l_data.year_month_, l_user.uuid_id_);
   recomputing_time_run(l_data.year_month_, l_time_clock, *l_block_ptr);
-  auto l_session = l_sql.get_session();
   if (!l_block_ptr->empty()) l_modify_statements.emplace_back(set_work_xlsx_task_info(*l_block_ptr, l_sql));
   co_await l_sql.run_sql(std::move(l_modify_statements));
 

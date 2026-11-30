@@ -110,7 +110,7 @@ void select_t::prepare(session& in_s, const to_sql_ctx& ctx) {
   }
   auto l_sql   = to_sql(in_s, ctx);
   impl_->stmt_ = std::make_shared<sqlite_stmt>();
-  impl_->stmt_->prepare(in_s, l_sql);
+  impl_->stmt_->prepare(in_s.get_read_connection(), l_sql);
   collect_bind_variants(impl_->bind_variants_);
 }
 void select_t::run() {

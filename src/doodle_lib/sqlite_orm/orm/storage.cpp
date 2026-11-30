@@ -126,7 +126,6 @@ std::vector<std::string> table_info_base::get_foreign_key_create_sql(session& s,
 }
 
 sqlite_stmt::sqlite_stmt(const sqlite_connection_ptr& db, const std::string& sql) { prepare(db, sql); }
-sqlite_stmt::sqlite_stmt(const session& s, const std::string& sql) { prepare(s, sql); }
 
 void sqlite_stmt::reset_bind() {
   if (bind_index_ == 0) return;  // 如果绑定索引已经是初始值，则不需要重置
@@ -150,8 +149,8 @@ void sqlite_stmt::prepare(const sqlite_connection_ptr& db, const std::string& sq
 
   auto l_r = sqlite3_prepare_v2(*db, sql.c_str(), sql.size(), &stmt_, nullptr);
   DOODLE_ORM_ERROR_SQLITE3(l_r, (*db));
+  connection_ = db;
 }
-void sqlite_stmt::prepare(const session& s, const std::string& sql) { return prepare(s.get_connection(), sql); }
 std::int64_t sqlite_stmt::get_column_count() const { return sqlite3_column_count(stmt_); }
 bool sqlite_stmt::column_is_null(int columnIndex) const {
   return sqlite3_column_type(stmt_, columnIndex) == SQLITE_NULL;
@@ -194,20 +193,35 @@ void reg_sqlite_master_entry(storage& s) {
       .add_column("fkid", &pragma_foreign_key_check_entry::fkid);
 }
 }  // namespace
-sqlite3* storage::only_open_db() {
-  // 立即打开数据库连接，确保在注册表结构时数据库已经打开
+sqlite3* storage::only_open_db() { return open_sqlite_db(SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE); }
+
+sqlite3* storage::open_sqlite_db(std::int32_t in_flags) {
   auto l_str    = db_path_.generic_string();
   sqlite3* l_db = nullptr;
-  auto l_r      = ::sqlite3_open_v2(l_str.c_str(), &l_db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
+  auto l_r      = ::sqlite3_open_v2(l_str.c_str(), &l_db, in_flags, nullptr);
   DOODLE_ORM_ERROR_SQLITE3(l_r, l_db);
-  // 启用扩展错误码，以便在发生错误时获取更详细的错误信息
   l_r = ::sqlite3_extended_result_codes(l_db, 1);
   DOODLE_ORM_ERROR_SQLITE3(l_r, l_db);
   register_custom_extension(l_db);
+  if ((in_flags & SQLITE_OPEN_READONLY) != 0) exec_pragma(l_db, "PRAGMA query_only = ON;");
   return l_db;
 }
 
-sqlite_connection_ptr storage::get_thread_db() {
+sqlite_connection_ptr storage::get_read_write_db() {
+  if (auto l_connection = read_write_connection_.load(std::memory_order_acquire); l_connection) return l_connection;
+
+  auto l_connection = std::make_shared<sqlite_connection_t>(only_open_db());
+  sqlite_connection_ptr l_expected{};
+  if (read_write_connection_.compare_exchange_strong(
+          l_expected, l_connection, std::memory_order_acq_rel, std::memory_order_acquire
+      ))
+    return l_connection;
+  return l_expected;
+}
+
+sqlite_connection_ptr storage::get_read_only_db() {
+  if (db_path_ == ":memory:") return get_read_write_db();
+
   constexpr auto kMaxIdleTime = std::chrono::minutes{5};  // 最大空闲时间，超过这个时间的连接将被关闭
   timed_connection l_entry{};
   sqlite_connection_ptr l_connection;
@@ -228,7 +242,9 @@ sqlite_connection_ptr storage::get_thread_db() {
 
   // 池中无可用连接或全部超时 → 新建
   if (!l_connection) {
-    l_connection = std::make_shared<sqlite_connection_t>(only_open_db());
+    const auto l_read_only_flags =
+        (open_flags_ & ~(SQLITE_OPEN_READONLY | SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)) | SQLITE_OPEN_READONLY;
+    l_connection = std::make_shared<sqlite_connection_t>(open_sqlite_db(l_read_only_flags));
     // SPDLOG_LOGGER_WARN(
     //     g_logger_ctrl().get_main_error(), "创建了一个新的线程数据库连接，当前池中连接数: {}", thread_db_count_ + 1
     // );
@@ -236,7 +252,8 @@ sqlite_connection_ptr storage::get_thread_db() {
   return l_connection;
 }
 
-void storage::add_thread_db(const sqlite_connection_ptr& in_ptr) {
+void storage::add_read_only_db(const sqlite_connection_ptr& in_ptr) {
+  if (db_path_ == ":memory:") return;
   if (auto l_last_err = sqlite3_extended_errcode(*in_ptr); l_last_err != 0) {
     // SPDLOG_LOGGER_ERROR(g_logger_ctrl().get_main_error(), "数据库连接健康检查失败, 销毁连接而非回池");
     return;  // shared_ptr 析构 → sqlite3_close
@@ -257,7 +274,8 @@ void storage::open_(FSys::path in_path, std::int32_t in_flags) {
   if (!has_reg_table<detail::sqlite_master_entry>()) reg_sqlite_master_entry(*this);
 
   if (in_path.empty()) in_path = ":memory:";
-  db_path_ = in_path.generic_string();
+  db_path_    = in_path.generic_string();
+  open_flags_ = in_flags;
 }
 
 void storage::open(const FSys::path& in_path) {
@@ -305,7 +323,7 @@ fts5_api* storage::get_fts5_api(sqlite3* in_sqlite) {
 
 session storage::create_session() { return session{*this}; }
 
-storage::~storage() = default;
+storage::~storage() { read_write_connection_.store({}, std::memory_order_release); }
 void storage::register_custom_extension(sqlite3* in_sqlite) {}
 
 void storage::exec_pragma(sqlite3* in_db, std::string_view in_sql) {

@@ -199,10 +199,10 @@ using sqlite_connection_ptr = std::shared_ptr<sqlite_connection_t>;
 struct DOODLELIB_API sqlite_stmt {
   sqlite3_stmt* stmt_{nullptr};
   std::int32_t bind_index_{0};  // sqlite bind index starts from 1, but we use 0-based index internally
+  sqlite_connection_ptr connection_{};
  public:
   sqlite_stmt() = default;
   explicit sqlite_stmt(const sqlite_connection_ptr& db, const std::string& sql);
-  explicit sqlite_stmt(const session& s, const std::string& sql);
   ~sqlite_stmt();
 
   // dis copy
@@ -213,7 +213,6 @@ struct DOODLELIB_API sqlite_stmt {
   sqlite_stmt& operator=(sqlite_stmt&&)      = delete;
 
   void prepare(const sqlite_connection_ptr& db, const std::string& sql);
-  void prepare(const session& s, const std::string& sql);
   // 重置绑定参数索引，以便重用 sqlite_stmt 对象执行多次 SQL 语句
   void reset_bind();
   std::int32_t get_bind_index();
@@ -249,16 +248,19 @@ class DOODLELIB_API storage : public boost::noncopyable {
 
   std::atomic_bool finalized_{false};
   FSys::path db_path_;
+  std::int32_t open_flags_{SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE};
 
   boost::lockfree::stack<timed_connection, boost::lockfree::capacity<512>> connection_queue_{};
   std::atomic_char16_t thread_db_count_{0};
+  std::atomic<sqlite_connection_ptr> read_write_connection_{};
   bool is_opened_{false};
 
  protected:
   sqlite3* only_open_db();
+  sqlite3* open_sqlite_db(std::int32_t in_flags);
 
-  sqlite_connection_ptr get_thread_db();
-  void add_thread_db(const sqlite_connection_ptr& in_ptr);
+  sqlite_connection_ptr get_read_only_db();
+  void add_read_only_db(const sqlite_connection_ptr& in_ptr);
 
   virtual void open_(FSys::path in_path, std::int32_t in_flags);
   // 注册自定义扩展, 同时也是子类设置**连接级**选项的钩子.
@@ -289,6 +291,8 @@ class DOODLELIB_API storage : public boost::noncopyable {
   create_trigger_t create_trigger(std::string in_name);
 
   session create_session();
+
+  sqlite_connection_ptr get_read_write_db();
 
   template <typename T>
   bool has_reg_table();

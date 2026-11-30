@@ -7,7 +7,7 @@ namespace doodle::orm {
 void delete_t::prepare(session& s, const to_sql_ctx& ctx) {
   auto l_sql    = to_sql(s, ctx);
   state_->stmt_ = std::make_shared<sqlite_stmt>();
-  state_->stmt_->prepare(s, l_sql);
+  state_->stmt_->prepare(s.get_connection(), l_sql);
   state_->bind_variants_.bind_values_.clear();
   collect_bind_variants(state_->bind_variants_);
 }

@@ -76,37 +76,6 @@ class DOODLELIB_API sqlite_storage : public orm::storage {
   void regs_all();
   // 升级
   void upgrade();
-  // 反复执行 PRAGMA foreign_key_check 并删除违规行, 直到没有违规为止.
-  // **每一轮都会先调用 null_dangling_optional_references 把可空可选归属列上的悬空引用置空**,
-  // 再删剩下的孤儿行. 这个顺序是必须的: 删父行会在同一轮里造出新的悬空引用, 若只删不置空,
-  // 下一轮会把"唯一问题是悬空可选引用"的有效行整行删掉. 两者一起构成"按外键语义修复违规".
-  // 不管理事务: 由调用方决定事务边界, 且需在 BEGIN 之前 PRAGMA foreign_keys = OFF.
-  // @param in_max_rounds 最大轮数
-  // @param in_chunk_size 单条 DELETE 的最大 rowid 数 (绑定参数上限保护)
-  // @return 累计删除的行数 (置空的行数记在日志里)
-  std::size_t fix_foreign_key_violations(
-      orm::session& in_session, std::size_t in_max_rounds = 50, std::size_t in_chunk_size = 500
-  );
-  // 重建所有已注册的实体表 (逐表调用 session::rebuild_table).
-  // 跳过: 伪表 (sqlite_master / pragma_foreign_key_check)、FTS5 虚拟表、以及库中尚未创建的表.
-  // 期间会临时关闭外键约束 (重建会 DROP TABLE, 开着外键会触发级联或约束错误).
-  // rebuild_table 在复制数据前会先删除该表自己的触发器并事后恢复, 因此 entity 这类带 FTS 同步
-  // 触发器的表不会把索引写重复.
-  // @return 实际重建的表数量
-  std::size_t rebuild_all_tables(orm::session& in_session);
-  // 删除"纯冗余索引": 某个显式索引的列集合与同表上 sqlite_autoindex_* (由 UNIQUE/PK 自动生成)
-  // 完全相同. 这种索引对查询毫无帮助, 只会在每次写该表时被重复维护并额外占空间.
-  // 对已注册的表, rebuild_all_tables 已经不会再生成它们; 本函数用于清理**未注册的遗留表** ——
-  // 那些表不在 regs_all() 里, 重建碰不到.
-  // @return 实际删除的索引数量
-  std::size_t drop_redundant_indexes(orm::session& in_session);
-  // 把**可空的可选归属列**上已经悬空的引用置空.
-  // 与 fix_foreign_key_violations 的区别很关键: 后者删的是"孤儿子行"(行本身就不该存在),
-  // 而这里的行本身是有效的, 只是指向了一个已不存在的对象 —— 直接删行会丢业务数据
-  // (真实库里有 79 个任务的 last_preview_file_id 悬空, 按孤儿删掉就是删掉 79 个任务).
-  // 通常不需要单独调用: fix_foreign_key_violations 每一轮都会先调用它再删行.
-  // @return 被置空的行数
-  std::size_t null_dangling_optional_references(orm::session& in_session);
   strand_type get_strand() { return strand_; }
 };
 
