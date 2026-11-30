@@ -32,6 +32,10 @@ void FDoodleCommands::RegisterCommands() {
       DoodleEffectLibraryWidget, "Doodle Effect", "Open Effect Library Windows", EUserInterfaceActionType::Button,
       FInputGesture()
   );
+  UI_COMMAND(
+      DoodleGeomCacheFixWindow, "Doodle 骨骼转几何缓存", "Skeletal Mesh to Geometry Cache with normal fix",
+      EUserInterfaceActionType::Button, FInputGesture()
+  );
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -535,14 +535,23 @@ ADoodleGeomCacheFixStage* spawn_stage(UWorld* in_world, USkeletalMesh* in_mesh, 
 	return l_stage;
 }
 
-UWorld* create_temp_world()
+TStrongObjectPtr<UWorld> create_temp_world()
 {
-	if (GEditor == nullptr)
+	if (GEditor == nullptr || GEngine == nullptr)
 	{
 		return nullptr;
 	}
 
-	UWorld* const l_world{UWorld::CreateWorld(EWorldType::Editor, false, NAME_None)};
+	UPackage* const l_package{CreatePackage(
+		*FString::Printf(TEXT("/Temp/DoodleGeomCacheFixStage_%d"), GFrameCounter)
+	)};
+	if (l_package == nullptr)
+	{
+		return nullptr;
+	}
+	l_package->SetFlags(RF_Transient);
+
+	UWorld* const l_world{UWorld::CreateWorld(EWorldType::Editor, false, NAME_None, l_package)};
 	if (l_world == nullptr)
 	{
 		return nullptr;
@@ -550,19 +559,33 @@ UWorld* create_temp_world()
 
 	FWorldContext& l_context{GEngine->CreateNewWorldContext(EWorldType::Editor)};
 	l_context.SetCurrentWorld(l_world);
-	l_world->InitializeNewWorld(UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false));
-	return l_world;
+
+	l_world->InitializeNewWorld(
+		UWorld::InitializationValues()
+			.AllowAudioPlayback(false)
+			.CreatePhysicsScene(false)
+			.ShouldSimulatePhysics(false)
+			.RequiresHitProxies(false)
+			.SetTransactional(false)
+			.CreateNavigation(false)
+			.CreateAISystem(false)
+			.EnableTraceCollision(false)
+	);
+
+	return TStrongObjectPtr<UWorld>{l_world};
 }
 
-void destroy_temp_world(UWorld* in_world)
+void destroy_temp_world(TStrongObjectPtr<UWorld>& in_world)
 {
-	if (in_world == nullptr)
+	if (!in_world.IsValid())
 	{
 		return;
 	}
 
-	in_world->DestroyWorld(false);
-	GEngine->DestroyWorldContext(in_world);
+	UWorld* const l_world{in_world.Get()};
+	l_world->DestroyWorld(false);
+	GEngine->DestroyWorldContext(l_world);
+	in_world.Reset();
 }
 }
 
@@ -642,17 +665,19 @@ FDoodleGeomCacheFixPreview FDoodleGeomCacheFixer::preview(const FDoodleGeomCache
 		return l_preview;
 	}
 
-	UWorld* const l_world{create_temp_world()};
-	if (l_world == nullptr)
+	TStrongObjectPtr<UWorld> l_temp_world{create_temp_world()};
+	if (!l_temp_world.IsValid())
 	{
 		l_preview.message_ = TEXT("无法创建临时世界");
 		return l_preview;
 	}
 
-	ADoodleGeomCacheFixStage* const l_stage{spawn_stage(l_world, in_option.skeletal_mesh_, in_option.anim_sequence_)};
+	ADoodleGeomCacheFixStage* const l_stage{
+		spawn_stage(l_temp_world.Get(), in_option.skeletal_mesh_, in_option.anim_sequence_)
+	};
 	if (l_stage == nullptr || l_stage->get_mesh_component() == nullptr)
 	{
-		destroy_temp_world(l_world);
+		destroy_temp_world(l_temp_world);
 		l_preview.message_ = TEXT("无法创建临时组件");
 		return l_preview;
 	}
@@ -663,7 +688,7 @@ FDoodleGeomCacheFixPreview FDoodleGeomCacheFixer::preview(const FDoodleGeomCache
 	const mesh_topology_t l_topology{read_topology(l_stage->get_mesh_component(), l_lod_data)};
 	if (!l_topology.valid_)
 	{
-		destroy_temp_world(l_world);
+		destroy_temp_world(l_temp_world);
 		l_preview.message_ = TEXT("无法读取网格拓扑");
 		return l_preview;
 	}
@@ -680,7 +705,7 @@ FDoodleGeomCacheFixPreview FDoodleGeomCacheFixer::preview(const FDoodleGeomCache
 	l_preview.ok_ = l_frame.positions_.Num() > 0;
 	l_preview.message_ = l_preview.ok_ ? TEXT("预览成功") : TEXT("预览失败：蒙皮顶点为空");
 
-	destroy_temp_world(l_world);
+	destroy_temp_world(l_temp_world);
 	return l_preview;
 }
 
@@ -710,17 +735,19 @@ FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOp
 	};
 	const int32 l_step{FMath::Max(1, in_option.frame_step_)};
 
-	UWorld* const l_world{create_temp_world()};
-	if (l_world == nullptr)
+	TStrongObjectPtr<UWorld> l_temp_world{create_temp_world()};
+	if (!l_temp_world.IsValid())
 	{
 		l_result.message_ = TEXT("无法创建临时世界");
 		return l_result;
 	}
 
-	ADoodleGeomCacheFixStage* const l_stage{spawn_stage(l_world, in_option.skeletal_mesh_, in_option.anim_sequence_)};
+	ADoodleGeomCacheFixStage* const l_stage{
+		spawn_stage(l_temp_world.Get(), in_option.skeletal_mesh_, in_option.anim_sequence_)
+	};
 	if (l_stage == nullptr || l_stage->get_mesh_component() == nullptr)
 	{
-		destroy_temp_world(l_world);
+		destroy_temp_world(l_temp_world);
 		l_result.message_ = TEXT("无法创建临时组件");
 		return l_result;
 	}
@@ -729,7 +756,7 @@ FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOp
 	const mesh_topology_t l_topology{read_topology(l_stage->get_mesh_component(), l_lod_data)};
 	if (!l_topology.valid_)
 	{
-		destroy_temp_world(l_world);
+		destroy_temp_world(l_temp_world);
 		l_result.message_ = TEXT("无法读取网格拓扑");
 		return l_result;
 	}
@@ -744,7 +771,7 @@ FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOp
 		l_frames.Add(sample_frame(l_stage->get_mesh_component(), l_lod_data, l_topology, in_option.smooth_angle_));
 	}
 
-	destroy_temp_world(l_world);
+	destroy_temp_world(l_temp_world);
 
 	if (l_frames.Num() == 0)
 	{

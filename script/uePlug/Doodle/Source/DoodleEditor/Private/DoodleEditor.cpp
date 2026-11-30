@@ -1,4 +1,4 @@
-#include "DoodleEditor.h"
+﻿#include "DoodleEditor.h"
 
 #include "Doodle/ContentBrowserMenuExtension.h"
 #include "Doodle/DoodleImportFbxUI.h"
@@ -70,6 +70,11 @@ void FdoodleEditorModule::StartupModule()
 	PluginCommands->MapAction(
 		FDoodleCommands::Get().DoodleEffectLibraryWidget,
 		FExecuteAction::CreateLambda([]() { FGlobalTabmanager::Get()->TryInvokeTab(UDoodleEffectLibraryWidget::Name); }),
+		FCanExecuteAction()
+	);
+	PluginCommands->MapAction(
+		FDoodleCommands::Get().DoodleGeomCacheFixWindow,
+		FExecuteAction::CreateLambda([]() { FGlobalTabmanager::Get()->TryInvokeTab(FName(TEXT("DoodleGeomCacheFix"))); }),
 		FCanExecuteAction()
 	);
 
@@ -275,6 +280,7 @@ void FdoodleEditorModule::RegisterMenus()
 			//Section.AddMenuEntryWithCommandList(FDoodleCommands::Get().DoodleVariantWindow, PluginCommands);
 			Section.AddMenuEntryWithCommandList(FDoodleCommands::Get().DoodleOrganizeWindow, PluginCommands);
 			Section.AddMenuEntryWithCommandList(FDoodleCommands::Get().DoodleEffectLibraryWidget, PluginCommands);
+			Section.AddMenuEntryWithCommandList(FDoodleCommands::Get().DoodleGeomCacheFixWindow, PluginCommands);
 		}
 	}
 
