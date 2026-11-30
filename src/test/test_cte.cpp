@@ -84,6 +84,17 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
               .from<attendance_t>()
               .order_by(&attendance_t::start_time_, false)
               .limit(10));
+  auto l_bound = cte(
+      "test_cte_bound",
+      select(l_session)
+          .columns(
+              &attendance_t::uuid_id_, &attendance_t::start_time_, &attendance_t::end_time_, &attendance_t::remark_,
+              &attendance_t::person_id_
+          )
+          .from<attendance_t>()
+          .where(c(&attendance_t::remark_) == std::string{"r1"} && c(&attendance_t::remark_) != std::string{"r2"})
+          .order_by(&attendance_t::start_time_, false)
+  );
   auto l_recent =
       cte("test_cte_recent", select(l_session)
                                  .columns(&attendance_t::uuid_id_)
@@ -108,6 +119,29 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
                        .from(l_top)
                        .order_by((*l_top)->*&attendance_t::start_time_, false)()
                        .to_vector<attendance_t>();
+  auto l_bound_rows = select(l_session)
+                          .with(l_bound)
+                          .columns(
+                              (*l_bound)->*&attendance_t::uuid_id_, (*l_bound)->*&attendance_t::start_time_,
+                              (*l_bound)->*&attendance_t::end_time_, (*l_bound)->*&attendance_t::remark_
+                          )
+                          .from(l_bound)
+                          .join<attendance_t>(on(c((*l_bound)->*&attendance_t::uuid_id_) == c(&attendance_t::uuid_id_)))
+                          ()
+                          .to_vector<test_cte_row_t>();
+
+  auto l_bound_joined =
+      select(l_session)
+          .with(l_bound)
+          .columns(
+              (*l_bound)->*&attendance_t::uuid_id_, (*l_bound)->*&attendance_t::remark_, object<person>()
+          )
+          .from(l_bound)
+          .left_outer_join<person>((*l_bound)->*&attendance_t::person_id_, &person::uuid_id_)
+          .order_by((*l_bound)->*&attendance_t::start_time_)
+          .limit(10)
+          ();
+
   auto l_objects2 = select(l_session)
                        .with(l_top2)
                        .columns(l_top2->object<attendance_t>())
@@ -145,10 +179,12 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
   l_result["rows"]        = to_json_array(l_rows);
   l_result["objects"]     = to_json_array(l_objects);
   l_result["joined"]      = to_json_array(l_joined);
+  l_result["bound_rows"]  = to_json_array(l_bound_rows);
   l_result["full"]        = to_json_array(l_full);
+  l_result["bound_joined_count"] = l_bound_joined.to_vector().size();
   l_result["count"]       = l_count;
   l_result["sql"]         = select(l_session)
-                                .with(l_top, l_top2, l_recent)
+                                .with(l_top, l_top2, l_bound, l_recent)
                                 .columns((*l_top)->*&attendance_t::uuid_id_)
                                 .from(l_top)
                                 .to_sql(l_session, to_sql_ctx{});

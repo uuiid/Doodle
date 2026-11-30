@@ -96,6 +96,8 @@ void select_t::collect_bind_variants(bind_value_collector_t& bind_variants) cons
   for (const auto& join : impl_->joins_) join.on_condition_->collect_bind_variants(bind_variants);
   if (impl_->wheres_) impl_->wheres_->collect_bind_variants(bind_variants);
 
+  if (!impl_->from_table_name_) return;
+  if (std::dynamic_pointer_cast<cte_info_t>(impl_->from_table_name_)) return;
   impl_->from_table_name_->collect_bind_variants(bind_variants);
 }
 

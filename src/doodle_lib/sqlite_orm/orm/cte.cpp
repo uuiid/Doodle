@@ -41,7 +41,9 @@ std::string cte_info_t::get_definition_sql(const session& s, const to_sql_ctx& c
   return fmt::format("{} AS ({})", name_, subquery_.to_sql(s, l_ctx));
 }
 
-void cte_info_t::collect_bind_variants(bind_value_collector_t& bind_variants) const {}
+void cte_info_t::collect_bind_variants(bind_value_collector_t& bind_variants) const {
+  subquery_.collect_bind_variants(bind_variants);
+}
 
 std::vector<std::shared_ptr<base_column_info_t>> cte_info_t::get_columns(
     const session& s, const to_sql_ctx& ctx
