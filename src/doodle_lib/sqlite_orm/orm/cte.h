@@ -9,10 +9,12 @@
 #include <doodle_lib/sqlite_orm/orm/table_info.h>
 
 #include <concepts>
+#include <fmt/format.h>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <typeindex>
 #include <utility>
 #include <vector>
 
@@ -75,6 +77,7 @@ struct DOODLELIB_API cte_info_t : public table_info_base_t, public std::enable_s
 
   std::string name() const { return name_; }
 
+  template <typename Table>
   std::vector<std::shared_ptr<base_column_info_t>> get_columns(const session& s, const to_sql_ctx& ctx) const;
 
   template <typename Table, typename ValueType>
@@ -101,6 +104,27 @@ template <typename T>
 inline constexpr bool is_cte_t_v =
     std::is_base_of_v<cte_info_t, std::remove_cvref_t<T>> ||
     std::is_same_v<std::shared_ptr<cte_info_t>, std::remove_cvref_t<T>>;
+
+template <typename Table>
+std::vector<std::shared_ptr<base_column_info_t>> cte_info_t::get_columns(
+    const session& s, const to_sql_ctx& ctx
+) const {
+  std::vector<std::shared_ptr<base_column_info_t>> l_result{};
+  const auto l_want = std::type_index{typeid(Table)};
+  for (const auto& l_column : subquery_.result_columns()) {
+    const auto l_cte_column = std::dynamic_pointer_cast<cte_column_info_t>(l_column);
+    if (l_cte_column) {
+      if (l_cte_column->ptr_.table_type_index_ != l_want) continue;
+      l_result.push_back(std::make_shared<cte_column_info_t>(l_cte_column->ptr_, l_cte_column->cte_name_));
+      continue;
+    }
+    const auto l_plain = std::dynamic_pointer_cast<column_info_t>(l_column);
+    if (!l_plain) throw sqlite_orm_exception{fmt::format("CTE {} 的列无法映射到表列", name_)};
+    if (l_plain->ptr_.table_type_index_ != l_want) continue;
+    l_result.push_back(std::make_shared<cte_column_info_t>(l_plain->ptr_, name_));
+  }
+  return l_result;
+}
 
 inline std::shared_ptr<cte_info_t> cte(std::string in_name, select_t in_subquery) {
   return std::make_shared<cte_info_t>(std::move(in_name), std::move(in_subquery));

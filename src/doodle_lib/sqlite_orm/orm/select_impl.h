@@ -430,7 +430,8 @@ template <typename T>
 void get_column_info(const session& s, T&& cte_object, std::vector<std::shared_ptr<base_column_info_t>>& column_infos)
   requires is_cte_object_v<T>
 {
-  for (auto& l_column : cte_object.cte_->get_columns(s, to_sql_ctx{})) column_infos.push_back(std::move(l_column));
+  for (auto& l_column : cte_object.cte_->template get_columns<typename std::remove_cvref_t<T>::table_type>(s, to_sql_ctx{}))
+    column_infos.push_back(std::move(l_column));
 }
 template <typename T>
 void get_column_info(const session& s, T&& sum_column, std::vector<std::shared_ptr<base_column_info_t>>& column_infos)

@@ -84,6 +84,15 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
               .from<attendance_t>()
               .order_by(&attendance_t::start_time_, false)
               .limit(10));
+  auto l_multi = cte(
+      "test_cte_multi",
+      select(l_session)
+          .columns(object<attendance_t>(), object<person>())
+          .from<attendance_t>()
+          .left_outer_join<person>(&attendance_t::person_id_, &person::uuid_id_)
+          .order_by(&attendance_t::start_time_, false)
+          .limit(10)
+  );
   auto l_bound = cte(
       "test_cte_bound",
       select(l_session)
@@ -142,6 +151,13 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
           .limit(10)
           ();
 
+  auto l_multi_rows = select(l_session)
+                          .with(l_multi)
+                          .columns(l_multi->object<attendance_t>(), l_multi->object<person>())
+                          .from(l_multi)
+                          ()
+                          .to_vector<std::tuple<attendance_t, person>>();
+
   auto l_objects2 = select(l_session)
                        .with(l_top2)
                        .columns(l_top2->object<attendance_t>())
@@ -182,6 +198,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
   l_result["bound_rows"]  = to_json_array(l_bound_rows);
   l_result["full"]        = to_json_array(l_full);
   l_result["bound_joined_count"] = l_bound_joined.to_vector().size();
+  l_result["multi_count"] = l_multi_rows.size();
   l_result["count"]       = l_count;
   l_result["sql"]         = select(l_session)
                                 .with(l_top, l_top2, l_bound, l_recent)

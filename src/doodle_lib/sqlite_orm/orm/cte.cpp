@@ -45,23 +45,6 @@ void cte_info_t::collect_bind_variants(bind_value_collector_t& bind_variants) co
   subquery_.collect_bind_variants(bind_variants);
 }
 
-std::vector<std::shared_ptr<base_column_info_t>> cte_info_t::get_columns(
-    const session& s, const to_sql_ctx& ctx
-) const {
-  std::vector<std::shared_ptr<base_column_info_t>> l_result{};
-  for (const auto& l_column : subquery_.result_columns()) {
-    const auto l_cte_column = std::dynamic_pointer_cast<cte_column_info_t>(l_column);
-    if (l_cte_column) {
-      l_result.push_back(std::make_shared<cte_column_info_t>(l_cte_column->ptr_, l_cte_column->cte_name_));
-      continue;
-    }
-    const auto l_plain = std::dynamic_pointer_cast<column_info_t>(l_column);
-    if (!l_plain) throw sqlite_orm_exception{fmt::format("CTE {} 的列无法映射到表列", name_)};
-    l_result.push_back(std::make_shared<cte_column_info_t>(l_plain->ptr_, name_));
-  }
-  return l_result;
-}
-
 std::string cte_column_info_t::get_column_name(const session& s, const to_sql_ctx& ctx) const {
   auto l_ctx = ctx;
   l_ctx.ctx_ |= to_sql_ctx::alias_sql;
