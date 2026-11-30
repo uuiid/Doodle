@@ -1,147 +1,152 @@
 {
-	"FileVersion": 3,
-	"Version": 2,
-	"VersionName": "2.0",
-	"FriendlyName": "doodle",
-	"Description": "",
-	"Category": "Other",
-	"CreatedBy": "",
-	"CreatedByURL": "",
-	"DocsURL": "",
-	"MarketplaceURL": "",
-	"SupportURL": "",
-	"EnabledByDefault": true,
-	"CanContainContent": true,
-	"Modules": [
-		{
-			"Name": "doodle",
-			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"WhitelistPlatforms": [
-				"Win64"
-			]
-		},
-		{
-			"Name": "DoodleCluster",
-			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"WhitelistPlatforms": [
-				"Win64"
-			]
-		},
-		{
-			"Name": "DoodleClusterSequencer",
-			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"WhitelistPlatforms": [
-				"Win64"
-			]
-		},
-		{
-			"Name": "doodleEditor",
-			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"WhitelistPlatforms": [
-				"Win64"
-			]
-		},
-		{
-			"Name": "doodleUI",
-			"Type": "Editor",
-			"LoadingPhase": "PostEngineInit",
-			"WhitelistPlatforms": [
-				"Win64"
-			]
-		},
-		{
-			"Name": "BatchRender",
-			"Type": "Editor",
-			"LoadingPhase": "PostEngineInit",
-			"WhitelistPlatforms": [
-				"Win64"
-			]
-		},
-		{
-			"Name": "DoodleLighting",
-			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"WhitelistPlatforms": [
-				"Win64"
-			]
-		},
-		{
-			"Name": "DoodleLightingEditor",
-			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"WhitelistPlatforms": [
-				"Win64"
-			]
-		},
-		{
-			"Name": "DoodleMetaHumanFace",
-			"Type": "Editor",
-			"LoadingPhase": "PostConfigInit",
-			"WhitelistPlatforms": [
-				"Win64"
-			]
-		},
-		{
-			"Name": "DoodleDnaImporter",
-			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"WhitelistPlatforms": [
-				"Win64"
-			]
-		}
-	],
-	"Plugins": [
-		{
-			"Name": "EditorScriptingUtilities",
-			"Enabled": true
-		},
-		{
-			"Name": "AlembicImporter",
-			"Enabled": true
-		},
-		{
-			"Name": "GeometryCache",
-			"Enabled": true
-		},
-		{
-			"Name": "LevelSequenceEditor",
-			"Enabled": true
-		},
-		{
-			"Name": "MovieRenderPipeline",
-			"Enabled": true
-		},
-		{
-			"Name": "MediaPlayerEditor",
-			"Enabled": true
-		},
-		{
-			"Name": "GeometryScripting",
-			"Enabled": true
-		},
-		{
-			"Name": "HairStrands",
-			"Enabled": true
-		},
-		{
-			"Name": "Interchange",
-			"Enabled": true
-		},
-		{
-			"Name": "WebBrowserWidget",
-			"Enabled": true
-		},
-		{
-			"Name": "MetaHuman",
-			"Enabled": true
-		},
-		{
-			"Name": "NNERuntimeORT",
-			"Enabled": true
-		}
-	]
+ "FileVersion": 3,
+ "Version": 2,
+ "VersionName": "2.0",
+ "FriendlyName": "doodle",
+ "Description": "",
+ "Category": "Other",
+ "CreatedBy": "",
+ "CreatedByURL": "",
+ "DocsURL": "",
+ "MarketplaceURL": "",
+ "SupportURL": "",
+ "EnabledByDefault": true,
+ "CanContainContent": true,
+ "Modules": [
+  {
+   "Name": "doodle",
+   "Type": "Runtime",
+   "LoadingPhase": "Default",
+   "WhitelistPlatforms": [
+    "Win64"
+   ]
+  },
+  {
+   "Name": "DoodleGeomCacheFix",
+   "Type": "Editor",
+   "LoadingPhase": "Default"
+  },
+  {
+   "Name": "DoodleCluster",
+   "Type": "Runtime",
+   "LoadingPhase": "Default",
+   "WhitelistPlatforms": [
+    "Win64"
+   ]
+  },
+  {
+   "Name": "DoodleClusterSequencer",
+   "Type": "Editor",
+   "LoadingPhase": "Default",
+   "WhitelistPlatforms": [
+    "Win64"
+   ]
+  },
+  {
+   "Name": "doodleEditor",
+   "Type": "Editor",
+   "LoadingPhase": "Default",
+   "WhitelistPlatforms": [
+    "Win64"
+   ]
+  },
+  {
+   "Name": "doodleUI",
+   "Type": "Editor",
+   "LoadingPhase": "PostEngineInit",
+   "WhitelistPlatforms": [
+    "Win64"
+   ]
+  },
+  {
+   "Name": "BatchRender",
+   "Type": "Editor",
+   "LoadingPhase": "PostEngineInit",
+   "WhitelistPlatforms": [
+    "Win64"
+   ]
+  },
+  {
+   "Name": "DoodleLighting",
+   "Type": "Runtime",
+   "LoadingPhase": "Default",
+   "WhitelistPlatforms": [
+    "Win64"
+   ]
+  },
+  {
+   "Name": "DoodleLightingEditor",
+   "Type": "Editor",
+   "LoadingPhase": "Default",
+   "WhitelistPlatforms": [
+    "Win64"
+   ]
+  },
+  {
+   "Name": "DoodleMetaHumanFace",
+   "Type": "Editor",
+   "LoadingPhase": "PostConfigInit",
+   "WhitelistPlatforms": [
+    "Win64"
+   ]
+  },
+  {
+   "Name": "DoodleDnaImporter",
+   "Type": "Editor",
+   "LoadingPhase": "Default",
+   "WhitelistPlatforms": [
+    "Win64"
+   ]
+  }
+ ],
+ "Plugins": [
+  {
+   "Name": "EditorScriptingUtilities",
+   "Enabled": true
+  },
+  {
+   "Name": "AlembicImporter",
+   "Enabled": true
+  },
+  {
+   "Name": "GeometryCache",
+   "Enabled": true
+  },
+  {
+   "Name": "LevelSequenceEditor",
+   "Enabled": true
+  },
+  {
+   "Name": "MovieRenderPipeline",
+   "Enabled": true
+  },
+  {
+   "Name": "MediaPlayerEditor",
+   "Enabled": true
+  },
+  {
+   "Name": "GeometryScripting",
+   "Enabled": true
+  },
+  {
+   "Name": "HairStrands",
+   "Enabled": true
+  },
+  {
+   "Name": "Interchange",
+   "Enabled": true
+  },
+  {
+   "Name": "WebBrowserWidget",
+   "Enabled": true
+  },
+  {
+   "Name": "MetaHuman",
+   "Enabled": true
+  },
+  {
+   "Name": "NNERuntimeORT",
+   "Enabled": true
+  }
+ ]
 }

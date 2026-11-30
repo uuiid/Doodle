@@ -1,0 +1,787 @@
+#include "DoodleGeomCacheFixer.h"
+
+#include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
+#include "AssetImportTask.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AssetToolsModule.h"
+#include "AbcImportSettings.h"
+#include "AlembicImportFactory.h"
+#include "BoneWeights.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "DoodleGeomCacheFixLog.h"
+#include "DoodleGeomCacheFixStage.h"
+#include "Editor.h"
+#include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "GeometryCache.h"
+#include "HAL/FileManager.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "SkeletalMeshTypes.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include "Windows/AllowWindowsPlatformAtomics.h"
+#undef min
+#undef max
+#endif
+
+#include <Alembic/Abc/All.h>
+#include <Alembic/Abc/OArchive.h>
+#include <Alembic/AbcCoreOgawa/All.h>
+#include <Alembic/AbcGeom/OPolyMesh.h>
+#include <Alembic/Util/All.h>
+
+#if PLATFORM_WINDOWS
+#include "Windows/HideWindowsPlatformAtomics.h"
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
+namespace {
+constexpr int32 k_lod_index_{0};
+constexpr double k_alembic_ticks_per_second_{1000000000000.0};
+
+struct frame_mesh_t {
+	TArray<FVector3f> positions_{};
+	TArray<FVector3f> normals_{};
+	TArray<FVector2f> uvs_{};
+	TArray<int32> indices_{};
+	TArray<int32> face_counts_{};
+	int32 zero_normal_count_{0};
+	int32 disagree_count_{0};
+	double dot_sum_{0.0};
+	int32 dot_count_{0};
+};
+
+struct mesh_topology_t {
+	TArray<int32> indices_{};
+	TArray<int32> face_counts_{};
+	TArray<FVector2f> corner_uvs_{};
+	TArray<FVector3f> vertex_normals_{};
+	int32 vertex_count_{0};
+	bool valid_{false};
+};
+
+TArray<FVector3f> compute_skinned_positions(
+	const USkeletalMeshComponent* in_component,
+	const FSkeletalMeshLODRenderData& in_lod_data,
+	const TArray<FMatrix44f>& in_ref_to_local
+)
+{
+	TArray<FVector3f> l_positions{};
+	const FPositionVertexBuffer& l_position_buffer{in_lod_data.StaticVertexBuffers.PositionVertexBuffer};
+	l_positions.SetNum(l_position_buffer.GetNumVertices());
+	for (FVector3f& l_pos : l_positions)
+	{
+		l_pos = FVector3f::ZeroVector;
+	}
+
+	const FSkinWeightVertexBuffer& l_weight_buffer{in_lod_data.SkinWeightVertexBuffer};
+	const int32 l_max_influences{static_cast<int32>(l_weight_buffer.GetMaxBoneInfluences())};
+
+	for (const FSkelMeshRenderSection& l_section : in_lod_data.RenderSections)
+	{
+		const int32 l_base{static_cast<int32>(l_section.GetVertexBufferIndex())};
+		const int32 l_num{static_cast<int32>(l_section.NumVertices)};
+
+		for (int32 l_local{0}; l_local < l_num; ++l_local)
+		{
+			const int32 l_buffer_index{l_base + l_local};
+			if (!l_positions.IsValidIndex(l_buffer_index))
+			{
+				continue;
+			}
+
+			const FVector3f l_origin{l_position_buffer.VertexPosition(l_buffer_index)};
+			FVector3f l_accumulated{FVector3f::ZeroVector};
+
+			for (int32 l_influence{0}; l_influence < l_max_influences; ++l_influence)
+			{
+				const int32 l_bone_map_index{
+					static_cast<int32>(l_weight_buffer.GetBoneIndex(l_buffer_index, l_influence))
+				};
+				if (!l_section.BoneMap.IsValidIndex(l_bone_map_index))
+				{
+					continue;
+				}
+
+				const int32 l_mesh_bone_index{static_cast<int32>(l_section.BoneMap[l_bone_map_index])};
+				if (!in_ref_to_local.IsValidIndex(l_mesh_bone_index))
+				{
+					continue;
+				}
+
+				const float l_weight{
+					static_cast<float>(l_weight_buffer.GetBoneWeight(l_buffer_index, l_influence))
+					* UE::AnimationCore::InvMaxRawBoneWeightFloat
+				};
+				if (l_weight <= 0.0F)
+				{
+					continue;
+				}
+
+				l_accumulated += in_ref_to_local[l_mesh_bone_index].TransformPosition(l_origin) * l_weight;
+			}
+
+			l_positions[l_buffer_index] = l_accumulated;
+		}
+	}
+
+	const FTransform l_component_transform{in_component->GetComponentTransform()};
+	for (FVector3f& l_pos : l_positions)
+	{
+		const FVector l_world{l_component_transform.TransformPosition(FVector(l_pos))};
+		l_pos = FVector3f(l_world.X, l_world.Y, l_world.Z);
+	}
+
+	return l_positions;
+}
+
+mesh_topology_t read_topology(const USkeletalMeshComponent* in_component, const FSkeletalMeshLODRenderData& in_lod_data)
+{
+	mesh_topology_t l_topology{};
+
+	const FStaticMeshVertexBuffer& l_vertex_buffer{in_lod_data.StaticVertexBuffers.StaticMeshVertexBuffer};
+	l_topology.vertex_count_ = static_cast<int32>(l_vertex_buffer.GetNumVertices());
+
+	const FRawStaticIndexBuffer16or32Interface* const l_index_buffer{
+		in_lod_data.MultiSizeIndexContainer.GetIndexBuffer()
+	};
+	if (l_index_buffer == nullptr)
+	{
+		return l_topology;
+	}
+
+	for (const FSkelMeshRenderSection& l_section : in_lod_data.RenderSections)
+	{
+		const int32 l_first{static_cast<int32>(l_section.BaseIndex)};
+		const int32 l_tri_count{static_cast<int32>(l_section.NumTriangles)};
+
+		for (int32 l_tri{0}; l_tri < l_tri_count; ++l_tri)
+		{
+			const int32 l_base{l_first + l_tri * 3};
+			if (l_base + 2 >= l_index_buffer->Num())
+			{
+				continue;
+			}
+			l_topology.indices_.Add(static_cast<int32>(l_index_buffer->Get(l_base + 0)));
+			l_topology.indices_.Add(static_cast<int32>(l_index_buffer->Get(l_base + 1)));
+			l_topology.indices_.Add(static_cast<int32>(l_index_buffer->Get(l_base + 2)));
+			l_topology.face_counts_.Add(3);
+		}
+	}
+
+	const FTransform l_component_transform{in_component->GetComponentTransform()};
+	l_topology.vertex_normals_.SetNum(l_topology.vertex_count_);
+	for (int32 l_index{0}; l_index < l_topology.vertex_count_; ++l_index)
+	{
+		const FVector l_local_normal{l_vertex_buffer.VertexTangentZ(l_index)};
+		const FVector l_world_normal{l_component_transform.TransformVectorNoScale(l_local_normal).GetSafeNormal()};
+		l_topology.vertex_normals_[l_index] = FVector3f(l_world_normal.X, l_world_normal.Y, l_world_normal.Z);
+	}
+
+	l_topology.corner_uvs_.SetNum(l_topology.indices_.Num());
+	for (int32 l_corner_index{0}; l_corner_index < l_topology.indices_.Num(); ++l_corner_index)
+	{
+		const int32 l_vi{l_topology.indices_[l_corner_index]};
+		l_topology.corner_uvs_[l_corner_index] =
+			l_vi >= 0 && l_vi < l_topology.vertex_count_ ? FVector2f(l_vertex_buffer.GetVertexUV(l_vi, 0))
+														 : FVector2f(0.0F, 0.0F);
+	}
+
+	l_topology.valid_ = l_topology.face_counts_.Num() > 0;
+	return l_topology;
+}
+
+TArray<FVector3f> rebuild_normals(const mesh_topology_t& in_topology, const TArray<FVector3f>& in_positions, const float in_smooth_angle)
+{
+	const int32 l_triangle_count{in_topology.face_counts_.Num()};
+	const float l_smooth_cos{FMath::Cos(FMath::DegreesToRadians(in_smooth_angle))};
+
+	TArray<FVector3f> l_face_normals{};
+	l_face_normals.SetNum(l_triangle_count);
+
+	for (int32 l_tri{0}; l_tri < l_triangle_count; ++l_tri)
+	{
+		const int32 l_i0{in_topology.indices_[l_tri * 3 + 0]};
+		const int32 l_i1{in_topology.indices_[l_tri * 3 + 1]};
+		const int32 l_i2{in_topology.indices_[l_tri * 3 + 2]};
+		if (!in_positions.IsValidIndex(l_i0) || !in_positions.IsValidIndex(l_i1) || !in_positions.IsValidIndex(l_i2))
+		{
+			continue;
+		}
+
+		const FVector3f l_cross{FVector3f::CrossProduct(
+			in_positions[l_i2] - in_positions[l_i0],
+			in_positions[l_i1] - in_positions[l_i0]
+		)};
+		l_face_normals[l_tri] = l_cross.GetSafeNormal();
+	}
+
+	for (int32 l_tri{0}; l_tri < l_triangle_count; ++l_tri)
+	{
+		if (!l_face_normals[l_tri].IsNearlyZero())
+		{
+			continue;
+		}
+		for (int32 l_corner{0}; l_corner < 3 && l_face_normals[l_tri].IsNearlyZero(); ++l_corner)
+		{
+			const int32 l_vi{in_topology.indices_[l_tri * 3 + l_corner]};
+			if (in_topology.vertex_normals_.IsValidIndex(l_vi) && !in_topology.vertex_normals_[l_vi].IsNearlyZero())
+			{
+				l_face_normals[l_tri] = in_topology.vertex_normals_[l_vi];
+			}
+		}
+	}
+
+	TArray<TArray<int32>> l_vertex_faces{};
+	l_vertex_faces.SetNum(in_positions.Num());
+	for (int32 l_tri{0}; l_tri < l_triangle_count; ++l_tri)
+	{
+		for (int32 l_corner{0}; l_corner < 3; ++l_corner)
+		{
+			const int32 l_vi{in_topology.indices_[l_tri * 3 + l_corner]};
+			if (l_vertex_faces.IsValidIndex(l_vi))
+			{
+				l_vertex_faces[l_vi].AddUnique(l_tri);
+			}
+		}
+	}
+
+	TArray<FVector3f> l_result{};
+	l_result.SetNum(in_topology.indices_.Num());
+
+	for (int32 l_tri{0}; l_tri < l_triangle_count; ++l_tri)
+	{
+		for (int32 l_corner{0}; l_corner < 3; ++l_corner)
+		{
+			const int32 l_corner_index{l_tri * 3 + l_corner};
+			const int32 l_vi{in_topology.indices_[l_corner_index]};
+
+			FVector3f l_normal{l_face_normals[l_tri]};
+			if (l_vertex_faces.IsValidIndex(l_vi) && l_vertex_faces[l_vi].Num() > 1)
+			{
+				FVector3f l_sum{FVector3f::ZeroVector};
+				for (const int32 l_neighbor : l_vertex_faces[l_vi])
+				{
+					if (l_face_normals[l_neighbor].IsNearlyZero())
+					{
+						continue;
+					}
+					if (FVector3f::DotProduct(l_face_normals[l_tri], l_face_normals[l_neighbor]) >= l_smooth_cos)
+					{
+						l_sum += l_face_normals[l_neighbor];
+					}
+				}
+				if (!l_sum.IsNearlyZero())
+				{
+					l_normal = l_sum.GetSafeNormal();
+				}
+			}
+
+			if (l_normal.IsNearlyZero())
+			{
+				if (in_topology.vertex_normals_.IsValidIndex(l_vi) && !in_topology.vertex_normals_[l_vi].IsNearlyZero())
+				{
+					l_normal = in_topology.vertex_normals_[l_vi];
+				}
+				else
+				{
+					l_normal = FVector3f(0.0F, 0.0F, 1.0F);
+				}
+			}
+
+			l_result[l_corner_index] = l_normal;
+		}
+	}
+
+	return l_result;
+}
+
+frame_mesh_t sample_frame(
+	const USkeletalMeshComponent* in_component,
+	const FSkeletalMeshLODRenderData& in_lod_data,
+	const mesh_topology_t& in_topology,
+	const float in_smooth_angle
+)
+{
+	frame_mesh_t l_frame{};
+	l_frame.indices_ = in_topology.indices_;
+	l_frame.face_counts_ = in_topology.face_counts_;
+	l_frame.uvs_ = in_topology.corner_uvs_;
+
+	TArray<FMatrix44f> l_ref_to_local{};
+	const_cast<USkeletalMeshComponent*>(in_component)->GetCurrentRefToLocalMatrices(l_ref_to_local, k_lod_index_);
+	if (l_ref_to_local.Num() == 0)
+	{
+		return l_frame;
+	}
+
+	l_frame.positions_ = compute_skinned_positions(in_component, in_lod_data, l_ref_to_local);
+	if (l_frame.positions_.Num() == 0)
+	{
+		return l_frame;
+	}
+
+	l_frame.normals_ = rebuild_normals(in_topology, l_frame.positions_, in_smooth_angle);
+
+	for (int32 l_corner_index{0}; l_corner_index < l_frame.normals_.Num(); ++l_corner_index)
+	{
+		const FVector3f& l_normal{l_frame.normals_[l_corner_index]};
+		if (l_normal.IsNearlyZero())
+		{
+			++l_frame.zero_normal_count_;
+			continue;
+		}
+
+		const int32 l_vi{in_topology.indices_.IsValidIndex(l_corner_index) ? in_topology.indices_[l_corner_index] : -1};
+		if (!in_topology.vertex_normals_.IsValidIndex(l_vi))
+		{
+			continue;
+		}
+
+		const float l_dot{FVector3f::DotProduct(l_normal, in_topology.vertex_normals_[l_vi])};
+		l_frame.dot_sum_ += l_dot;
+		++l_frame.dot_count_;
+		if (l_dot <= 0.0F)
+		{
+			++l_frame.disagree_count_;
+		}
+	}
+
+	return l_frame;
+}
+
+bool resolve_render_data(const USkeletalMesh* in_mesh, FSkeletalMeshRenderData*& out_render_data)
+{
+	out_render_data = in_mesh != nullptr ? in_mesh->GetResourceForRendering() : nullptr;
+	return out_render_data != nullptr && out_render_data->LODRenderData.IsValidIndex(k_lod_index_);
+}
+
+FString make_safe_name(const FString& in_value)
+{
+	FString l_result{in_value};
+	const FString l_invalid{TEXT("\\/:*?\"<>| .")};
+	for (int32 l_index{0}; l_index < l_invalid.Len(); ++l_index)
+	{
+		l_result.ReplaceCharInline(l_invalid[l_index], TEXT('_'));
+	}
+	return l_result;
+}
+
+std::vector<Alembic::Abc::V3f> to_abc_vectors(const TArray<FVector3f>& in_values)
+{
+	std::vector<Alembic::Abc::V3f> l_result{};
+	l_result.reserve(in_values.Num());
+	for (const FVector3f& l_value : in_values)
+	{
+		l_result.emplace_back(l_value.X, l_value.Y, l_value.Z);
+	}
+	return l_result;
+}
+
+std::vector<Alembic::Abc::V2f> to_abc_uvs(const TArray<FVector2f>& in_values)
+{
+	std::vector<Alembic::Abc::V2f> l_result{};
+	l_result.reserve(in_values.Num());
+	for (const FVector2f& l_value : in_values)
+	{
+		l_result.emplace_back(l_value.X, l_value.Y);
+	}
+	return l_result;
+}
+
+std::vector<Alembic::Util::int32_t> to_abc_indices(const TArray<int32>& in_values)
+{
+	std::vector<Alembic::Util::int32_t> l_result{};
+	l_result.reserve(in_values.Num());
+	for (const int32 l_value : in_values)
+	{
+		l_result.push_back(static_cast<Alembic::Util::int32_t>(l_value));
+	}
+	return l_result;
+}
+
+bool write_abc_multi_frame(
+	const FString& in_path,
+	const mesh_topology_t& in_topology,
+	const TArray<frame_mesh_t>& in_frames,
+	const double in_frame_rate
+)
+{
+	const FString l_dir{FPaths::GetPath(in_path)};
+	if (!l_dir.IsEmpty())
+	{
+		IFileManager::Get().MakeDirectory(*l_dir, true);
+	}
+	if (IFileManager::Get().FileExists(*in_path))
+	{
+		IFileManager::Get().Delete(*in_path, false, true, true);
+	}
+
+	Alembic::Abc::OArchive l_archive{Alembic::AbcCoreOgawa::WriteArchive(), TCHAR_TO_UTF8(*in_path)};
+	if (!l_archive.valid())
+	{
+		return false;
+	}
+
+	Alembic::AbcGeom::OPolyMesh l_mesh{l_archive.getTop(), "face_mesh"};
+
+	const double l_time_per_frame{in_frame_rate > 0.0 ? 1.0 / in_frame_rate : 1.0 / 25.0};
+	Alembic::Abc::TimeSampling l_time_sampling{l_time_per_frame, 0.0};
+	const uint32_t l_time_sampling_index{l_archive.addTimeSampling(l_time_sampling)};
+	l_mesh.getSchema().setTimeSampling(l_time_sampling_index);
+
+	const std::vector<Alembic::Util::int32_t> l_indices{to_abc_indices(in_topology.indices_)};
+	const std::vector<Alembic::Util::int32_t> l_counts{to_abc_indices(in_topology.face_counts_)};
+	const std::vector<Alembic::Abc::V2f> l_uvs{to_abc_uvs(in_topology.corner_uvs_)};
+
+	for (int32 l_frame_index{0}; l_frame_index < in_frames.Num(); ++l_frame_index)
+	{
+		const frame_mesh_t& l_frame{in_frames[l_frame_index]};
+		if (l_frame.positions_.Num() == 0 || l_frame.normals_.Num() == 0)
+		{
+			continue;
+		}
+
+		const std::vector<Alembic::Abc::V3f> l_points{to_abc_vectors(l_frame.positions_)};
+		const std::vector<Alembic::Abc::V3f> l_normals{to_abc_vectors(l_frame.normals_)};
+
+		Alembic::AbcGeom::ON3fGeomParam::Sample l_normal_sample{};
+		l_normal_sample.setScope(Alembic::AbcGeom::kFacevaryingScope);
+		l_normal_sample.setVals(Alembic::Abc::N3fArraySample(l_normals));
+
+		Alembic::AbcGeom::OV2fGeomParam::Sample l_uv_sample{};
+		l_uv_sample.setScope(Alembic::AbcGeom::kFacevaryingScope);
+		l_uv_sample.setVals(Alembic::Abc::V2fArraySample(l_uvs));
+
+		Alembic::AbcGeom::OPolyMeshSchema::Sample l_sample{
+			Alembic::Abc::P3fArraySample(l_points),
+			Alembic::Abc::Int32ArraySample(l_indices),
+			Alembic::Abc::Int32ArraySample(l_counts),
+			l_uv_sample,
+			l_normal_sample
+		};
+
+		l_mesh.getSchema().set(l_sample);
+	}
+
+	return true;
+}
+
+UGeometryCache* import_abc(const FString& in_abc, const FString& in_content_dir, const int32 in_frame_count)
+{
+	UAssetImportTask* const l_task{NewObject<UAssetImportTask>()};
+	l_task->bAutomated = true;
+	l_task->Filename = in_abc;
+	l_task->DestinationPath = in_content_dir;
+	l_task->bReplaceExisting = true;
+	l_task->bSave = true;
+
+	UAlembicImportFactory* const l_factory{NewObject<UAlembicImportFactory>(l_task)};
+	l_task->Factory = l_factory;
+
+	UAbcImportSettings* const l_settings{NewObject<UAbcImportSettings>(l_task)};
+	l_factory->ImportSettings = l_settings;
+
+	l_settings->ImportType = EAlembicImportType::GeometryCache;
+	l_settings->ConversionSettings.bFlipV = false;
+	l_settings->ConversionSettings.Scale = FVector(1.0, 1.0, 1.0);
+	l_settings->ConversionSettings.Rotation = FVector(0.0, 0.0, 0.0);
+	l_settings->MaterialSettings.bFindMaterials = true;
+	l_settings->GeometryCacheSettings.bFlattenTracks = true;
+	l_settings->SamplingSettings.bSkipEmpty = false;
+	l_settings->SamplingSettings.FrameStart = 0;
+	l_settings->SamplingSettings.FrameEnd = FMath::Max(0, in_frame_count - 1);
+	l_settings->SamplingSettings.FrameSteps = 1;
+
+	l_factory->SetAssetImportTask(l_task);
+
+	IAssetTools& l_asset_tools{FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get()};
+	l_asset_tools.ImportAssetTasks({l_task});
+
+	if (l_task->GetObjects().Num() == 0)
+	{
+		return nullptr;
+	}
+	return Cast<UGeometryCache>(l_task->GetObjects()[0]);
+}
+
+ADoodleGeomCacheFixStage* spawn_stage(UWorld* in_world, USkeletalMesh* in_mesh, UAnimSequence* in_anim)
+{
+	if (in_world == nullptr)
+	{
+		return nullptr;
+	}
+
+	FActorSpawnParameters l_params{};
+	l_params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	l_params.ObjectFlags |= RF_Transient;
+
+	ADoodleGeomCacheFixStage* const l_stage{
+		in_world->SpawnActor<ADoodleGeomCacheFixStage>(ADoodleGeomCacheFixStage::StaticClass(), FTransform::Identity, l_params)
+	};
+	if (l_stage == nullptr)
+	{
+		return nullptr;
+	}
+
+	l_stage->setup(in_mesh, in_anim);
+	return l_stage;
+}
+
+UWorld* create_temp_world()
+{
+	if (GEditor == nullptr)
+	{
+		return nullptr;
+	}
+
+	UWorld* const l_world{UWorld::CreateWorld(EWorldType::Editor, false, NAME_None)};
+	if (l_world == nullptr)
+	{
+		return nullptr;
+	}
+
+	FWorldContext& l_context{GEngine->CreateNewWorldContext(EWorldType::Editor)};
+	l_context.SetCurrentWorld(l_world);
+	l_world->InitializeNewWorld(UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false));
+	return l_world;
+}
+
+void destroy_temp_world(UWorld* in_world)
+{
+	if (in_world == nullptr)
+	{
+		return;
+	}
+
+	in_world->DestroyWorld(false);
+	GEngine->DestroyWorldContext(in_world);
+}
+}
+
+TArray<USkeletalMesh*> FDoodleGeomCacheFixer::find_meshes_for_anim(const UAnimSequence* in_anim)
+{
+	TArray<USkeletalMesh*> l_result{};
+	if (in_anim == nullptr || in_anim->GetSkeleton() == nullptr)
+	{
+		return l_result;
+	}
+
+	const FAssetRegistryModule& l_registry_module{
+		FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"))
+	};
+	const IAssetRegistry& l_registry{l_registry_module.Get()};
+
+	FARFilter l_filter{};
+	l_filter.ClassPaths.Add(USkeletalMesh::StaticClass()->GetClassPathName());
+	l_filter.bRecursiveClasses = true;
+
+	TArray<FAssetData> l_assets{};
+	l_registry.GetAssets(l_filter, l_assets);
+
+	const FName l_skeleton_name{in_anim->GetSkeleton()->GetFName()};
+	for (const FAssetData& l_asset : l_assets)
+	{
+		FAssetDataTagMapSharedView::FFindTagResult l_skeleton_tag{l_asset.TagsAndValues.FindTag(TEXT("Skeleton"))};
+		if (!l_skeleton_tag.IsSet() || !l_skeleton_tag.GetValue().Contains(l_skeleton_name.ToString()))
+		{
+			continue;
+		}
+
+		if (USkeletalMesh* const l_mesh{Cast<USkeletalMesh>(l_asset.GetAsset())})
+		{
+			l_result.Add(l_mesh);
+		}
+	}
+
+	return l_result;
+}
+
+FString FDoodleGeomCacheFixer::resolve_abc_path(const UAnimSequence* in_anim, const USkeletalMesh* in_mesh)
+{
+	const FString l_anim_name{make_safe_name(in_anim != nullptr ? in_anim->GetName() : TEXT("Anim"))};
+	const FString l_mesh_name{make_safe_name(in_mesh != nullptr ? in_mesh->GetName() : TEXT("Mesh"))};
+	return FPaths::Combine(
+		FPaths::ProjectSavedDir(), TEXT("DoodleGeomCacheFix"), FString::Printf(TEXT("%s__%s.abc"), *l_anim_name, *l_mesh_name)
+	);
+}
+
+FString FDoodleGeomCacheFixer::resolve_default_content_dir(const USkeletalMesh* in_mesh)
+{
+	if (in_mesh == nullptr)
+	{
+		return TEXT("/Game");
+	}
+
+	const FString l_package_name{in_mesh->GetOutermost()->GetName()};
+	const FString l_dir{FPackageName::GetLongPackagePath(l_package_name)};
+	return l_dir.IsEmpty() ? TEXT("/Game") : l_dir;
+}
+
+FDoodleGeomCacheFixPreview FDoodleGeomCacheFixer::preview(const FDoodleGeomCacheFixOptions& in_option)
+{
+	FDoodleGeomCacheFixPreview l_preview{};
+
+	if (in_option.anim_sequence_ == nullptr || in_option.skeletal_mesh_ == nullptr)
+	{
+		l_preview.message_ = TEXT("请先选择动画与骨骼网格体");
+		return l_preview;
+	}
+
+	FSkeletalMeshRenderData* l_render_data{nullptr};
+	if (!resolve_render_data(in_option.skeletal_mesh_, l_render_data))
+	{
+		l_preview.message_ = TEXT("无法获取渲染数据");
+		return l_preview;
+	}
+
+	UWorld* const l_world{create_temp_world()};
+	if (l_world == nullptr)
+	{
+		l_preview.message_ = TEXT("无法创建临时世界");
+		return l_preview;
+	}
+
+	ADoodleGeomCacheFixStage* const l_stage{spawn_stage(l_world, in_option.skeletal_mesh_, in_option.anim_sequence_)};
+	if (l_stage == nullptr || l_stage->get_mesh_component() == nullptr)
+	{
+		destroy_temp_world(l_world);
+		l_preview.message_ = TEXT("无法创建临时组件");
+		return l_preview;
+	}
+
+	l_stage->seek(0.0F);
+
+	const FSkeletalMeshLODRenderData& l_lod_data{l_render_data->LODRenderData[k_lod_index_]};
+	const mesh_topology_t l_topology{read_topology(l_stage->get_mesh_component(), l_lod_data)};
+	if (!l_topology.valid_)
+	{
+		destroy_temp_world(l_world);
+		l_preview.message_ = TEXT("无法读取网格拓扑");
+		return l_preview;
+	}
+
+	const frame_mesh_t l_frame{sample_frame(l_stage->get_mesh_component(), l_lod_data, l_topology, in_option.smooth_angle_)};
+
+	l_preview.vertex_count_ = l_frame.positions_.Num();
+	l_preview.triangle_count_ = l_frame.face_counts_.Num();
+	l_preview.corner_count_ = l_frame.indices_.Num();
+	l_preview.zero_normal_count_ = l_frame.zero_normal_count_;
+	l_preview.source_normal_disagree_ = l_frame.disagree_count_;
+	l_preview.normal_dot_average_ = l_frame.dot_count_ > 0 ? l_frame.dot_sum_ / l_frame.dot_count_ : 0.0;
+	l_preview.frame_count_ = FMath::Max(1, in_option.end_frame_ - in_option.start_frame_ + 1);
+	l_preview.ok_ = l_frame.positions_.Num() > 0;
+	l_preview.message_ = l_preview.ok_ ? TEXT("预览成功") : TEXT("预览失败：蒙皮顶点为空");
+
+	destroy_temp_world(l_world);
+	return l_preview;
+}
+
+FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOptions& in_option)
+{
+	FDoodleGeomCacheFixResult l_result{};
+
+	if (in_option.anim_sequence_ == nullptr || in_option.skeletal_mesh_ == nullptr)
+	{
+		l_result.message_ = TEXT("请先选择动画与骨骼网格体");
+		return l_result;
+	}
+
+	FSkeletalMeshRenderData* l_render_data{nullptr};
+	if (!resolve_render_data(in_option.skeletal_mesh_, l_render_data))
+	{
+		l_result.message_ = TEXT("无法获取渲染数据");
+		return l_result;
+	}
+
+	const float l_play_length{static_cast<float>(in_option.anim_sequence_->GetPlayLength())};
+	const FFrameRate l_rate{in_option.anim_sequence_->GetSamplingFrameRate()};
+	const int32 l_total_frames{
+		in_option.end_frame_ >= 0
+			? in_option.end_frame_
+			: static_cast<int32>(FMath::RoundToInt(l_play_length * l_rate.AsDecimal()))
+	};
+	const int32 l_step{FMath::Max(1, in_option.frame_step_)};
+
+	UWorld* const l_world{create_temp_world()};
+	if (l_world == nullptr)
+	{
+		l_result.message_ = TEXT("无法创建临时世界");
+		return l_result;
+	}
+
+	ADoodleGeomCacheFixStage* const l_stage{spawn_stage(l_world, in_option.skeletal_mesh_, in_option.anim_sequence_)};
+	if (l_stage == nullptr || l_stage->get_mesh_component() == nullptr)
+	{
+		destroy_temp_world(l_world);
+		l_result.message_ = TEXT("无法创建临时组件");
+		return l_result;
+	}
+
+	const FSkeletalMeshLODRenderData& l_lod_data{l_render_data->LODRenderData[k_lod_index_]};
+	const mesh_topology_t l_topology{read_topology(l_stage->get_mesh_component(), l_lod_data)};
+	if (!l_topology.valid_)
+	{
+		destroy_temp_world(l_world);
+		l_result.message_ = TEXT("无法读取网格拓扑");
+		return l_result;
+	}
+
+	TArray<frame_mesh_t> l_frames{};
+	for (int32 l_frame_index{in_option.start_frame_}; l_frame_index <= l_total_frames; l_frame_index += l_step)
+	{
+		const float l_time{static_cast<float>(l_frame_index) * static_cast<float>(l_rate.Denominator)
+						   / FMath::Max(1, l_rate.Numerator)};
+
+		l_stage->seek(l_time);
+		l_frames.Add(sample_frame(l_stage->get_mesh_component(), l_lod_data, l_topology, in_option.smooth_angle_));
+	}
+
+	destroy_temp_world(l_world);
+
+	if (l_frames.Num() == 0)
+	{
+		l_result.message_ = TEXT("未采样到任何帧");
+		return l_result;
+	}
+
+	const FString l_abc_path{
+		in_option.abc_dir_.IsEmpty() ? resolve_abc_path(in_option.anim_sequence_, in_option.skeletal_mesh_)
+									 : FPaths::Combine(in_option.abc_dir_, FString::Printf(TEXT("%s.abc"),
+																						   *make_safe_name(in_option.asset_name_.IsEmpty()
+																											   ? in_option.skeletal_mesh_->GetName()
+																											   : in_option.asset_name_)))
+	};
+
+	if (!write_abc_multi_frame(l_abc_path, l_topology, l_frames, l_rate.AsDecimal()))
+	{
+		l_result.message_ = TEXT("写出 ABC 失败");
+		return l_result;
+	}
+
+	const FString l_content_dir{
+		in_option.content_dir_.IsEmpty() ? resolve_default_content_dir(in_option.skeletal_mesh_) : in_option.content_dir_
+	};
+
+	UGeometryCache* const l_cache{import_abc(l_abc_path, l_content_dir, l_frames.Num())};
+	if (l_cache == nullptr)
+	{
+		l_result.abc_path_ = l_abc_path;
+		l_result.message_ = TEXT("ABC 导入失败");
+		return l_result;
+	}
+
+	l_result.geometry_cache_ = l_cache;
+	l_result.abc_path_ = l_abc_path;
+	l_result.frame_count_ = l_frames.Num();
+	l_result.ok_ = true;
+	l_result.message_ = FString::Printf(TEXT("完成：%d 帧"), l_frames.Num());
+	return l_result;
+}

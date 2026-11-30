@@ -1,0 +1,42 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class UAnimSequence;
+class USkeletalMesh;
+class UGeometryCache;
+
+struct FDoodleGeomCacheFixOptions
+{
+	TObjectPtr<UAnimSequence> anim_sequence_{nullptr};
+	TObjectPtr<USkeletalMesh> skeletal_mesh_{nullptr};
+	int32 start_frame_{0};
+	int32 end_frame_{-1};
+	int32 frame_step_{1};
+	float smooth_angle_{60.0F};
+	FString content_dir_{};
+	FString abc_dir_{};
+	FString asset_name_{};
+};
+
+struct FDoodleGeomCacheFixPreview
+{
+	int32 vertex_count_{0};
+	int32 triangle_count_{0};
+	int32 corner_count_{0};
+	int32 zero_normal_count_{0};
+	int32 source_normal_disagree_{0};
+	double normal_dot_average_{0.0};
+	int32 frame_count_{0};
+	FString message_{};
+	bool ok_{false};
+};
+
+struct FDoodleGeomCacheFixResult
+{
+	TObjectPtr<UGeometryCache> geometry_cache_{nullptr};
+	FString abc_path_{};
+	int32 frame_count_{0};
+	FString message_{};
+	bool ok_{false};
+};
