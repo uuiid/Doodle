@@ -282,6 +282,7 @@ void reg_kitsu_urls(http_route& in_route) {
       .reg_c<seedance2_subproject_ai_category>()
       .reg_c<seedance2_subproject_ai_category_instance>()
       .reg_c<seedance2_subproject_ai_category_entity>()
+      .reg_c<seedance2_subproject_ai_category_child>()
       .reg_c<canvas_>()
       .reg_c<canvas_instance>()
       .reg_c<canvas_node>()

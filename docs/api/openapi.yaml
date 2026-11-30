@@ -319,6 +319,9 @@ paths:
   /api/seedance2/subproject/{subproject_id}/category/{category_id}/entity:
     $ref: >-
       paths/api_seedance2_subproject_{subproject_id}_category_{category_id}_entity.yaml
+  /api/seedance2/subproject/{subproject_id}/category/{category_id}/child:
+    $ref: >-
+      paths/api_seedance2_subproject_{subproject_id}_category_{category_id}_child.yaml
   /api/seedance2/subproject/{subproject_id}/entity/{entity_id}/task:
     $ref: >-
       paths/api_seedance2_subproject_{subproject_id}_entity_{entity_id}_task.yaml

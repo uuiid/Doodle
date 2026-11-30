@@ -282,6 +282,15 @@ DOODLE_HTTP_ROUTE(
 uuid subproject_id_{};
 uuid category_id_{};
 DOODLE_HTTP_FUN_END()
+// /api/seedance2/subproject/{subproject_id}/category/{category_id}/child
+DOODLE_HTTP_JWT_FUN(seedance2_subproject_ai_category_child)
+DOODLE_HTTP_FUN_OVERRIDE(get)
+DOODLE_HTTP_ROUTE(
+    "/api/seedance2/subproject/{subproject_id_}/category/{category_id_}/child", subproject_id_, category_id_
+)
+uuid subproject_id_{};
+uuid category_id_{};
+DOODLE_HTTP_FUN_END()
 
 /// 限额相关 -----------------------------------
 // /api/seedance2/tokens

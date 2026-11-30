@@ -22,3 +22,16 @@ properties:
     type: string
     format: uuid
     description: 所属子项目（必填，由 URL 中的 `subproject_id` 决定，请求体里的同名键会被覆盖且不可修改）。删除该子项目时本类别级联删除
+  parent_id:
+    type: string
+    format: uuid
+    nullable: true
+    description: |
+      上级类别（选填）。为空或 nil 表示顶级类别。
+
+      上级类别必须属于同一子项目、且 `type` 与自身一致；不能指向自身或自身的后代（否则返回 400）。
+      删除一个仍有子类别的类别会被拒绝（409），需先删光子类别。
+  order:
+    type: integer
+    default: 0
+    description: 同级排序值（选填，创建时默认同级最大值 +1）。数值小的排在前面，可用 PUT 调整

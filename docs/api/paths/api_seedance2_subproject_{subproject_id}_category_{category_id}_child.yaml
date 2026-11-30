@@ -1,0 +1,36 @@
+get:
+  tags:
+    - AI实体类别
+  summary: 获取类别的直接子类别列表
+  description: |
+    子项目成员可查看。返回 `parent_id` 等于该类别的**直接下级类别**，不含更深层的后代。
+
+    结果按 `order` 升序排列，`order` 相同时按创建顺序（内部 id）升序。
+
+    类别必须属于 URL 里的 `subproject_id`，否则返回 404。
+  parameters:
+    - name: subproject_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    - name: category_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    '200':
+      description: 子类别列表（平铺数组）
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              $ref: ../components/schemas/AiCategory.yaml
+    '404':
+      description: 类别不存在，或不属于该子项目
+  security:
+    - bearerAuth: []

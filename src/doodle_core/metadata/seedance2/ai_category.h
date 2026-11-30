@@ -19,12 +19,16 @@ struct DOODLE_CORE_API ai_category {
   std::string description_;                        ///< 类别描述 选填
   ai_category_type type_{ai_category_type::shot};  ///< 类别类型 必填
   uuid subproject_id_;                             ///< 所属子项目 必填
+  uuid parent_id_;                                 ///< 上级类别 选填
+  std::int64_t order_{0};                          ///< 同级排序 选填
 
   constexpr static auto put_property_list() {
     return std::tuple{
         std::pair{"name", &ai_category::name_},
         std::pair{"description", &ai_category::description_},
         std::pair{"subproject_id", &ai_category::subproject_id_},
+        std::pair{"parent_id", &ai_category::parent_id_},
+        std::pair{"order", &ai_category::order_},
         // std::pair{"type", &ai_category::type_}
     };
   }
@@ -36,6 +40,8 @@ struct DOODLE_CORE_API ai_category {
     j["description"]   = p.description_;
     j["type"]          = p.type_;
     j["subproject_id"] = p.subproject_id_;
+    j["parent_id"]     = p.parent_id_;
+    j["order"]         = p.order_;
   }
   // from json
   friend void from_json(const nlohmann::json& j, ai_category& p) {
@@ -43,6 +49,8 @@ struct DOODLE_CORE_API ai_category {
     j.at("type").get_to(p.type_);
     if (j.contains("description")) j.at("description").get_to(p.description_);
     if (j.contains("subproject_id")) j.at("subproject_id").get_to(p.subproject_id_);
+    if (j.contains("parent_id")) j.at("parent_id").get_to(p.parent_id_);
+    if (j.contains("order")) j.at("order").get_to(p.order_);
   }
 };
 

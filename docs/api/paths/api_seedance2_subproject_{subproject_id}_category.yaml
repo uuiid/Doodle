@@ -6,6 +6,9 @@ get:
     返回**指定子项目下**的所有 AI 实体类别，子项目成员可查看。
 
     `subproject_id` 只用于鉴权，但返回结果按类别的 `subproject_id` 过滤——不会带出其它子项目的类别。
+
+    返回的是**平铺数组**（不组装成树），每项带 `parent_id` 与 `order`；
+    数组按 `order` 升序排列，`order` 相同时按创建顺序（内部 id）升序。前端据 `parent_id` 自行建树。
   parameters:
     - name: subproject_id
       in: path
@@ -33,6 +36,9 @@ post:
 
     新类别的归属**只由 URL 里的 `subproject_id` 决定**：请求体里带 `subproject_id` 会被忽略并覆盖，
     无法把类别创建到别的子项目下。
+
+    可指定 `parent_id` 创建子类别：上级类别必须属于同一子项目且 `type` 与自身一致，否则返回 400。
+    不传 `order` 时服务端取同级最大值 +1，保证新建的类别排在同级末尾。
   parameters:
     - name: subproject_id
       in: path
@@ -62,6 +68,14 @@ post:
                 - shot
                 - assets
               description: 类别类型（必填）。shot - 镜头类别, assets - 素材类别
+            parent_id:
+              type: string
+              format: uuid
+              nullable: true
+              description: 上级类别（选填）。为空表示顶级类别；上级必须属于同一子项目且 type 一致
+            order:
+              type: integer
+              description: 同级排序值（选填）。不传时取同级最大值 +1
   responses:
     '200':
       description: 创建成功
@@ -69,5 +83,9 @@ post:
         application/json:
           schema:
             $ref: ../components/schemas/AiCategory.yaml
+    '400':
+      description: 上级类别不属于该子项目、上级类别 type 与自身不一致
+    '404':
+      description: 指定的 parent_id 不存在
   security:
     - bearerAuth: []

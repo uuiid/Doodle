@@ -215,8 +215,13 @@ void sqlite_storage::regs_all() {
       .add_column("description", &seedance2::ai_category::description_)
       .add_column("type", &seedance2::ai_category::type_, not_null())
       .add_column("subproject_id", &seedance2::ai_category::subproject_id_, not_null())
+      .add_column("parent_id", &seedance2::ai_category::parent_id_)
+      .add_column("order", &seedance2::ai_category::order_, default_value("0"s))
       .add_foreign_key(
           &seedance2::ai_category::subproject_id_, &seedance2::subproject::uuid_id_, foreign_key_action::cascade
+      )
+      .add_foreign_key(
+          &seedance2::ai_category::parent_id_, &seedance2::ai_category::uuid_id_, foreign_key_action::restrict
       );
 
   reg_table<seedance2::ai_generate_entity>("seedance2_ai_generate_entity")
