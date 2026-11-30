@@ -692,7 +692,7 @@ void shot_render_light_builder::bind_asset_extends(const scene_resolution& in_sc
 }
 
 void shot_render_light_builder::check_files() {
-  // #ifdef NDEBUG
+#ifdef NDEBUG
   for (auto&& l_path : ret_.ue_asset_path_) {
     DOODLE_CHICK_HTTP(!l_path.from_.empty(), bad_request, "UE 场景可能没有启动器等原因");
     DOODLE_CHICK_HTTP(FSys::exists(l_path.from_), bad_request, "UE 资产源路径不存在: {}", l_path.from_)
@@ -735,7 +735,7 @@ void shot_render_light_builder::check_files() {
     }
   }
 
-  // #endif
+#endif
 }
 
 void shot_render_light_builder::drop_abc_assets() {
