@@ -706,9 +706,8 @@ void shot_render_light_builder::check_files() {
     )
     if (!l_info.groom_name_.empty())
       DOODLE_CHICK_HTTP(
-          l_info.type_ == import_and_render_ue_ns::import_ue_type::groom &&
-              FSys::exists(l_info.ue_project_dir_ / l_info.groom_bind_path_),
-          bad_request, "无法找到输出文件 {} 生成对应的 ue groom binding 资产路径: {}", l_info.shot_output_path_,
+          FSys::exists(l_info.ue_project_dir_ / l_info.groom_bind_path_), bad_request,
+          "无法找到输出文件 {} 生成对应的 ue groom binding 资产路径: {}", l_info.shot_output_path_,
           (l_info.ue_project_dir_ / l_info.groom_bind_path_)
       )
     auto l_gromm_dir = (l_info.ue_project_dir_ / l_info.skin_path_).parent_path() / "Groom";
