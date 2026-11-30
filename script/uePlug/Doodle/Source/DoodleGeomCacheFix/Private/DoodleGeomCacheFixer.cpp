@@ -15,6 +15,7 @@
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "GeometryCache.h"
 #include "HAL/FileManager.h"
@@ -142,7 +143,11 @@ TArray<FVector3f> compute_skinned_positions(
 	return l_positions;
 }
 
-mesh_topology_t read_topology(const USkeletalMeshComponent* in_component, const FSkeletalMeshLODRenderData& in_lod_data)
+mesh_topology_t read_topology(
+	const USkeletalMeshComponent* in_component,
+	const FSkeletalMeshLODRenderData& in_lod_data,
+	const TArray<int32>& in_section_indices
+)
 {
 	mesh_topology_t l_topology{};
 
@@ -157,8 +162,14 @@ mesh_topology_t read_topology(const USkeletalMeshComponent* in_component, const 
 		return l_topology;
 	}
 
-	for (const FSkelMeshRenderSection& l_section : in_lod_data.RenderSections)
+	for (int32 l_section_index{0}; l_section_index < in_lod_data.RenderSections.Num(); ++l_section_index)
 	{
+		if (in_section_indices.Num() > 0 && !in_section_indices.Contains(l_section_index))
+		{
+			continue;
+		}
+
+		const FSkelMeshRenderSection& l_section{in_lod_data.RenderSections[l_section_index]};
 		const int32 l_first{static_cast<int32>(l_section.BaseIndex)};
 		const int32 l_tri_count{static_cast<int32>(l_section.NumTriangles)};
 
@@ -627,13 +638,71 @@ TArray<USkeletalMesh*> FDoodleGeomCacheFixer::find_meshes_for_anim(const UAnimSe
 	return l_result;
 }
 
-FString FDoodleGeomCacheFixer::resolve_abc_path(const UAnimSequence* in_anim, const USkeletalMesh* in_mesh)
+FString FDoodleGeomCacheFixer::resolve_abc_path(
+	const UAnimSequence* in_anim,
+	const USkeletalMesh* in_mesh,
+	const int32 in_section_index
+)
 {
 	const FString l_anim_name{make_safe_name(in_anim != nullptr ? in_anim->GetName() : TEXT("Anim"))};
 	const FString l_mesh_name{make_safe_name(in_mesh != nullptr ? in_mesh->GetName() : TEXT("Mesh"))};
-	return FPaths::Combine(
-		FPaths::ProjectSavedDir(), TEXT("DoodleGeomCacheFix"), FString::Printf(TEXT("%s__%s.abc"), *l_anim_name, *l_mesh_name)
-	);
+
+	FString l_file_name{};
+	if (l_mesh_name.Contains(l_anim_name) || l_anim_name.Contains(l_mesh_name))
+	{
+		l_file_name = l_mesh_name.Len() >= l_anim_name.Len() ? l_mesh_name : l_anim_name;
+	}
+	else
+	{
+		l_file_name = FString::Printf(TEXT("%s_%s"), *l_anim_name, *l_mesh_name);
+	}
+
+	if (in_section_index >= 0)
+	{
+		l_file_name += FString::Printf(TEXT("_s%d"), in_section_index);
+	}
+
+	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("DoodleGeomCacheFix"), l_file_name + TEXT(".abc"));
+}
+
+TArray<FDoodleGeomCacheFixSectionInfo> FDoodleGeomCacheFixer::list_sections(const USkeletalMesh* in_mesh)
+{
+	TArray<FDoodleGeomCacheFixSectionInfo> l_result{};
+
+	const FSkeletalMeshRenderData* const l_render_data{
+		in_mesh != nullptr ? in_mesh->GetResourceForRendering() : nullptr
+	};
+	if (l_render_data == nullptr || !l_render_data->LODRenderData.IsValidIndex(k_lod_index_))
+	{
+		return l_result;
+	}
+
+	const FSkeletalMeshLODRenderData& l_lod_data{l_render_data->LODRenderData[k_lod_index_]};
+	const TArray<FSkeletalMaterial>& l_materials{in_mesh->GetMaterials()};
+
+	for (int32 l_section_index{0}; l_section_index < l_lod_data.RenderSections.Num(); ++l_section_index)
+	{
+		const FSkelMeshRenderSection& l_section{l_lod_data.RenderSections[l_section_index]};
+
+		FDoodleGeomCacheFixSectionInfo l_info{};
+		l_info.section_index_ = l_section_index;
+		l_info.triangle_count_ = static_cast<int32>(l_section.NumTriangles);
+		l_info.vertex_count_ = static_cast<int32>(l_section.NumVertices);
+
+		const int32 l_material_index{static_cast<int32>(l_section.MaterialIndex)};
+		if (l_materials.IsValidIndex(l_material_index) && l_materials[l_material_index].MaterialInterface != nullptr)
+		{
+			l_info.material_name_ = l_materials[l_material_index].MaterialInterface->GetName();
+		}
+		else
+		{
+			l_info.material_name_ = TEXT("<无材质>");
+		}
+
+		l_result.Add(l_info);
+	}
+
+	return l_result;
 }
 
 FString FDoodleGeomCacheFixer::resolve_default_content_dir(const USkeletalMesh* in_mesh)
@@ -685,7 +754,9 @@ FDoodleGeomCacheFixPreview FDoodleGeomCacheFixer::preview(const FDoodleGeomCache
 	l_stage->seek(0.0F);
 
 	const FSkeletalMeshLODRenderData& l_lod_data{l_render_data->LODRenderData[k_lod_index_]};
-	const mesh_topology_t l_topology{read_topology(l_stage->get_mesh_component(), l_lod_data)};
+	const mesh_topology_t l_topology{
+		read_topology(l_stage->get_mesh_component(), l_lod_data, in_option.section_indices_)
+	};
 	if (!l_topology.valid_)
 	{
 		destroy_temp_world(l_temp_world);
@@ -753,7 +824,9 @@ FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOp
 	}
 
 	const FSkeletalMeshLODRenderData& l_lod_data{l_render_data->LODRenderData[k_lod_index_]};
-	const mesh_topology_t l_topology{read_topology(l_stage->get_mesh_component(), l_lod_data)};
+	const mesh_topology_t l_topology{
+		read_topology(l_stage->get_mesh_component(), l_lod_data, in_option.section_indices_)
+	};
 	if (!l_topology.valid_)
 	{
 		destroy_temp_world(l_temp_world);
@@ -779,12 +852,22 @@ FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOp
 		return l_result;
 	}
 
+	const int32 l_section_index{
+		in_option.section_indices_.Num() > 0 ? in_option.section_indices_[0] : -1
+	};
+
 	const FString l_abc_path{
-		in_option.abc_dir_.IsEmpty() ? resolve_abc_path(in_option.anim_sequence_, in_option.skeletal_mesh_)
-									 : FPaths::Combine(in_option.abc_dir_, FString::Printf(TEXT("%s.abc"),
-																						   *make_safe_name(in_option.asset_name_.IsEmpty()
-																											   ? in_option.skeletal_mesh_->GetName()
-																											   : in_option.asset_name_)))
+		in_option.abc_dir_.IsEmpty()
+			? resolve_abc_path(in_option.anim_sequence_, in_option.skeletal_mesh_, l_section_index)
+			: FPaths::Combine(
+				  in_option.abc_dir_,
+				  FString::Printf(
+					  TEXT("%s.abc"),
+					  *make_safe_name(
+						  in_option.asset_name_.IsEmpty() ? in_option.skeletal_mesh_->GetName() : in_option.asset_name_
+					  )
+				  )
+			  )
 	};
 
 	if (!write_abc_multi_frame(l_abc_path, l_topology, l_frames, l_rate.AsDecimal()))

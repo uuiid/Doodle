@@ -2,7 +2,6 @@
 
 #include "Animation/AnimSequence.h"
 #include "DoodleGeomCacheFixLog.h"
-#include "DoodleGeomCacheFixTypes.h"
 #include "DoodleGeomCacheFixer.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/PackageName.h"
@@ -30,16 +29,6 @@ TSharedRef<SWidget> make_label(const FString& in_text)
 		.WidthOverride(k_label_width_)
 		[ SNew(STextBlock).Text(FText::FromString(in_text)) ];
 }
-
-int32 count_vertices(const USkeletalMesh* in_mesh)
-{
-	const FSkeletalMeshRenderData* const l_render_data{in_mesh != nullptr ? in_mesh->GetResourceForRendering() : nullptr};
-	if (l_render_data == nullptr || l_render_data->LODRenderData.Num() == 0)
-	{
-		return 0;
-	}
-	return static_cast<int32>(l_render_data->LODRenderData[0].StaticVertexBuffers.PositionVertexBuffer.GetNumVertices());
-}
 }
 
 void SDoodleGeomCacheFixPanel::Construct(const FArguments& InArgs)
@@ -50,7 +39,8 @@ void SDoodleGeomCacheFixPanel::Construct(const FArguments& InArgs)
 			  .Text(FText::FromString(TEXT("骨骼网格体转几何缓存")))
 			  .Font(FCoreStyle::GetDefaultFontStyle("Bold", 14)) ];
 	l_root->AddSlot().AutoHeight().Padding(8.0F, 4.0F)[ build_anim_picker() ];
-	l_root->AddSlot().AutoHeight().Padding(8.0F, 4.0F)[ build_mesh_list() ];
+	l_root->AddSlot().AutoHeight().Padding(8.0F, 4.0F)[ build_mesh_picker() ];
+	l_root->AddSlot().AutoHeight().Padding(8.0F, 4.0F)[ build_section_list() ];
 	l_root->AddSlot().AutoHeight().Padding(8.0F, 4.0F)[ build_frame_range() ];
 	l_root->AddSlot().AutoHeight().Padding(8.0F, 4.0F)[ build_normal_settings() ];
 	l_root->AddSlot().AutoHeight().Padding(8.0F, 4.0F)[ build_output_settings() ];
@@ -85,29 +75,50 @@ TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_anim_picker()
 	return l_box;
 }
 
-TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_mesh_list()
+TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_mesh_picker()
 {
 	TSharedRef<SVerticalBox> l_box = SNew(SVerticalBox);
 
 	TSharedRef<SHorizontalBox> l_row = SNew(SHorizontalBox);
 	l_row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0.0F, 0.0F, 6.0F, 0.0F)
-		[ make_label(TEXT("关联网格体")) ];
+		[ make_label(TEXT("骨骼网格体")) ];
+	l_row->AddSlot().FillWidth(1.0F)
+		[ SNew(SObjectPropertyEntryBox)
+			  .AllowedClass(USkeletalMesh::StaticClass())
+			  .OnObjectChanged(this, &SDoodleGeomCacheFixPanel::on_mesh_changed)
+			  .ObjectPath(this, &SDoodleGeomCacheFixPanel::get_mesh_path) ];
+
+	l_box->AddSlot().AutoHeight()[ l_row ];
+	l_box->AddSlot().AutoHeight().Padding(0.0F, 4.0F, 0.0F, 0.0F)
+		[ SNew(SScrollBox)
+		  + SScrollBox::Slot()[ SAssignNew(mesh_candidate_box_, SVerticalBox) ] ];
+
+	return l_box;
+}
+
+TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_section_list()
+{
+	TSharedRef<SVerticalBox> l_box = SNew(SVerticalBox);
+
+	TSharedRef<SHorizontalBox> l_row = SNew(SHorizontalBox);
+	l_row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0.0F, 0.0F, 6.0F, 0.0F)
+		[ make_label(TEXT("网格体分段")) ];
 	l_row->AddSlot().AutoWidth()
 		[ SNew(SButton)
 			  .Text(FText::FromString(TEXT("刷新")))
 			  .OnClicked_Lambda([this]() {
-				  refresh_mesh_list();
+				  refresh_sections();
 				  return FReply::Handled();
 			  }) ];
 
 	l_box->AddSlot().AutoHeight()[ l_row ];
 	l_box->AddSlot().AutoHeight().Padding(0.0F, 4.0F, 0.0F, 0.0F)
 		[ SNew(SBox)
-			  .HeightOverride(160.0F)
+			  .HeightOverride(140.0F)
 			  [ SNew(SBorder)
 					.Padding(4.0F)
 					[ SNew(SScrollBox)
-					  + SScrollBox::Slot()[ SAssignNew(mesh_list_box_, SVerticalBox) ] ] ] ];
+					  + SScrollBox::Slot()[ SAssignNew(section_list_box_, SVerticalBox) ] ] ] ];
 
 	return l_box;
 }
@@ -118,7 +129,6 @@ TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_frame_range()
 
 	l_box->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0.0F, 0.0F, 6.0F, 0.0F)
 		[ make_label(TEXT("帧范围")) ];
-
 	l_box->AddSlot().AutoWidth().VAlign(VAlign_Center)
 		[ SNew(STextBlock).Text(FText::FromString(TEXT("起始"))) ];
 	l_box->AddSlot().AutoWidth().Padding(4.0F, 0.0F)
@@ -127,7 +137,6 @@ TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_frame_range()
 			  [ SNew(SNumericEntryBox<int32>)
 					.Value_Lambda([this]() { return TOptional<int32>(start_frame_); })
 					.OnValueCommitted_Lambda([this](int32 in_value, ETextCommit::Type) { start_frame_ = in_value; }) ] ];
-
 	l_box->AddSlot().AutoWidth().VAlign(VAlign_Center)
 		[ SNew(STextBlock).Text(FText::FromString(TEXT("结束"))) ];
 	l_box->AddSlot().AutoWidth().Padding(4.0F, 0.0F)
@@ -136,7 +145,6 @@ TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_frame_range()
 			  [ SNew(SNumericEntryBox<int32>)
 					.Value_Lambda([this]() { return TOptional<int32>(end_frame_); })
 					.OnValueCommitted_Lambda([this](int32 in_value, ETextCommit::Type) { end_frame_ = in_value; }) ] ];
-
 	l_box->AddSlot().AutoWidth().VAlign(VAlign_Center)
 		[ SNew(STextBlock).Text(FText::FromString(TEXT("步长"))) ];
 	l_box->AddSlot().AutoWidth().Padding(4.0F, 0.0F)
@@ -174,6 +182,7 @@ TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_normal_settings()
 TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_output_settings()
 {
 	TSharedRef<SHorizontalBox> l_box = SNew(SHorizontalBox);
+
 	l_box->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0.0F, 0.0F, 6.0F, 0.0F)
 		[ make_label(TEXT("资产目录")) ];
 	l_box->AddSlot().FillWidth(1.0F)
@@ -182,6 +191,7 @@ TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_output_settings()
 			  .OnTextCommitted_Lambda([this](const FText& in_text, ETextCommit::Type) {
 				  content_dir_ = in_text.ToString();
 			  }) ];
+
 	return l_box;
 }
 
@@ -214,6 +224,11 @@ FString SDoodleGeomCacheFixPanel::get_anim_path() const
 	return anim_sequence_.IsValid() ? anim_sequence_->GetPathName() : FString{};
 }
 
+FString SDoodleGeomCacheFixPanel::get_mesh_path() const
+{
+	return skeletal_mesh_.IsValid() ? skeletal_mesh_->GetPathName() : FString{};
+}
+
 void SDoodleGeomCacheFixPanel::on_anim_changed(const FAssetData& in_asset)
 {
 	UAnimSequence* const l_anim{Cast<UAnimSequence>(in_asset.GetAsset())};
@@ -222,7 +237,6 @@ void SDoodleGeomCacheFixPanel::on_anim_changed(const FAssetData& in_asset)
 	if (l_anim == nullptr)
 	{
 		anim_info_text_.Empty();
-		refresh_mesh_list();
 		return;
 	}
 
@@ -243,44 +257,75 @@ void SDoodleGeomCacheFixPanel::on_anim_changed(const FAssetData& in_asset)
 	const FString l_anim_dir{FPackageName::GetLongPackagePath(l_anim->GetOutermost()->GetName())};
 	content_dir_ = l_anim_dir.IsEmpty() ? TEXT("/Game") : l_anim_dir;
 
-	refresh_mesh_list();
+	refresh_mesh_candidates();
 }
 
-void SDoodleGeomCacheFixPanel::refresh_mesh_list()
+void SDoodleGeomCacheFixPanel::on_mesh_changed(const FAssetData& in_asset)
 {
-	mesh_candidates_.Empty();
-	mesh_selected_.Empty();
-	mesh_vertex_counts_.Empty();
+	skeletal_mesh_ = Cast<USkeletalMesh>(in_asset.GetAsset());
+	refresh_sections();
+}
 
-	UAnimSequence* const l_anim{anim_sequence_.Get()};
-	if (l_anim != nullptr)
-	{
-		const TArray<USkeletalMesh*> l_meshes{FDoodleGeomCacheFixer::find_meshes_for_anim(l_anim)};
-		for (USkeletalMesh* const l_mesh : l_meshes)
-		{
-			if (l_mesh == nullptr)
-			{
-				continue;
-			}
-
-			mesh_candidates_.Add(l_mesh);
-			mesh_selected_.Add(true);
-			mesh_vertex_counts_.Add(count_vertices(l_mesh));
-		}
-	}
-
-	if (!mesh_list_box_.IsValid())
+void SDoodleGeomCacheFixPanel::refresh_mesh_candidates()
+{
+	if (!mesh_candidate_box_.IsValid())
 	{
 		return;
 	}
 
-	mesh_list_box_->ClearChildren();
+	mesh_candidate_box_->ClearChildren();
 
-	for (int32 l_index{0}; l_index < mesh_candidates_.Num(); ++l_index)
+	UAnimSequence* const l_anim{anim_sequence_.Get()};
+	if (l_anim == nullptr)
 	{
-		mesh_list_box_->AddSlot()
-			.AutoHeight()
-			.Padding(2.0F)
+		return;
+	}
+
+	const TArray<USkeletalMesh*> l_meshes{FDoodleGeomCacheFixer::find_meshes_for_anim(l_anim)};
+	for (USkeletalMesh* const l_mesh : l_meshes)
+	{
+		if (l_mesh == nullptr)
+		{
+			continue;
+		}
+
+		const FString l_mesh_path{l_mesh->GetPathName()};
+		mesh_candidate_box_->AddSlot().AutoHeight().Padding(2.0F)
+			[ SNew(SButton)
+				  .Text(FText::FromString(l_mesh->GetName()))
+				  .OnClicked_Lambda([this, l_mesh]() {
+					  skeletal_mesh_ = l_mesh;
+					  refresh_sections();
+					  return FReply::Handled();
+				  }) ];
+	}
+}
+
+void SDoodleGeomCacheFixPanel::refresh_sections()
+{
+	sections_.Empty();
+	section_selected_.Empty();
+
+	USkeletalMesh* const l_mesh{skeletal_mesh_.Get()};
+	if (l_mesh != nullptr)
+	{
+		sections_ = FDoodleGeomCacheFixer::list_sections(l_mesh);
+		for (const FDoodleGeomCacheFixSectionInfo& l_info : sections_)
+		{
+			section_selected_.Add(true);
+		}
+	}
+
+	if (!section_list_box_.IsValid())
+	{
+		return;
+	}
+
+	section_list_box_->ClearChildren();
+
+	for (int32 l_index{0}; l_index < sections_.Num(); ++l_index)
+	{
+		section_list_box_->AddSlot().AutoHeight().Padding(2.0F)
 			[ SNew(SHorizontalBox)
 
 			  + SHorizontalBox::Slot()
@@ -288,14 +333,14 @@ void SDoodleGeomCacheFixPanel::refresh_mesh_list()
 					.VAlign(VAlign_Center)
 					[ SNew(SCheckBox)
 						  .IsChecked_Lambda([this, l_index]() {
-							  return mesh_selected_.IsValidIndex(l_index) && mesh_selected_[l_index]
+							  return section_selected_.IsValidIndex(l_index) && section_selected_[l_index]
 										 ? ECheckBoxState::Checked
 										 : ECheckBoxState::Unchecked;
 						  })
 						  .OnCheckStateChanged_Lambda([this, l_index](ECheckBoxState in_state) {
-							  if (mesh_selected_.IsValidIndex(l_index))
+							  if (section_selected_.IsValidIndex(l_index))
 							  {
-								  mesh_selected_[l_index] = in_state == ECheckBoxState::Checked;
+								  section_selected_[l_index] = in_state == ECheckBoxState::Checked;
 							  }
 						  }) ]
 
@@ -304,17 +349,11 @@ void SDoodleGeomCacheFixPanel::refresh_mesh_list()
 					.VAlign(VAlign_Center)
 					.Padding(4.0F, 0.0F)
 					[ SNew(STextBlock).Text_Lambda([this, l_index]() {
-						return mesh_candidates_.IsValidIndex(l_index) && mesh_candidates_[l_index].IsValid()
-								   ? FText::FromString(mesh_candidates_[l_index]->GetName())
-								   : FText::FromString(TEXT("<失效>"));
-					}) ]
-
-			  + SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[ SNew(STextBlock).Text_Lambda([this, l_index]() {
-						return mesh_vertex_counts_.IsValidIndex(l_index)
-								   ? FText::FromString(FString::Printf(TEXT("%d 顶点"), mesh_vertex_counts_[l_index]))
+						return sections_.IsValidIndex(l_index)
+								   ? FText::FromString(FString::Printf(
+										 TEXT("%s  (%d 三角)"), *sections_[l_index].material_name_,
+										 sections_[l_index].triangle_count_
+									 ))
 								   : FText::GetEmpty();
 					}) ] ];
 	}
@@ -322,12 +361,12 @@ void SDoodleGeomCacheFixPanel::refresh_mesh_list()
 
 bool SDoodleGeomCacheFixPanel::can_run() const
 {
-	if (anim_sequence_.Get() == nullptr)
+	if (anim_sequence_.Get() == nullptr || skeletal_mesh_.Get() == nullptr)
 	{
 		return false;
 	}
 
-	for (const bool l_selected : mesh_selected_)
+	for (const bool l_selected : section_selected_)
 	{
 		if (l_selected)
 		{
@@ -340,25 +379,31 @@ bool SDoodleGeomCacheFixPanel::can_run() const
 
 void SDoodleGeomCacheFixPanel::preview_clicked()
 {
-	UAnimSequence* const l_anim{anim_sequence_.Get()};
-
-	for (int32 l_index{0}; l_index < mesh_candidates_.Num(); ++l_index)
+	USkeletalMesh* const l_mesh{skeletal_mesh_.Get()};
+	if (l_mesh == nullptr)
 	{
-		if (!mesh_selected_.IsValidIndex(l_index) || !mesh_selected_[l_index] || !mesh_candidates_[l_index].IsValid())
+		return;
+	}
+
+	for (int32 l_index{0}; l_index < sections_.Num(); ++l_index)
+	{
+		if (!section_selected_.IsValidIndex(l_index) || !section_selected_[l_index])
 		{
 			continue;
 		}
 
 		FDoodleGeomCacheFixOptions l_option{};
-		l_option.anim_sequence_ = l_anim;
-		l_option.skeletal_mesh_ = mesh_candidates_[l_index].Get();
+		l_option.anim_sequence_ = anim_sequence_.Get();
+		l_option.skeletal_mesh_ = l_mesh;
 		l_option.smooth_angle_ = smooth_angle_;
+		l_option.section_indices_.Add(sections_[l_index].section_index_);
 
 		const FDoodleGeomCacheFixPreview l_preview{FDoodleGeomCacheFixer::preview(l_option)};
 
 		preview_text_ = FString::Printf(
-			TEXT("%s\n结果: %s\n顶点=%d  三角=%d  corner=%d\n零法线=%d  与源法线反向=%d  平均dot=%.4f"),
-			*mesh_candidates_[l_index]->GetName(),
+			TEXT("分段 %d (%s)\n结果: %s\n顶点=%d  三角=%d  corner=%d\n零法线=%d  与源法线反向=%d  平均dot=%.4f"),
+			sections_[l_index].section_index_,
+			*sections_[l_index].material_name_,
 			*l_preview.message_,
 			l_preview.vertex_count_,
 			l_preview.triangle_count_,
@@ -374,8 +419,8 @@ void SDoodleGeomCacheFixPanel::preview_clicked()
 
 void SDoodleGeomCacheFixPanel::run_clicked()
 {
-	UAnimSequence* const l_anim{anim_sequence_.Get()};
-	if (l_anim == nullptr)
+	USkeletalMesh* const l_mesh{skeletal_mesh_.Get()};
+	if (l_mesh == nullptr)
 	{
 		return;
 	}
@@ -384,35 +429,38 @@ void SDoodleGeomCacheFixPanel::run_clicked()
 	int32 l_ok_count{0};
 	int32 l_fail_count{0};
 
-	for (int32 l_index{0}; l_index < mesh_candidates_.Num(); ++l_index)
+	for (int32 l_index{0}; l_index < sections_.Num(); ++l_index)
 	{
-		if (!mesh_selected_.IsValidIndex(l_index) || !mesh_selected_[l_index] || !mesh_candidates_[l_index].IsValid())
+		if (!section_selected_.IsValidIndex(l_index) || !section_selected_[l_index])
 		{
 			continue;
 		}
 
-		USkeletalMesh* const l_mesh{mesh_candidates_[l_index].Get()};
-
 		FDoodleGeomCacheFixOptions l_option{};
-		l_option.anim_sequence_ = l_anim;
+		l_option.anim_sequence_ = anim_sequence_.Get();
 		l_option.skeletal_mesh_ = l_mesh;
 		l_option.start_frame_ = start_frame_;
 		l_option.end_frame_ = end_frame_;
 		l_option.frame_step_ = FMath::Max(1, frame_step_);
 		l_option.smooth_angle_ = smooth_angle_;
 		l_option.content_dir_ = content_dir_;
+		l_option.section_indices_.Add(sections_[l_index].section_index_);
 
 		const FDoodleGeomCacheFixResult l_result{FDoodleGeomCacheFixer::run(l_option)};
 
 		if (l_result.ok_)
 		{
 			++l_ok_count;
-			l_summary += FString::Printf(TEXT("\n成功 %s (%d 帧)"), *l_mesh->GetName(), l_result.frame_count_);
+			l_summary += FString::Printf(
+				TEXT("\n成功 分段%d (%d 帧)"), sections_[l_index].section_index_, l_result.frame_count_
+			);
 		}
 		else
 		{
 			++l_fail_count;
-			l_summary += FString::Printf(TEXT("\n失败 %s: %s"), *l_mesh->GetName(), *l_result.message_);
+			l_summary += FString::Printf(
+				TEXT("\n失败 分段%d: %s"), sections_[l_index].section_index_, *l_result.message_
+			);
 		}
 	}
 

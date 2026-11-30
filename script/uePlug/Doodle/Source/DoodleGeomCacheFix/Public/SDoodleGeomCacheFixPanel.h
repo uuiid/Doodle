@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DoodleGeomCacheFixTypes.h"
 #include "Widgets/SCompoundWidget.h"
 
 class UAnimSequence;
@@ -19,23 +20,28 @@ class DOODLEGEOMCACHEFIX_API SDoodleGeomCacheFixPanel : public SCompoundWidget
 
   private:
 	TSharedRef<SWidget> build_anim_picker();
-	TSharedRef<SWidget> build_mesh_list();
+	TSharedRef<SWidget> build_mesh_picker();
+	TSharedRef<SWidget> build_section_list();
 	TSharedRef<SWidget> build_frame_range();
 	TSharedRef<SWidget> build_normal_settings();
 	TSharedRef<SWidget> build_output_settings();
 	TSharedRef<SWidget> build_actions();
 
 	void on_anim_changed(const FAssetData& in_asset);
+	void on_mesh_changed(const FAssetData& in_asset);
 	FString get_anim_path() const;
-	void refresh_mesh_list();
+	FString get_mesh_path() const;
+	void refresh_mesh_candidates();
+	void refresh_sections();
 	void preview_clicked();
 	void run_clicked();
 	bool can_run() const;
 
 	TWeakObjectPtr<UAnimSequence> anim_sequence_{nullptr};
-	TArray<TWeakObjectPtr<USkeletalMesh>> mesh_candidates_{};
-	TArray<bool> mesh_selected_{};
-	TArray<int32> mesh_vertex_counts_{};
+	TWeakObjectPtr<USkeletalMesh> skeletal_mesh_{nullptr};
+
+	TArray<FDoodleGeomCacheFixSectionInfo> sections_{};
+	TArray<bool> section_selected_{};
 
 	int32 start_frame_{0};
 	int32 end_frame_{0};
@@ -46,7 +52,7 @@ class DOODLEGEOMCACHEFIX_API SDoodleGeomCacheFixPanel : public SCompoundWidget
 	FString content_dir_{};
 	FString anim_info_text_{};
 	FString preview_text_{};
-	FString status_text_{};
 
-	TSharedPtr<SVerticalBox> mesh_list_box_{nullptr};
+	TSharedPtr<SVerticalBox> section_list_box_{nullptr};
+	TSharedPtr<SVerticalBox> mesh_candidate_box_{nullptr};
 };
