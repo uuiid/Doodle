@@ -692,24 +692,24 @@ void shot_render_light_builder::bind_asset_extends(const scene_resolution& in_sc
 }
 
 void shot_render_light_builder::check_files() {
-#ifdef NDEBUG
+  // #ifdef NDEBUG
   for (auto&& l_path : ret_.ue_asset_path_) {
     DOODLE_CHICK_HTTP(!l_path.from_.empty(), bad_request, "UE 场景可能没有启动器等原因");
     DOODLE_CHICK_HTTP(FSys::exists(l_path.from_), bad_request, "UE 资产源路径不存在: {}", l_path.from_)
   }
   for (auto&& l_info : ret_.asset_infos_) {
     DOODLE_CHICK_HTTP(
-        !(!FSys::exists(l_info.ue_project_dir_ / l_info.skin_path_)), bad_request,
+        FSys::exists(l_info.ue_project_dir_ / l_info.skin_path_), bad_request,
         "无法找到输出文件 {} 生成对应的 ue 资产路径: {}", l_info.shot_output_path_,
         (l_info.ue_project_dir_ / l_info.skin_path_)
 
     )
     if (!l_info.groom_name_.empty())
       DOODLE_CHICK_HTTP(
-          !(l_info.type_ == import_and_render_ue_ns::import_ue_type::groom &&
-            !FSys::exists(l_info.ue_project_dir_ / l_info.groom_bind_path_)),
-          bad_request, "无法找到输出文件 {} 生成对应的 ue groom binding 资产路径: {}",
-          l_info.shot_output_path_, (l_info.ue_project_dir_ / l_info.groom_bind_path_)
+          l_info.type_ == import_and_render_ue_ns::import_ue_type::groom &&
+              FSys::exists(l_info.ue_project_dir_ / l_info.groom_bind_path_),
+          bad_request, "无法找到输出文件 {} 生成对应的 ue groom binding 资产路径: {}", l_info.shot_output_path_,
+          (l_info.ue_project_dir_ / l_info.groom_bind_path_)
       )
     auto l_gromm_dir = (l_info.ue_project_dir_ / l_info.skin_path_).parent_path() / "Groom";
     if (FSys::exists(l_gromm_dir)) {
@@ -735,7 +735,7 @@ void shot_render_light_builder::check_files() {
     }
   }
 
-#endif
+  // #endif
 }
 
 void shot_render_light_builder::drop_abc_assets() {
