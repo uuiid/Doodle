@@ -12,7 +12,7 @@ import { readJson, expectError } from './helpers.js';
 //
 // 老库升级（user_version <= 38，含"清空旧类别与其实体 → add_column → rebuild_table"那几步）
 // 无法在运行中的服务上复现：升级只在启动时跑一次，而 debug/sql 有外键约束的库上无法 DROP TABLE 重建。
-// 那部分只做不依赖旧行的结构断言：user_version 已推进到 39，且列已是 NOT NULL。
+// 那部分只做不依赖旧行的结构断言：user_version 已推进到 40，且列已是 NOT NULL。
 //
 // uuid 在库里是 16 字节 blob（sqlite_statement.h:112-137），debug/sql 的字符串字面量无法当 uuid 用，
 // 所以证明归属时一律读 HTTP 返回值，或走 SQL 子查询，不直接拼接 uuid 字面量。
@@ -21,7 +21,7 @@ import { readJson, expectError } from './helpers.js';
 // 服务端只要是全新空库（--local + 新的 dbPath）就能直接跑，不依赖任何预置数据。
 
 const DEBUG_SQL = `${URL}/api/doodle/debug/sql`;
-const EXPECTED_USER_VERSION = 39;
+const EXPECTED_USER_VERSION = 40;
 const SEED_UUID_HEX = '69a8d093dcab48908f9dc51ef065d03b';
 const SEED_PROJECT_HEX = 'c340051a45a64af1a750efefe639c75b';
 const SEED_AI_STUDIO_HEX = '0d0d0d0d000040008000000000000001';
@@ -160,7 +160,7 @@ test.describe('seedance2 类别子项目归属（category.subproject_id 升级�
     if (subprojectB) await deleteSubproject(request, subprojectB);
   });
 
-  test('数据库版本 — user_version 已推进到 39', async ({ request }) => {
+  test('数据库版本 — user_version 已推进到 40', async ({ request }) => {
     const res = await debugSql(request, 'PRAGMA user_version;');
     expect(res.status, `debug/sql 失败：${JSON.stringify(res.body)}`).to.equal(201);
     const version = Number(res.body.rows[0].user_version);
