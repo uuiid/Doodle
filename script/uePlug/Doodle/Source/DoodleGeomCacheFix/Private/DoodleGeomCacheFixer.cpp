@@ -17,6 +17,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/Package.h"
+#include "LODUtilities.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/ScopedSlowTask.h"
 #include "MeshDescription.h"
 #include "Rendering/SkeletalMeshLODModel.h"
@@ -1529,6 +1531,29 @@ FDoodleGeomCacheFixRemainderResult FDoodleGeomCacheFixer::create_remainder_mesh(
 	}
 
 	l_remainder_mesh->InvalidateDeriveDataCacheGUID();
+
+	const int32 l_lod_count_before{l_remainder_mesh->GetLODNum()};
+	if (l_lod_count_before > 1)
+	{
+		TArray<int32> l_lods_to_remove{};
+		for (int32 l_lod_index{l_lod_count_before - 1}; l_lod_index >= 1; --l_lod_index)
+		{
+			l_lods_to_remove.Add(l_lod_index);
+		}
+
+		FSkeletalMeshUpdateContext l_update_context{};
+		l_update_context.SkeletalMesh = l_remainder_mesh;
+		FLODUtilities::RemoveLODs(l_update_context, l_lods_to_remove);
+	}
+
+	FLODUtilities::RegenerateLOD(
+		l_remainder_mesh,
+		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
+		l_lod_count_before,
+		true,
+		false
+	);
+
 	l_remainder_mesh->InitResources();
 	l_remainder_mesh->PostEditChange();
 	l_remainder_mesh->GetOutermost()->MarkPackageDirty();
