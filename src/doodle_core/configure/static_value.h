@@ -61,8 +61,8 @@ constexpr std::string_view logger{R"(logger)"};
 constexpr std::string_view set_task_state{R"(set_task_state)"};
 }  // namespace server_websocket_event
 
-constexpr std::int64_t g_max_task_completion_tokens{50'0000};                        // 一个任务预先消耗的最大token数量
-constexpr std::int64_t g_max_completion_tokens{g_max_task_completion_tokens * 100};  // 当周任务消耗的最大token数量
+constexpr std::int64_t g_max_task_completion_tokens{50'0000};                      // 一个任务预先消耗的最大token数量
+constexpr std::int64_t g_max_completion_tokens{g_max_task_completion_tokens * 1};  // 当周任务消耗的最大token数量
 
 // ─── 火山方舟 Responses API(同步推理) ────────────────────────────────────────
 // 定稿规则(model/store 覆盖)见 src/doodle_lib/http_client/seedance2_client.cpp 的
