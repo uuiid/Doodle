@@ -1,4 +1,4 @@
-﻿param (
+param (
     [switch]$CopyServer,
     [switch]$BuildSd2 
 )
@@ -13,7 +13,6 @@ if ($BuildSd2) {
     wsl rsync -avz --delete -e "ssh -i ~/.ssh/id_ed25519_deploy" "$Sd_wsl_path/" zyb@192.168.20.188:/home/zyb/nginx/html/sd2
     return;
 }
-Import-Module -Name $PSScriptRoot\DbUpgrade.psm1 -Force
 
 if (-not (Test-Path "$PSScriptRoot/../../build/pack")) {
     New-Item -ItemType Directory -Path "$PSScriptRoot/../../build/pack" | Out-Null
@@ -25,13 +24,14 @@ Initialize-Doodle -OutPath $DoodleOut -BackupPdb:$CopyServer
 &Robocopy "$DoodleOut" "\\192.168.40.188\Dev\tmp" /MIR /xf "*.zip" /w:1 /NDL /NFL
 &Robocopy "$DoodleOut" "\\192.168.40.188\Dev\tmp" /s  /w:1 /NDL /NFL
 &Robocopy "$PSScriptRoot\..\script\sql_upgrade" "\\192.168.40.188\Dev\tmp\sql_upgrade" /MIR /w:1 /NDL /NFL
-
+Copy-Item -Path "$PSScriptRoot\DbUpgrade.psm1" -Destination "\\192.168.40.188\Dev\tmp\DbUpgrade.psm1" -Force
 
 $NewSession = New-ServerPSSession
 $KitsuCookies = (Get-ItemProperty -Path HKLM:\SOFTWARE\Doodle -Name kitsu_cookies).kitsu_cookies;
 
 Invoke-Command -Session $NewSession -ArgumentList $KitsuCookies, $CopyServer -ScriptBlock {
     param ($KitsuCookies, $CopyServer)
+    Import-Module -Name "D:\tmp\DbUpgrade.psm1" -Force
 
     $Target = "D:\kitsu"
     $TargetData = "D:\kitsu_data"
