@@ -43,4 +43,4 @@
 |---|---|
 | `sql_upgrade_1.sql` … `sql_upgrade_37.sql` | 空文件，仅占位保持编号连续（这些版本的迁移没有以 SQL 形式留存） |
 | `sql_upgrade_38.sql` | 空文件：38 → 39 的迁移已在生产环境执行过 |
-| `sql_upgrade_39.sql` | `seedance2_ai_category` 增加层级：`parent_id` / `order` 两列与自引用外键 |
+| `sql_upgrade_39.sql` | `seedance2_ai_category` 增加层级：`parent_id` / `order` 两列与自引用外键；老数据整表清空（先把 `seedance2_ai_generate_entity.ai_category_id` 置空） |
