@@ -328,7 +328,7 @@ void SDoodleGeomCacheFixPanel::refresh_parts()
 	parts_ = FDoodleGeomCacheFixer::list_parts(l_mesh);
 	for (const FDoodleGeomCacheFixPartInfo& l_info : parts_)
 	{
-		part_selected_.Add(true);
+		part_selected_.Add(false);
 	}
 
 	import_point_index_message_ = FString::Printf(TEXT("找到 %d 个 FBX 网格节点"), parts_.Num());
