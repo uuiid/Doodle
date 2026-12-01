@@ -16,6 +16,7 @@
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/ScopedSlowTask.h"
 #include "MeshDescription.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -1025,9 +1026,32 @@ FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOp
 		return l_result;
 	}
 
-	TArray<frame_mesh_t> l_frames{};
+	TArray<int32> l_frame_numbers{};
 	for (int32 l_frame_index{in_option.start_frame_}; l_frame_index <= l_total_frames; l_frame_index += l_step)
 	{
+		l_frame_numbers.Add(l_frame_index);
+	}
+
+	const int32 l_total_steps{l_frame_numbers.Num() + 2};
+	FScopedSlowTask l_slow_task{static_cast<float>(l_total_steps), FText::FromString(TEXT("正在转换几何缓存"))};
+	l_slow_task.MakeDialog(false, true);
+
+	TArray<frame_mesh_t> l_frames{};
+	l_frames.Reserve(l_frame_numbers.Num());
+
+	for (const int32 l_frame_index : l_frame_numbers)
+	{
+		if (l_slow_task.ShouldCancel())
+		{
+			destroy_temp_world(l_temp_world);
+			l_result.message_ = TEXT("已取消");
+			return l_result;
+		}
+
+		l_slow_task.EnterProgressFrame(
+			1.0F, FText::FromString(FString::Printf(TEXT("采样第 %d / %d 帧"), l_frame_index, l_total_frames))
+		);
+
 		const float l_time{static_cast<float>(l_frame_index) * static_cast<float>(l_rate.Denominator)
 						   / FMath::Max(1, l_rate.Numerator)};
 
@@ -1049,6 +1073,8 @@ FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOp
 	{
 		l_part_name = l_all_parts[in_option.part_indices_[0]].part_name_;
 	}
+
+	l_slow_task.EnterProgressFrame(1.0F, FText::FromString(TEXT("正在写出 ABC")));
 
 	const FString l_abc_path{
 		in_option.abc_dir_.IsEmpty()
@@ -1073,6 +1099,8 @@ FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOp
 	const FString l_content_dir{
 		in_option.content_dir_.IsEmpty() ? resolve_default_content_dir(in_option.skeletal_mesh_) : in_option.content_dir_
 	};
+
+	l_slow_task.EnterProgressFrame(1.0F, FText::FromString(TEXT("正在导入几何缓存")));
 
 	UGeometryCache* const l_cache{import_abc(l_abc_path, l_content_dir, l_frames.Num())};
 	if (l_cache == nullptr)

@@ -11,10 +11,7 @@ class DOODLEGEOMCACHEFIX_API FDoodleGeomCacheFixer
   public:
 	static FDoodleGeomCacheFixPreview preview(const FDoodleGeomCacheFixOptions& in_option);
 
-	static FDoodleGeomCacheFixResult run(
-		const FDoodleGeomCacheFixOptions& in_option,
-		TFunction<void(int32, int32)> in_on_progress = TFunction<void(int32, int32)>()
-	);
+	static FDoodleGeomCacheFixResult run(const FDoodleGeomCacheFixOptions& in_option);
 
 	static TArray<USkeletalMesh*> find_meshes_for_anim(const UAnimSequence* in_anim);
 
