@@ -13,6 +13,7 @@ if ($BuildSd2) {
     wsl rsync -avz --delete -e "ssh -i ~/.ssh/id_ed25519_deploy" "$Sd_wsl_path/" zyb@192.168.20.188:/home/zyb/nginx/html/sd2
     return;
 }
+Import-Module -Name $PSScriptRoot\DbUpgrade.psm1 -Force
 
 if (-not (Test-Path "$PSScriptRoot/../../build/pack")) {
     New-Item -ItemType Directory -Path "$PSScriptRoot/../../build/pack" | Out-Null
@@ -23,7 +24,7 @@ Initialize-Doodle -OutPath $DoodleOut -BackupPdb:$CopyServer
 
 &Robocopy "$DoodleOut" "\\192.168.40.188\Dev\tmp" /MIR /xf "*.zip" /w:1 /NDL /NFL
 &Robocopy "$DoodleOut" "\\192.168.40.188\Dev\tmp" /s  /w:1 /NDL /NFL
-
+&Robocopy "$PSScriptRoot\..\script\sql_upgrade" "\\192.168.40.188\Dev\tmp\sql_upgrade" /MIR /w:1 /NDL /NFL
 
 $NewSession = New-ServerPSSession
 $KitsuCookies = (Get-ItemProperty -Path HKLM:\SOFTWARE\Doodle -Name kitsu_cookies).kitsu_cookies;
@@ -78,11 +79,14 @@ Invoke-Command -Session $NewSession -ArgumentList $KitsuCookies, $CopyServer -Sc
                 Invoke-WebRequest -Uri "http://$Kitsu_Ip/api/doodle/stop-server" -Method Post -Headers $headers
             }
             # 3. 升级数据库
-            if ((Get-Item -Path $sqlite_upgrade_script).Length -gt 0) {
-                Write-Host "进行数据库升级"
-                &"D:\sqlite3.exe" $database_path ".read $sqlite_upgrade_script"
-                Set-Content -Path $sqlite_upgrade_script -Value $null
+            $Arguments = @{
+                UpgradeRoot  = (Convert-Path "D:\tmp\sql_upgrade")
+                DatabasePath = (Convert-Path "C:\kitsu_new.db")
+                SqliteExe    = (Convert-Path "D:\sqlite3.exe")
+                WhatIf       = $WhatIf
             }
+            $Result = Invoke-DatabaseUpgrade @Arguments
+            Write-Host "版本 $($Result.From) -> $($Result.To)"
             # 4. 启动新的服务
             Start-Service -InputObject $StoppedServers
             # 5. 设置旧的服务为手动启动 新的服务为自动启动
