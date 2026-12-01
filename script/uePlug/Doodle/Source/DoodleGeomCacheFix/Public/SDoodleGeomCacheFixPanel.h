@@ -31,7 +31,6 @@ class DOODLEGEOMCACHEFIX_API SDoodleGeomCacheFixPanel : public SCompoundWidget
 	void on_mesh_changed(const FAssetData& in_asset);
 	FString get_anim_path() const;
 	FString get_mesh_path() const;
-	void refresh_mesh_candidates();
 	void refresh_parts();
 	void preview_clicked();
 	void run_clicked();
@@ -57,5 +56,4 @@ class DOODLEGEOMCACHEFIX_API SDoodleGeomCacheFixPanel : public SCompoundWidget
 	FString preview_text_{};
 
 	TSharedPtr<SVerticalBox> part_list_box_{nullptr};
-	TSharedPtr<SVerticalBox> mesh_candidate_box_{nullptr};
 };

@@ -85,13 +85,28 @@ TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_mesh_picker()
 	l_row->AddSlot().FillWidth(1.0F)
 		[ SNew(SObjectPropertyEntryBox)
 			  .AllowedClass(USkeletalMesh::StaticClass())
+			  .IsEnabled_Lambda([this]() { return anim_sequence_.IsValid(); })
+			  .OnShouldFilterAsset_Lambda([this](const FAssetData& in_asset) {
+				  UAnimSequence* const l_anim{anim_sequence_.Get()};
+				  if (l_anim == nullptr || l_anim->GetSkeleton() == nullptr)
+				  {
+					  return true;
+				  }
+
+				  const FAssetDataTagMapSharedView::FFindTagResult l_tag{
+					  in_asset.TagsAndValues.FindTag(TEXT("Skeleton"))
+				  };
+				  if (!l_tag.IsSet())
+				  {
+					  return true;
+				  }
+
+				  return !l_tag.GetValue().Contains(l_anim->GetSkeleton()->GetName());
+			  })
 			  .OnObjectChanged(this, &SDoodleGeomCacheFixPanel::on_mesh_changed)
 			  .ObjectPath(this, &SDoodleGeomCacheFixPanel::get_mesh_path) ];
 
 	l_box->AddSlot().AutoHeight()[ l_row ];
-	l_box->AddSlot().AutoHeight().Padding(0.0F, 4.0F, 0.0F, 0.0F)
-		[ SNew(SScrollBox)
-		  + SScrollBox::Slot()[ SAssignNew(mesh_candidate_box_, SVerticalBox) ] ];
 
 	return l_box;
 }
@@ -116,7 +131,7 @@ TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_part_list()
 		[ SNew(STextBlock)
 			  .Text_Lambda([this]() { return FText::FromString(import_point_index_message_); })
 			  .ColorAndOpacity_Lambda([this]() {
-				  const bool l_ok{has_import_point_index_ && has_mesh_to_import_vertex_map_};
+				  const bool l_ok{has_mesh_to_import_vertex_map_};
 				  return l_ok ? FSlateColor(FLinearColor::White) : FSlateColor(FLinearColor(1.0F, 0.35F, 0.35F));
 			  })
 			  .AutoWrapText(true) ];
@@ -265,48 +280,12 @@ void SDoodleGeomCacheFixPanel::on_anim_changed(const FAssetData& in_asset)
 	const FString l_anim_dir{FPackageName::GetLongPackagePath(l_anim->GetOutermost()->GetName())};
 	content_dir_ = l_anim_dir.IsEmpty() ? TEXT("/Game") : l_anim_dir;
 
-	refresh_mesh_candidates();
 }
 
 void SDoodleGeomCacheFixPanel::on_mesh_changed(const FAssetData& in_asset)
 {
 	skeletal_mesh_ = Cast<USkeletalMesh>(in_asset.GetAsset());
 	refresh_parts();
-}
-
-void SDoodleGeomCacheFixPanel::refresh_mesh_candidates()
-{
-	if (!mesh_candidate_box_.IsValid())
-	{
-		return;
-	}
-
-	mesh_candidate_box_->ClearChildren();
-
-	UAnimSequence* const l_anim{anim_sequence_.Get()};
-	if (l_anim == nullptr)
-	{
-		return;
-	}
-
-	const TArray<USkeletalMesh*> l_meshes{FDoodleGeomCacheFixer::find_meshes_for_anim(l_anim)};
-	for (USkeletalMesh* const l_mesh : l_meshes)
-	{
-		if (l_mesh == nullptr)
-		{
-			continue;
-		}
-
-		const FString l_mesh_path{l_mesh->GetPathName()};
-		mesh_candidate_box_->AddSlot().AutoHeight().Padding(2.0F)
-			[ SNew(SButton)
-				  .Text(FText::FromString(l_mesh->GetName()))
-				  .OnClicked_Lambda([this, l_mesh]() {
-					  skeletal_mesh_ = l_mesh;
-					  refresh_parts();
-					  return FReply::Handled();
-				  }) ];
-	}
 }
 
 void SDoodleGeomCacheFixPanel::refresh_parts()
@@ -317,6 +296,13 @@ void SDoodleGeomCacheFixPanel::refresh_parts()
 	USkeletalMesh* const l_mesh{skeletal_mesh_.Get()};
 	has_import_point_index_ = FDoodleGeomCacheFixer::has_import_point_index(l_mesh);
 	has_mesh_to_import_vertex_map_ = FDoodleGeomCacheFixer::has_mesh_to_import_vertex_map(l_mesh);
+
+	UE_LOG(
+		LogDoodleGeomCacheFix, Display,
+		TEXT("Mesh '%s': LOD数=%d HasMeshDescription=%d ImportPointIndex=%d MeshToImportVertexMap=%d"),
+		*l_mesh->GetName(), l_mesh->GetLODNum(),
+		l_mesh->HasMeshDescription(0) ? 1 : 0, has_import_point_index_ ? 1 : 0, has_mesh_to_import_vertex_map_ ? 1 : 0
+	);
 	import_point_index_message_.Empty();
 
 	if (l_mesh == nullptr)
@@ -328,22 +314,9 @@ void SDoodleGeomCacheFixPanel::refresh_parts()
 		return;
 	}
 
-	if (!has_import_point_index_ || !has_mesh_to_import_vertex_map_)
+	if (!has_mesh_to_import_vertex_map_)
 	{
-		TArray<FString> l_missing{};
-		if (!has_import_point_index_)
-		{
-			l_missing.Add(TEXT("ImportPointIndex 属性"));
-		}
-		if (!has_mesh_to_import_vertex_map_)
-		{
-			l_missing.Add(TEXT("MeshToImportVertexMap 属性"));
-		}
-
-		import_point_index_message_ = FString::Printf(
-			TEXT("该骨骼网格体没有 %s，无法按 FBX 节点拆分，需要重新导入。"),
-			*FString::Join(l_missing, TEXT(" / "))
-		);
+		import_point_index_message_ = TEXT("该骨骼网格体没有 MeshToImportVertexMap 属性，无法按 FBX 节点拆分，需要重新导入。");
 
 		if (part_list_box_.IsValid())
 		{
@@ -410,7 +383,7 @@ bool SDoodleGeomCacheFixPanel::can_run() const
 		return false;
 	}
 
-	if (!has_import_point_index_ || !has_mesh_to_import_vertex_map_)
+	if (!has_mesh_to_import_vertex_map_)
 	{
 		return false;
 	}
