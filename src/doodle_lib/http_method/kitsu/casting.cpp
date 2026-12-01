@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <range/v3/range/conversion.hpp>
+#include <set>
 #include <spdlog/common.h>
 #include <spdlog/spdlog.h>
 #include <string>
@@ -488,7 +489,6 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_project_entities_casting, put) {
       person_.person_.email_, person_.person_.get_full_name(), project_id_, l_ent->uuid_id_
   );
   std::vector<std::tuple<std::int32_t, std::string, std::int64_t>> l_entity_links_update{};
-  auto l_entity_links_insert = std::make_shared<std::vector<entity_link>>();
   std::vector<std::function<void()>> l_delay_events{};
   auto l_seq        = l_sql.get_by_uuid<entity>(l_ent->parent_id_);
 
@@ -508,43 +508,49 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_project_entities_casting, put) {
             }
         );
       });
-    } else {
-      auto l_seq_link = find_entity_link(l_seq_links, i.entity_out_id_);
-      if (!l_seq_link) {
-        l_entity_links_insert->emplace_back(
-            entity_link{
-                .entity_in_id_  = l_seq.uuid_id_,
-                .entity_out_id_ = i.entity_out_id_,
-                .nb_occurences_ = 1,
-                .label_         = i.label_
-            }
-        );
-        l_delay_events.emplace_back([id = i.entity_out_id_, this]() {
-          socket_io::broadcast(socket_io::asset_update_broadcast_t{.asset_id_ = id, .project_id_ = project_id_});
-        });
-      }
+    }
+  }
+
+  auto l_entity_links_insert = std::make_shared<std::vector<entity_link>>();
+  std::set<uuid> l_insert_out_ids{};
+  for (auto&& i : l_list) {
+    if (i.entity_out_id_.is_nil()) continue;
+    if (!l_insert_out_ids.emplace(i.entity_out_id_).second) continue;
+    auto l_seq_link = find_entity_link(l_seq_links, i.entity_out_id_);
+    if (!l_seq_link) {
       l_entity_links_insert->emplace_back(
           entity_link{
-              .entity_in_id_  = l_ent->uuid_id_,
+              .entity_in_id_  = l_seq.uuid_id_,
               .entity_out_id_ = i.entity_out_id_,
-              .nb_occurences_ = i.nb_occurences_,
+              .nb_occurences_ = 1,
               .label_         = i.label_
           }
       );
-      l_delay_events.emplace_back([i, this]() {
-        socket_io::broadcast(
-            socket_io::entity_link_new_broadcast_t{
-                .entity_link_id_ = i.uuid_id_,
-                .entity_in_id_   = i.entity_in_id_,
-                .entity_out_id_  = i.entity_out_id_,
-                .nb_occurences_  = i.nb_occurences_,
-                .project_id_     = project_id_
-            }
-        );
+      l_delay_events.emplace_back([id = i.entity_out_id_, this]() {
+        socket_io::broadcast(socket_io::asset_update_broadcast_t{.asset_id_ = id, .project_id_ = project_id_});
       });
     }
+    l_entity_links_insert->emplace_back(
+        entity_link{
+            .entity_in_id_  = l_ent->uuid_id_,
+            .entity_out_id_ = i.entity_out_id_,
+            .nb_occurences_ = i.nb_occurences_,
+            .label_         = i.label_
+        }
+    );
+    l_delay_events.emplace_back([i, this]() {
+      socket_io::broadcast(
+          socket_io::entity_link_new_broadcast_t{
+              .entity_link_id_ = i.uuid_id_,
+              .entity_in_id_   = i.entity_in_id_,
+              .entity_out_id_  = i.entity_out_id_,
+              .nb_occurences_  = i.nb_occurences_,
+              .project_id_     = project_id_
+          }
+      );
+    });
   }
-  l_ent->nb_entities_out_ = l_list.size();
+  l_ent->nb_entities_out_ = static_cast<std::int32_t>(l_insert_out_ids.size());
 
   using namespace orm;
   sql_modify_statement_vector_t l_sqls;
