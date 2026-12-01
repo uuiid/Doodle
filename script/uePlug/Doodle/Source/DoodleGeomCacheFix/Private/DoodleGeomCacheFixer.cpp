@@ -1284,6 +1284,11 @@ FDoodleGeomCacheFixRemainderResult FDoodleGeomCacheFixer::create_remainder_mesh(
 		return l_result;
 	}
 
+	FScopedSlowTask l_slow_task{6.0F, FText::FromString(TEXT("正在生成剩余网格体"))};
+	l_slow_task.MakeDialog(false, true);
+
+	l_slow_task.EnterProgressFrame(1.0F, FText::FromString(TEXT("读取 LODModel")));
+
 	FSkeletalMeshModel* const l_model{in_option.skeletal_mesh_->GetImportedModel()};
 	if (l_model == nullptr || !l_model->LODModels.IsValidIndex(k_lod_index_))
 	{
@@ -1314,6 +1319,8 @@ FDoodleGeomCacheFixRemainderResult FDoodleGeomCacheFixer::create_remainder_mesh(
 	{
 		l_count = 3;
 	}
+
+	l_slow_task.EnterProgressFrame(1.0F, FText::FromString(TEXT("统计要删除的三角形")));
 
 	TSet<int32> l_remove_triangles{};
 	for (const int32 l_part_index : in_option.part_indices_)
@@ -1368,6 +1375,14 @@ FDoodleGeomCacheFixRemainderResult FDoodleGeomCacheFixer::create_remainder_mesh(
 		l_new_package_name,
 		l_new_name
 	);
+
+	if (l_slow_task.ShouldCancel())
+	{
+		l_result.message_ = TEXT("已取消");
+		return l_result;
+	}
+
+	l_slow_task.EnterProgressFrame(1.0F, FText::FromString(TEXT("复制骨骼网格体")));
 
 	UObject* const l_duplicated{
 		l_asset_tools.DuplicateAsset(l_new_name, l_package_dir, in_option.skeletal_mesh_)
@@ -1472,6 +1487,8 @@ FDoodleGeomCacheFixRemainderResult FDoodleGeomCacheFixer::create_remainder_mesh(
 		}
 	}
 
+	l_slow_task.EnterProgressFrame(1.0F, FText::FromString(TEXT("删除多边形")));
+
 	const int32 l_polygon_count_before{l_new_description->Polygons().Num()};
 
 	if (l_polygons_to_delete.Num() > 0)
@@ -1516,6 +1533,8 @@ FDoodleGeomCacheFixRemainderResult FDoodleGeomCacheFixer::create_remainder_mesh(
 		return l_result;
 	}
 
+	l_slow_task.EnterProgressFrame(1.0F, FText::FromString(TEXT("提交网格数据")));
+
 	USkeletalMesh::FCommitMeshDescriptionParams l_commit_params{};
 	l_commit_params.bMarkPackageDirty = true;
 	l_commit_params.bForceUpdate = true;
@@ -1531,6 +1550,14 @@ FDoodleGeomCacheFixRemainderResult FDoodleGeomCacheFixer::create_remainder_mesh(
 	}
 
 	l_remainder_mesh->InvalidateDeriveDataCacheGUID();
+
+	if (l_slow_task.ShouldCancel())
+	{
+		l_result.message_ = TEXT("已取消");
+		return l_result;
+	}
+
+	l_slow_task.EnterProgressFrame(1.0F, FText::FromString(TEXT("重建 LOD")));
 
 	const int32 l_lod_count_before{l_remainder_mesh->GetLODNum()};
 	if (l_lod_count_before > 1)
