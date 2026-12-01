@@ -334,6 +334,7 @@ void reg_kitsu_local_urls(http_route& in_route) {
       .reg_c<local::face_capture_recording_video>()
       .reg_c<local::face_capture_recording_curves>()
       .reg_c<local::face_capture_transcode>(l_face_capture_tasks)
+      .reg_c<local::face_capture_transcode_log>()
       .reg_c<local::face_capture_transcode_tasks_all>(l_face_capture_tasks)
 
       ;

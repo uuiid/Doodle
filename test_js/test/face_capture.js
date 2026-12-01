@@ -10,6 +10,7 @@
 //   /api/doodle/local/face_capture/recordings/{session_id_}/video          GET
 //   /api/doodle/local/face_capture/recordings/{session_id_}/curves         GET
 //   /api/doodle/local/face_capture/recordings/{session_id_}/transcode      GET, POST
+//   /api/doodle/local/face_capture/recordings/{session_id_}/transcode/log  GET
 //   /api/doodle/local/face_capture/transcode                               GET
 //
 // 已删除（用例只断言 404）：`/devices`、`/stream`、`POST /recordings`、`POST /recordings/stop`。
@@ -791,6 +792,24 @@ test.describe('面部捕捉转码', () => {
     expect(rec.status, JSON.stringify(rec.body)).to.equal(200);
     expect(rec.body.artifacts.frames, 'artifacts.frames 应与磁盘上的 PNG 数量一致').to.be.greaterThan(0);
   });
+
+  // GET /recordings/{id}/transcode/log：只读 <缓存根>/server_task/<session_id>.log，
+  // 不经过内存注册表，所以从未提交过转码的会话一律 404。
+  test('GET /recordings/{id}/transcode/log 没有日志返回 404', async ({ request }) => {
+    const seeded = freshSession({ withCurves: false });
+
+    const res = await readJson(
+      await request.get(`${FACE_CAPTURE_API}/recordings/${seeded.sessionId}/transcode/log`, { headers: authCookie() })
+    );
+    expectError(res, 404, '该会话没有转码日志');
+  });
+
+  test('GET /recordings/{id}/transcode/log 不存在的会话返回 404', async ({ request }) => {
+    const res = await readJson(
+      await request.get(`${FACE_CAPTURE_API}/recordings/${NON_EXISTENT_ID}/transcode/log`, { headers: authCookie() })
+    );
+    expectError(res, 404, '该会话没有转码日志');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -825,6 +844,7 @@ test.describe('面部捕捉鉴权', () => {
     ['GET', `/recordings/${NIL_ID}/video`],
     ['GET', `/recordings/${NIL_ID}/curves`],
     ['GET', `/recordings/${NIL_ID}/transcode`],
+    ['GET', `/recordings/${NIL_ID}/transcode/log`],
     ['POST', `/recordings/${NIL_ID}/transcode`],
     ['GET', '/transcode'],
   ];

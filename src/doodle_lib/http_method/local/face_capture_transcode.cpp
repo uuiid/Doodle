@@ -18,6 +18,7 @@
 #include <doodle_lib/exe_warp/face_capture_transcode.h>
 #include <doodle_lib/exe_warp/ue_exe.h>
 #include <doodle_lib/http_client/kitsu_client.h>
+#include <doodle_lib/http_method/kitsu.h>
 
 #include <boost/asio/bind_cancellation_slot.hpp>
 #include <boost/asio/co_spawn.hpp>
@@ -45,6 +46,11 @@ using uuid_t = boost::uuids::uuid;
 
 FSys::path session_dir_of(const uuid_t& in_session_id) {
   return face_capture::capture_session::default_root() / fmt::format("{}", in_session_id);
+}
+
+FSys::path transcode_log_path(const uuid_t& in_session_id) {
+  return core_set::get_set().get_cache_root() / server_task_info::logger_category /
+         fmt::format("{}.log", in_session_id);
 }
 
 template <class Mutex>
@@ -83,8 +89,7 @@ using face_capture_transcode_sink_mt = face_capture_transcode_sink<std::mutex>;
 void start_task(const std::shared_ptr<face_capture_transcode_task>& in_task) {
   const auto& l_task_info = in_task->task_info_;
 
-  auto l_logger_path      = core_set::get_set().get_cache_root() / server_task_info::logger_category /
-                            fmt::format("{}.log", l_task_info->uuid_id_);
+  auto l_logger_path      = transcode_log_path(l_task_info->uuid_id_);
   auto l_logger           = std::make_shared<spdlog::async_logger>(
       l_task_info->name_, std::make_shared<spdlog::sinks::basic_file_sink_mt>(l_logger_path.generic_string()),
       spdlog::thread_pool()
@@ -208,6 +213,14 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_transcode, get) {
   auto l_ptr = tasks_->find(session_id_);
   DOODLE_CHICK_HTTP(l_ptr != nullptr, not_found, "该会话没有转码任务");
   co_return std::make_unique<http_body_json_t>(nlohmann::json{} = *l_ptr->task_info_);
+}
+
+DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_transcode_log, get) {
+  auto l_path = transcode_log_path(session_id_);
+  DOODLE_CHICK_HTTP(FSys::exists(l_path), not_found, "该会话没有转码日志: {}", l_path.generic_string());
+  co_return std::make_unique<http_body_file_t>(
+      l_path, fmt::format("{}; charset=utf-8", mime_type(l_path.extension()))
+  );
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_transcode_tasks_all, get) {

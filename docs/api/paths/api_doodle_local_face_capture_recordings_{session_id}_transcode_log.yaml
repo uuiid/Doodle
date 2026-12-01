@@ -1,0 +1,55 @@
+get:
+  tags:
+    - 脸捕
+  summary: 获取录制段的转码日志
+  description: |
+    以 `text/plain; charset=utf-8` 返回该会话转码任务的日志文件内容（不设
+    `Content-Disposition`，由前端直接读取全文展示）。
+
+    处理器为 `local::face_capture_transcode_log::get`，实现见
+    `src/doodle_lib/http_method/local/face_capture_transcode.cpp`；日志路径由
+    `transcode_log_path()` 统一给出，与 `start_task()` 写日志用的是同一个函数：
+
+    ```
+    <缓存根>/server_task/<session_id>.log
+    ```
+
+    ### 日志来源
+
+    - 文件在 `POST .../recordings/{session_id}/transcode` 提交成功时由 `start_task()` 创建，
+      文件名就是任务 id，也就是会话 id；
+    - 写日志的 sink 是 `basic_file_sink_mt`（每次写入即 flush），任务运行中读取不会拿到半截内容；
+    - 内容包含解帧、`async_run_ue` 调用与 UE Commandlet 的 stderr 转发，
+      失败时 `server_task_info.last_line_log_` 取的也是这份文件的末尾若干行。
+
+    ### 可读性
+
+    - **不依赖内存注册表**：本接口只看磁盘上是否存在该日志文件，
+      `GET .../transcode` 因进程重启查不到任务时，历史日志仍然可读；
+    - 会话删除（`DELETE .../recordings/{session_id}`）只删会话目录，**不会**删除
+      `<缓存根>/server_task/<session_id>.log`，该文件一直保留；
+    - 从未提交过转码的会话没有日志文件，返回 404。
+
+    该处理器继承自 `local_http_fun`：请求头必须带非空令牌，否则 401「请先登录」。
+  operationId: face_capture_transcode_log_get
+  parameters:
+    - name: session_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: 录制会话 id（转码任务 id 也用它）
+  responses:
+    '200':
+      description: 转码日志内容
+      content:
+        text/plain:
+          schema:
+            type: string
+    '401':
+      description: '未提供令牌，响应体为 `{"error": "请先登录", "code": <数字码>}`'
+    '404':
+      description: 该会话没有转码日志文件（从未提交过转码）
+  security:
+    - bearerAuth: []

@@ -101,6 +101,13 @@ DOODLE_HTTP_FUN_OVERRIDE(post)
 DOODLE_HTTP_ROUTE("/api/doodle/local/face_capture/recordings/{session_id_}/transcode", session_id_)
 DOODLE_HTTP_FUN_END()
 
+DOODLE_HTTP_FUN_C(face_capture_transcode_log, local_http_fun)
+boost::uuids::uuid session_id_{};
+face_capture_transcode_log() : base_type() {}
+DOODLE_HTTP_FUN_OVERRIDE(get)
+DOODLE_HTTP_ROUTE("/api/doodle/local/face_capture/recordings/{session_id_}/transcode/log", session_id_)
+DOODLE_HTTP_FUN_END()
+
 DOODLE_HTTP_FUN_C(face_capture_transcode_tasks_all, local_http_fun)
 std::shared_ptr<face_capture_transcode_tasks> tasks_{};
 explicit face_capture_transcode_tasks_all(std::shared_ptr<face_capture_transcode_tasks> in_tasks)
