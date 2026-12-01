@@ -26,6 +26,7 @@ Initialize-Doodle -OutPath $DoodleOut -BackupPdb:$CopyServer
 &Robocopy "$DoodleOut" "\\192.168.40.188\Dev\tmp" /s  /w:1 /NDL /NFL
 &Robocopy "$PSScriptRoot\..\script\sql_upgrade" "\\192.168.40.188\Dev\tmp\sql_upgrade" /MIR /w:1 /NDL /NFL
 
+
 $NewSession = New-ServerPSSession
 $KitsuCookies = (Get-ItemProperty -Path HKLM:\SOFTWARE\Doodle -Name kitsu_cookies).kitsu_cookies;
 
@@ -51,7 +52,6 @@ Invoke-Command -Session $NewSession -ArgumentList $KitsuCookies, $CopyServer -Sc
     }
     $Target = "D:"
     # 进行数据库升级
-    $sqlite_upgrade_script = "D:/sql.sql"
     $database_path = "C:\kitsu_new.database"
     
     $CurrentServers = $null;
@@ -81,9 +81,8 @@ Invoke-Command -Session $NewSession -ArgumentList $KitsuCookies, $CopyServer -Sc
             # 3. 升级数据库
             $Arguments = @{
                 UpgradeRoot  = (Convert-Path "D:\tmp\sql_upgrade")
-                DatabasePath = (Convert-Path "C:\kitsu_new.db")
+                DatabasePath = (Convert-Path $database_path)
                 SqliteExe    = (Convert-Path "D:\sqlite3.exe")
-                WhatIf       = $WhatIf
             }
             $Result = Invoke-DatabaseUpgrade @Arguments
             Write-Host "版本 $($Result.From) -> $($Result.To)"
