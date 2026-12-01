@@ -230,12 +230,21 @@ TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_actions()
 				  preview_clicked();
 				  return FReply::Handled();
 			  }) ];
-	l_box->AddSlot().AutoWidth()
+	l_box->AddSlot().AutoWidth().Padding(0.0F, 0.0F, 6.0F, 0.0F)
 		[ SNew(SButton)
 			  .Text(FText::FromString(TEXT("开始转换")))
 			  .IsEnabled_Lambda([this]() { return can_run(); })
 			  .OnClicked_Lambda([this]() {
 				  run_clicked();
+				  return FReply::Handled();
+			  }) ];
+
+	l_box->AddSlot().AutoWidth()
+		[ SNew(SButton)
+			  .Text(FText::FromString(TEXT("生成剩余网格体")))
+			  .IsEnabled_Lambda([this]() { return can_run(); })
+			  .OnClicked_Lambda([this]() {
+				  remainder_clicked();
 				  return FReply::Handled();
 			  }) ];
 
@@ -435,6 +444,49 @@ void SDoodleGeomCacheFixPanel::preview_clicked()
 		);
 
 		return;
+	}
+}
+
+void SDoodleGeomCacheFixPanel::remainder_clicked()
+{
+	USkeletalMesh* const l_mesh{skeletal_mesh_.Get()};
+	if (l_mesh == nullptr)
+	{
+		return;
+	}
+
+	TArray<int32> l_selected_parts{};
+	for (int32 l_index{0}; l_index < parts_.Num(); ++l_index)
+	{
+		if (part_selected_.IsValidIndex(l_index) && part_selected_[l_index])
+		{
+			l_selected_parts.Add(parts_[l_index].part_index_);
+		}
+	}
+
+	if (l_selected_parts.Num() == 0)
+	{
+		return;
+	}
+
+	FDoodleGeomCacheFixRemainderOptions l_option{};
+	l_option.skeletal_mesh_ = l_mesh;
+	l_option.part_indices_ = l_selected_parts;
+	l_option.content_dir_ = content_dir_;
+
+	const FDoodleGeomCacheFixRemainderResult l_result{
+		FDoodleGeomCacheFixer::create_remainder_mesh(l_option)
+	};
+
+	if (l_result.ok_ && l_result.remainder_mesh_ != nullptr)
+	{
+		preview_text_ = FString::Printf(
+			TEXT("已生成剩余网格体: %s\n%s"), *l_result.remainder_mesh_->GetPathName(), *l_result.message_
+		);
+	}
+	else
+	{
+		preview_text_ = FString::Printf(TEXT("生成失败: %s"), *l_result.message_);
 	}
 }
 

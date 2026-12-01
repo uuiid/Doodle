@@ -1248,3 +1248,295 @@ FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOp
 	l_result.message_ = FString::Printf(TEXT("完成：%d 帧"), l_frames.Num());
 	return l_result;
 }
+
+FDoodleGeomCacheFixRemainderResult FDoodleGeomCacheFixer::create_remainder_mesh(
+	const FDoodleGeomCacheFixRemainderOptions& in_option
+)
+{
+	FDoodleGeomCacheFixRemainderResult l_result{};
+
+	if (in_option.skeletal_mesh_ == nullptr)
+	{
+		l_result.message_ = TEXT("请先选择骨骼网格体");
+		return l_result;
+	}
+
+	if (in_option.part_indices_.Num() == 0)
+	{
+		l_result.message_ = TEXT("请先选择要移除的 FBX 节点");
+		return l_result;
+	}
+
+	if (!has_mesh_to_import_vertex_map_internal(in_option.skeletal_mesh_))
+	{
+		l_result.message_ = TEXT("该骨骼网格体没有 MeshToImportVertexMap 属性，需要重新导入");
+		return l_result;
+	}
+
+	const TArray<part_range_t> l_parts{read_part_ranges(in_option.skeletal_mesh_)};
+	const TArray<int32> l_mesh_vertex_map{build_mesh_vertex_map(in_option.skeletal_mesh_)};
+
+	if (l_parts.Num() == 0 || l_mesh_vertex_map.Num() == 0)
+	{
+		l_result.message_ = TEXT("无法读取网格节点映射");
+		return l_result;
+	}
+
+	FSkeletalMeshModel* const l_model{in_option.skeletal_mesh_->GetImportedModel()};
+	if (l_model == nullptr || !l_model->LODModels.IsValidIndex(k_lod_index_))
+	{
+		l_result.message_ = TEXT("无法获取 LODModel");
+		return l_result;
+	}
+
+	const FSkeletalMeshLODModel& l_lod_model{l_model->LODModels[k_lod_index_]};
+	const TArray<uint32>& l_lod_indices{l_lod_model.IndexBuffer};
+	if (l_lod_indices.Num() == 0)
+	{
+		l_result.message_ = TEXT("LODModel 索引缓冲为空");
+		return l_result;
+	}
+
+	TArray<int32> l_global_indices{};
+	l_global_indices.Reserve(l_lod_indices.Num());
+	for (const uint32 l_index : l_lod_indices)
+	{
+		l_global_indices.Add(static_cast<int32>(l_index));
+	}
+
+	mesh_topology_t l_full_topology{};
+	l_full_topology.vertex_count_ = l_mesh_vertex_map.Num();
+	l_full_topology.indices_ = l_global_indices;
+	l_full_topology.face_counts_.SetNum(l_global_indices.Num() / 3);
+	for (int32& l_count : l_full_topology.face_counts_)
+	{
+		l_count = 3;
+	}
+
+	TSet<int32> l_remove_triangles{};
+	for (const int32 l_part_index : in_option.part_indices_)
+	{
+		if (!l_parts.IsValidIndex(l_part_index))
+		{
+			continue;
+		}
+		const part_range_t& l_part{l_parts[l_part_index]};
+		for (const int32 l_tri :
+			 find_triangles_for_part(l_full_topology, l_mesh_vertex_map, l_part.offset_, l_part.count_))
+		{
+			l_remove_triangles.Add(l_tri);
+		}
+	}
+
+	l_result.removed_triangle_count_ = l_remove_triangles.Num();
+	l_result.remaining_triangle_count_ = l_full_topology.face_counts_.Num() - l_remove_triangles.Num();
+
+	if (l_result.removed_triangle_count_ == 0)
+	{
+		l_result.message_ = TEXT("没有找到可移除的三角形");
+		return l_result;
+	}
+
+	if (l_result.remaining_triangle_count_ == 0)
+	{
+		l_result.message_ = TEXT("移除后没有剩余几何");
+		return l_result;
+	}
+
+	const FString l_content_dir{
+		in_option.content_dir_.IsEmpty() ? resolve_default_content_dir(in_option.skeletal_mesh_) : in_option.content_dir_
+	};
+	const FString l_base_name{
+		in_option.asset_name_.IsEmpty()
+			? in_option.skeletal_mesh_->GetName() + TEXT("_Remainder")
+			: in_option.asset_name_
+	};
+
+	const FString l_package_dir{
+		l_content_dir.StartsWith(TEXT("/Game")) ? l_content_dir : FString(TEXT("/Game/DoodleGeomCacheFix"))
+	};
+
+	IAssetTools& l_asset_tools{FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get()};
+
+	FString l_new_name{};
+	FString l_new_package_name{};
+	l_asset_tools.CreateUniqueAssetName(
+		FString::Printf(TEXT("%s/%s"), *l_package_dir, *l_base_name),
+		TEXT(""),
+		l_new_package_name,
+		l_new_name
+	);
+
+	UObject* const l_duplicated{
+		l_asset_tools.DuplicateAsset(l_new_name, l_package_dir, in_option.skeletal_mesh_)
+	};
+
+	USkeletalMesh* const l_remainder_mesh{Cast<USkeletalMesh>(l_duplicated)};
+	if (l_remainder_mesh == nullptr)
+	{
+		l_result.message_ = TEXT("复制骨骼网格体失败");
+		return l_result;
+	}
+
+	UE_LOG(
+		LogDoodleGeomCacheFix, Display,
+		TEXT("剩余网格体: 渲染顶点=%d 映射表=%d MeshDescription顶点=%d"), l_full_topology.vertex_count_,
+		l_mesh_vertex_map.Num(), l_remainder_mesh->GetMeshDescription(k_lod_index_) != nullptr
+									 ? l_remainder_mesh->GetMeshDescription(k_lod_index_)->Vertices().Num()
+									 : -1
+	);
+
+	FMeshDescription* const l_new_description{l_remainder_mesh->GetMeshDescription(k_lod_index_)};
+	if (l_new_description == nullptr)
+	{
+		l_result.message_ = TEXT("无法获取新网格体的 MeshDescription");
+		return l_result;
+	}
+
+	TArray<FVertexID> l_vertices_to_remove{};
+	TArray<int32> l_remaining_render_triangles{};
+
+	for (int32 l_tri{0}; l_tri < l_full_topology.face_counts_.Num(); ++l_tri)
+	{
+		if (l_remove_triangles.Contains(l_tri))
+		{
+			continue;
+		}
+		l_remaining_render_triangles.Add(l_tri);
+	}
+
+	TArray<int32> l_kept_render_vertices{};
+	TSet<int32> l_kept_vertex_set{};
+	for (const int32 l_tri : l_remaining_render_triangles)
+	{
+		for (int32 l_corner{0}; l_corner < 3; ++l_corner)
+		{
+			const int32 l_vi{l_full_topology.indices_[l_tri * 3 + l_corner]};
+			if (l_mesh_vertex_map.IsValidIndex(l_vi) && !l_kept_vertex_set.Contains(l_vi))
+			{
+				l_kept_vertex_set.Add(l_vi);
+				l_kept_render_vertices.Add(l_vi);
+			}
+		}
+	}
+
+	const int32 l_mesh_vertex_count{l_new_description->Vertices().Num()};
+	TSet<int32> l_keep_mesh_vertices{};
+	for (const int32 l_vi : l_kept_render_vertices)
+	{
+		if (!l_mesh_vertex_map.IsValidIndex(l_vi))
+		{
+			continue;
+		}
+		const int32 l_mesh_vertex{l_mesh_vertex_map[l_vi]};
+		if (l_mesh_vertex >= 0 && l_mesh_vertex < l_mesh_vertex_count)
+		{
+			l_keep_mesh_vertices.Add(l_mesh_vertex);
+		}
+	}
+
+	TArray<FPolygonID> l_new_polygon_ids{};
+	for (const FPolygonID l_polygon_id : l_new_description->Polygons().GetElementIDs())
+	{
+		l_new_polygon_ids.Add(l_polygon_id);
+	}
+
+	TArray<FPolygonID> l_polygons_to_delete{};
+	for (const FPolygonID l_polygon_id : l_new_polygon_ids)
+	{
+		const TArrayView<const FVertexInstanceID> l_instances{
+			l_new_description->GetPolygonVertexInstances(l_polygon_id)
+		};
+
+		bool l_keep{true};
+		for (const FVertexInstanceID l_instance : l_instances)
+		{
+			if (!l_new_description->IsVertexInstanceValid(l_instance))
+			{
+				continue;
+			}
+
+			const FVertexID l_vertex{l_new_description->GetVertexInstanceVertex(l_instance)};
+			if (!l_new_description->IsVertexValid(l_vertex) || !l_keep_mesh_vertices.Contains(l_vertex.GetValue()))
+			{
+				l_keep = false;
+				break;
+			}
+		}
+
+		if (!l_keep)
+		{
+			l_polygons_to_delete.Add(l_polygon_id);
+		}
+	}
+
+	const int32 l_polygon_count_before{l_new_description->Polygons().Num()};
+
+	if (l_polygons_to_delete.Num() > 0)
+	{
+		l_new_description->DeletePolygons(l_polygons_to_delete);
+	}
+
+	TArray<FVertexID> l_orphan_vertices{};
+	for (const FVertexID l_vertex_id : l_new_description->Vertices().GetElementIDs())
+	{
+		if (l_new_description->GetNumVertexConnectedTriangles(l_vertex_id) == 0
+			&& l_new_description->GetNumVertexConnectedPolygons(l_vertex_id) == 0)
+		{
+			l_orphan_vertices.Add(l_vertex_id);
+		}
+	}
+	for (const FVertexID l_vertex_id : l_orphan_vertices)
+	{
+		l_new_description->DeleteVertex(l_vertex_id);
+	}
+
+	FElementIDRemappings l_remappings{};
+	if (l_new_description->NeedsCompact())
+	{
+		l_new_description->Compact(l_remappings);
+	}
+
+	const int32 l_polygon_count_after{l_new_description->Polygons().Num()};
+
+	UE_LOG(
+		LogDoodleGeomCacheFix, Display,
+		TEXT("多边形: 删除前=%d 待删除=%d 删除后=%d 保留Mesh顶点=%d"), l_polygon_count_before,
+		l_polygons_to_delete.Num(), l_polygon_count_after, l_keep_mesh_vertices.Num()
+	);
+
+	if (l_keep_mesh_vertices.Num() == 0 || l_new_description->Polygons().Num() == 0)
+	{
+		l_result.message_ = FString::Printf(
+			TEXT("删除后没有剩余几何（保留顶点=%d，剩余多边形=%d）"), l_keep_mesh_vertices.Num(),
+			l_new_description->Polygons().Num()
+		);
+		return l_result;
+	}
+
+	USkeletalMesh::FCommitMeshDescriptionParams l_commit_params{};
+	l_commit_params.bMarkPackageDirty = true;
+	l_commit_params.bForceUpdate = true;
+	l_commit_params.bUpdateMorphTargets = false;
+	l_commit_params.bUpdateSkinWeightProfiles = false;
+	l_commit_params.bUpdateVertexAttributes = false;
+	l_commit_params.bUpdateVertexColors = false;
+
+	if (!l_remainder_mesh->CommitMeshDescription(k_lod_index_, l_commit_params))
+	{
+		l_result.message_ = TEXT("提交 MeshDescription 失败");
+		return l_result;
+	}
+
+	l_remainder_mesh->InvalidateDeriveDataCacheGUID();
+	l_remainder_mesh->InitResources();
+	l_remainder_mesh->PostEditChange();
+	l_remainder_mesh->GetOutermost()->MarkPackageDirty();
+
+	l_result.remainder_mesh_ = l_remainder_mesh;
+	l_result.message_ = FString::Printf(
+		TEXT("删除 %d 个三角，保留 %d 个"), l_result.removed_triangle_count_, l_result.remaining_triangle_count_
+	);
+	l_result.ok_ = true;
+	return l_result;
+}

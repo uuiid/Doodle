@@ -13,6 +13,8 @@ class DOODLEGEOMCACHEFIX_API FDoodleGeomCacheFixer
 
 	static FDoodleGeomCacheFixResult run(const FDoodleGeomCacheFixOptions& in_option);
 
+	static FDoodleGeomCacheFixRemainderResult create_remainder_mesh(const FDoodleGeomCacheFixRemainderOptions& in_option);
+
 	static TArray<USkeletalMesh*> find_meshes_for_anim(const UAnimSequence* in_anim);
 
 	static bool has_import_point_index(const USkeletalMesh* in_mesh);

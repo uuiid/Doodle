@@ -50,3 +50,20 @@ struct FDoodleGeomCacheFixResult
 	FString message_{};
 	bool ok_{false};
 };
+
+struct FDoodleGeomCacheFixRemainderOptions
+{
+	TObjectPtr<USkeletalMesh> skeletal_mesh_{nullptr};
+	TArray<int32> part_indices_{};
+	FString content_dir_{};
+	FString asset_name_{};
+};
+
+struct FDoodleGeomCacheFixRemainderResult
+{
+	TObjectPtr<USkeletalMesh> remainder_mesh_{nullptr};
+	int32 removed_triangle_count_{0};
+	int32 remaining_triangle_count_{0};
+	FString message_{};
+	bool ok_{false};
+};
