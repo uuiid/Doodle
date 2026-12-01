@@ -239,12 +239,22 @@ TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_actions()
 				  return FReply::Handled();
 			  }) ];
 
-	l_box->AddSlot().AutoWidth()
+	l_box->AddSlot().AutoWidth().Padding(0.0F, 0.0F, 6.0F, 0.0F)
 		[ SNew(SButton)
 			  .Text(FText::FromString(TEXT("生成剩余网格体")))
 			  .IsEnabled_Lambda([this]() { return can_run(); })
 			  .OnClicked_Lambda([this]() {
 				  remainder_clicked();
+				  return FReply::Handled();
+			  }) ];
+
+	l_box->AddSlot().AutoWidth()
+		[ SNew(SButton)
+			  .Text(FText::FromString(TEXT("一键转换")))
+			  .IsEnabled_Lambda([this]() { return can_run(); })
+			  .ToolTipText(FText::FromString(TEXT("依次执行：导出几何缓存 → 生成剩余网格体")))
+			  .OnClicked_Lambda([this]() {
+				  run_all_clicked();
 				  return FReply::Handled();
 			  }) ];
 
@@ -445,6 +455,86 @@ void SDoodleGeomCacheFixPanel::preview_clicked()
 
 		return;
 	}
+}
+
+void SDoodleGeomCacheFixPanel::run_all_clicked()
+{
+	USkeletalMesh* const l_mesh{skeletal_mesh_.Get()};
+	UAnimSequence* const l_anim{anim_sequence_.Get()};
+	if (l_mesh == nullptr || l_anim == nullptr)
+	{
+		return;
+	}
+
+	TArray<int32> l_selected_parts{};
+	for (int32 l_index{0}; l_index < parts_.Num(); ++l_index)
+	{
+		if (part_selected_.IsValidIndex(l_index) && part_selected_[l_index])
+		{
+			l_selected_parts.Add(parts_[l_index].part_index_);
+		}
+	}
+
+	if (l_selected_parts.Num() == 0)
+	{
+		return;
+	}
+
+	FString l_summary{};
+	int32 l_geom_ok{0};
+	int32 l_geom_fail{0};
+
+	for (const int32 l_part_index : l_selected_parts)
+	{
+		FDoodleGeomCacheFixOptions l_option{};
+		l_option.anim_sequence_ = l_anim;
+		l_option.skeletal_mesh_ = l_mesh;
+		l_option.start_frame_ = start_frame_;
+		l_option.end_frame_ = end_frame_;
+		l_option.frame_step_ = FMath::Max(1, frame_step_);
+		l_option.smooth_angle_ = smooth_angle_;
+		l_option.content_dir_ = content_dir_;
+		l_option.part_indices_.Add(l_part_index);
+
+		const FDoodleGeomCacheFixResult l_result{FDoodleGeomCacheFixer::run(l_option)};
+
+		if (l_result.ok_)
+		{
+			++l_geom_ok;
+			l_summary += FString::Printf(
+				TEXT("\n几何缓存 %s (%d 帧)"), *l_result.geometry_cache_->GetName(), l_result.frame_count_
+			);
+		}
+		else
+		{
+			++l_geom_fail;
+			l_summary += FString::Printf(TEXT("\n几何缓存失败: %s"), *l_result.message_);
+		}
+	}
+
+	FDoodleGeomCacheFixRemainderOptions l_remainder_option{};
+	l_remainder_option.skeletal_mesh_ = l_mesh;
+	l_remainder_option.part_indices_ = l_selected_parts;
+	l_remainder_option.content_dir_ = content_dir_;
+
+	const FDoodleGeomCacheFixRemainderResult l_remainder_result{
+		FDoodleGeomCacheFixer::create_remainder_mesh(l_remainder_option)
+	};
+
+	if (l_remainder_result.ok_ && l_remainder_result.remainder_mesh_ != nullptr)
+	{
+		l_summary += FString::Printf(
+			TEXT("\n剩余网格体 %s"), *l_remainder_result.remainder_mesh_->GetName()
+		);
+	}
+	else
+	{
+		l_summary += FString::Printf(TEXT("\n剩余网格体失败: %s"), *l_remainder_result.message_);
+	}
+
+	preview_text_ = FString::Printf(
+		TEXT("一键转换完成：几何缓存成功 %d，失败 %d%s"), l_geom_ok, l_geom_fail, *l_summary
+	);
 }
 
 void SDoodleGeomCacheFixPanel::remainder_clicked()

@@ -35,6 +35,7 @@ class DOODLEGEOMCACHEFIX_API SDoodleGeomCacheFixPanel : public SCompoundWidget
 	void preview_clicked();
 	void run_clicked();
 	void remainder_clicked();
+	void run_all_clicked();
 	bool can_run() const;
 
 	TWeakObjectPtr<UAnimSequence> anim_sequence_{nullptr};
