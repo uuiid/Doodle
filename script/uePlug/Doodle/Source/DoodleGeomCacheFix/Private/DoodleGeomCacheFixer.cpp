@@ -16,6 +16,7 @@
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "UObject/Package.h"
 #include "Misc/ScopedSlowTask.h"
 #include "MeshDescription.h"
 #include "Rendering/SkeletalMeshLODModel.h"
@@ -880,14 +881,120 @@ TArray<FDoodleGeomCacheFixPartInfo> FDoodleGeomCacheFixer::list_parts(const USke
 {
 	TArray<FDoodleGeomCacheFixPartInfo> l_result{};
 
+	if (in_mesh == nullptr)
+	{
+		return l_result;
+	}
+
 	const TArray<part_range_t> l_parts{read_part_ranges(in_mesh)};
+	if (l_parts.Num() == 0)
+	{
+		return l_result;
+	}
+
+	const FSkeletalMeshRenderData* const l_render_data{in_mesh->GetResourceForRendering()};
+	if (l_render_data == nullptr || !l_render_data->LODRenderData.IsValidIndex(k_lod_index_))
+	{
+		return l_result;
+	}
+
+	const FSkeletalMeshLODRenderData& l_lod_data{l_render_data->LODRenderData[k_lod_index_]};
+	const TArray<int32> l_mesh_vertex_map{build_mesh_vertex_map(in_mesh)};
+	const TArray<FSkeletalMaterial>& l_mesh_materials{in_mesh->GetMaterials()};
+
+	const FRawStaticIndexBuffer16or32Interface* const l_index_buffer{
+		l_lod_data.MultiSizeIndexContainer.GetIndexBuffer()
+	};
+	if (l_index_buffer == nullptr || l_mesh_vertex_map.Num() == 0)
+	{
+		return l_result;
+	}
+
+	TArray<TSet<int32>> l_part_section_sets{};
+	l_part_section_sets.SetNum(l_parts.Num());
+
+	for (int32 l_section_index{0}; l_section_index < l_lod_data.RenderSections.Num(); ++l_section_index)
+	{
+		const FSkelMeshRenderSection& l_section{l_lod_data.RenderSections[l_section_index]};
+		const int32 l_first{static_cast<int32>(l_section.BaseIndex)};
+		const int32 l_tri_count{static_cast<int32>(l_section.NumTriangles)};
+
+		for (int32 l_tri{0}; l_tri < l_tri_count; ++l_tri)
+		{
+			const int32 l_base{l_first + l_tri * 3};
+			if (l_base + 2 >= l_index_buffer->Num())
+			{
+				continue;
+			}
+
+			int32 l_best_part{INDEX_NONE};
+			for (int32 l_part_index{0}; l_part_index < l_parts.Num() && l_best_part == INDEX_NONE; ++l_part_index)
+			{
+				const part_range_t& l_part{l_parts[l_part_index]};
+				const int32 l_part_end{l_part.offset_ + l_part.count_};
+
+				bool l_all_inside{true};
+				for (int32 l_corner{0}; l_corner < 3 && l_all_inside; ++l_corner)
+				{
+					const int32 l_vi{static_cast<int32>(l_index_buffer->Get(l_base + l_corner))};
+					if (!l_mesh_vertex_map.IsValidIndex(l_vi))
+					{
+						l_all_inside = false;
+						break;
+					}
+					const int32 l_mesh_vertex{l_mesh_vertex_map[l_vi]};
+					if (l_mesh_vertex < l_part.offset_ || l_mesh_vertex >= l_part_end)
+					{
+						l_all_inside = false;
+					}
+				}
+
+				if (l_all_inside)
+				{
+					l_best_part = l_part_index;
+				}
+			}
+
+			if (l_best_part != INDEX_NONE)
+			{
+				l_part_section_sets[l_best_part].Add(l_section_index);
+			}
+		}
+	}
+
 	for (int32 l_index{0}; l_index < l_parts.Num(); ++l_index)
 	{
 		FDoodleGeomCacheFixPartInfo l_info{};
 		l_info.part_index_ = l_index;
 		l_info.part_name_ = l_parts[l_index].name_;
 		l_info.vertex_count_ = l_parts[l_index].count_;
-		l_result.Add(l_info);
+
+		for (const int32 l_section_index : l_part_section_sets[l_index])
+		{
+			if (!l_lod_data.RenderSections.IsValidIndex(l_section_index))
+			{
+				continue;
+			}
+
+			const int32 l_material_index{
+				static_cast<int32>(l_lod_data.RenderSections[l_section_index].MaterialIndex)
+			};
+			if (!l_mesh_materials.IsValidIndex(l_material_index))
+			{
+				continue;
+			}
+
+			UMaterialInterface* const l_material{l_mesh_materials[l_material_index].MaterialInterface};
+			if (l_material != nullptr
+				&& !l_info.materials_.ContainsByPredicate([l_material](const TSoftObjectPtr<UMaterialInterface>& in_item) {
+					return in_item.Get() == l_material;
+				}))
+			{
+				l_info.materials_.Add(l_material);
+			}
+		}
+
+		l_result.Add(MoveTemp(l_info));
 	}
 
 	return l_result;
@@ -1068,10 +1175,14 @@ FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOp
 	}
 
 	const TArray<FDoodleGeomCacheFixPartInfo> l_all_parts{list_parts(in_option.skeletal_mesh_)};
+	const int32 l_part_index_for_material{
+		in_option.part_indices_.Num() == 1 ? in_option.part_indices_[0] : INDEX_NONE
+	};
+
 	FString l_part_name{};
-	if (in_option.part_indices_.Num() == 1 && l_all_parts.IsValidIndex(in_option.part_indices_[0]))
+	if (l_all_parts.IsValidIndex(l_part_index_for_material))
 	{
-		l_part_name = l_all_parts[in_option.part_indices_[0]].part_name_;
+		l_part_name = l_all_parts[l_part_index_for_material].part_name_;
 	}
 
 	l_slow_task.EnterProgressFrame(1.0F, FText::FromString(TEXT("正在写出 ABC")));
@@ -1108,6 +1219,26 @@ FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOp
 		l_result.abc_path_ = l_abc_path;
 		l_result.message_ = TEXT("ABC 导入失败");
 		return l_result;
+	}
+
+	if (l_all_parts.IsValidIndex(l_part_index_for_material) && l_all_parts[l_part_index_for_material].materials_.Num() > 0)
+	{
+		l_cache->Materials.Reset();
+		for (const TSoftObjectPtr<UMaterialInterface>& l_material : l_all_parts[l_part_index_for_material].materials_)
+		{
+			l_cache->Materials.Add(l_material.LoadSynchronous());
+		}
+		l_cache->MaterialSlotNames.Reset();
+		for (int32 l_slot_index{0}; l_slot_index < l_cache->Materials.Num(); ++l_slot_index)
+		{
+			l_cache->MaterialSlotNames.Add(FName(*FString::Printf(TEXT("Material_%d"), l_slot_index)));
+		}
+
+		UPackage* const l_package{l_cache->GetOutermost()};
+		if (l_package != nullptr)
+		{
+			l_package->MarkPackageDirty();
+		}
 	}
 
 	l_result.geometry_cache_ = l_cache;

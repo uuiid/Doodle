@@ -5,6 +5,7 @@
 class UAnimSequence;
 class USkeletalMesh;
 class UGeometryCache;
+class UMaterialInterface;
 
 struct FDoodleGeomCacheFixOptions
 {
@@ -25,6 +26,7 @@ struct FDoodleGeomCacheFixPartInfo
 	int32 part_index_{0};
 	FString part_name_{};
 	int32 vertex_count_{0};
+	TArray<TSoftObjectPtr<UMaterialInterface>> materials_{};
 };
 
 struct FDoodleGeomCacheFixPreview
