@@ -153,10 +153,6 @@ TArray<part_range_t> read_part_ranges(const USkeletalMesh* in_mesh)
 	}
 
 	FSkeletalMeshAttributes l_attributes{*l_description};
-	if (!has_import_point_index_internal(in_mesh))
-	{
-		return l_result;
-	}
 
 	TArray<FSourceGeometryPartID> l_part_ids{};
 	for (const FSourceGeometryPartID l_part_id : l_attributes.SourceGeometryParts().GetElementIDs())
@@ -770,7 +766,15 @@ TStrongObjectPtr<UWorld> create_temp_world()
 	}
 	l_package->SetFlags(RF_Transient);
 
-	UWorld* const l_world{UWorld::CreateWorld(EWorldType::Editor, false, NAME_None, l_package)};
+	UWorld* const l_world{UWorld::CreateWorld(
+		EWorldType::Editor,
+		false,
+		NAME_None,
+		l_package,
+		true,
+		ERHIFeatureLevel::Num,
+		nullptr
+	)};
 	if (l_world == nullptr)
 	{
 		return nullptr;
@@ -778,18 +782,6 @@ TStrongObjectPtr<UWorld> create_temp_world()
 
 	FWorldContext& l_context{GEngine->CreateNewWorldContext(EWorldType::Editor)};
 	l_context.SetCurrentWorld(l_world);
-
-	l_world->InitializeNewWorld(
-		UWorld::InitializationValues()
-			.AllowAudioPlayback(false)
-			.CreatePhysicsScene(false)
-			.ShouldSimulatePhysics(false)
-			.RequiresHitProxies(false)
-			.SetTransactional(false)
-			.CreateNavigation(false)
-			.CreateAISystem(false)
-			.EnableTraceCollision(false)
-	);
 
 	return TStrongObjectPtr<UWorld>{l_world};
 }
