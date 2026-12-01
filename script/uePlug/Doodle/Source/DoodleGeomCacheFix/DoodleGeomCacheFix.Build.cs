@@ -33,6 +33,8 @@ public class DoodleGeomCacheFix : ModuleRules
 			"MovieScene",
 			"AnimationCore",
 			"SkeletalMeshUtilitiesCommon",
+			"SkeletalMeshDescription",
+			"MeshDescription",
 			"GeometryCache",
 			"AlembicLibrary",
 			"AlembicImporter",

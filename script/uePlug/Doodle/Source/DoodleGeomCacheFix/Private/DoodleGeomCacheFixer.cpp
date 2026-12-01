@@ -16,6 +16,10 @@
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "MeshDescription.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "SkeletalMeshAttributes.h"
 #include "Engine/World.h"
 #include "GeometryCache.h"
 #include "HAL/FileManager.h"
@@ -67,6 +71,159 @@ struct mesh_topology_t {
 	int32 vertex_count_{0};
 	bool valid_{false};
 };
+
+struct part_range_t {
+	FString name_{};
+	int32 offset_{0};
+	int32 count_{0};
+};
+
+bool has_import_point_index_internal(const USkeletalMesh* in_mesh)
+{
+	if (in_mesh == nullptr)
+	{
+		return false;
+	}
+
+	FMeshDescription* const l_description{in_mesh->GetMeshDescription(k_lod_index_)};
+	if (l_description == nullptr)
+	{
+		return false;
+	}
+
+	TAttributesSet<FVertexID> const& l_vertex_attributes{l_description->VertexAttributes()};
+	return l_vertex_attributes.HasAttribute(MeshAttribute::Vertex::ImportPointIndex);
+}
+
+bool has_mesh_to_import_vertex_map_internal(const USkeletalMesh* in_mesh)
+{
+	if (in_mesh == nullptr)
+	{
+		return false;
+	}
+
+	FSkeletalMeshModel* const l_model{in_mesh->GetImportedModel()};
+	if (l_model == nullptr || !l_model->LODModels.IsValidIndex(k_lod_index_))
+	{
+		return false;
+	}
+
+	return l_model->LODModels[k_lod_index_].MeshToImportVertexMap.Num() > 0;
+}
+
+TArray<int32> build_mesh_vertex_map(const USkeletalMesh* in_mesh)
+{
+	TArray<int32> l_result{};
+
+	if (in_mesh == nullptr)
+	{
+		return l_result;
+	}
+
+	FSkeletalMeshModel* const l_model{in_mesh->GetImportedModel()};
+	if (l_model == nullptr || !l_model->LODModels.IsValidIndex(k_lod_index_))
+	{
+		return l_result;
+	}
+
+	const FSkeletalMeshLODModel& l_lod_model{l_model->LODModels[k_lod_index_]};
+	const TArray<int32>& l_import_map{l_lod_model.MeshToImportVertexMap};
+
+	if (l_import_map.Num() == 0)
+	{
+		return l_result;
+	}
+
+	l_result = l_import_map;
+	return l_result;
+}
+
+TArray<part_range_t> read_part_ranges(const USkeletalMesh* in_mesh)
+{
+	TArray<part_range_t> l_result{};
+	if (in_mesh == nullptr)
+	{
+		return l_result;
+	}
+
+	FMeshDescription* const l_description{in_mesh->GetMeshDescription(k_lod_index_)};
+	if (l_description == nullptr)
+	{
+		return l_result;
+	}
+
+	FSkeletalMeshAttributes l_attributes{*l_description};
+	if (!has_import_point_index_internal(in_mesh))
+	{
+		return l_result;
+	}
+
+	TArray<FSourceGeometryPartID> l_part_ids{};
+	for (const FSourceGeometryPartID l_part_id : l_attributes.SourceGeometryParts().GetElementIDs())
+	{
+		l_part_ids.Add(l_part_id);
+	}
+
+	const auto l_names{l_attributes.GetSourceGeometryPartNames()};
+	const auto l_offsets{l_attributes.GetSourceGeometryPartVertexOffsetAndCounts()};
+
+	for (int32 l_index{0}; l_index < l_part_ids.Num(); ++l_index)
+	{
+		const FSourceGeometryPartID l_part_id{l_part_ids[l_index]};
+		const auto l_offset{l_offsets[l_part_id]};
+
+		part_range_t l_range{};
+		l_range.name_ = l_names[l_part_id].ToString();
+		l_range.offset_ = l_offset.Num() > 0 ? l_offset[0] : 0;
+		l_range.count_ = l_offset.Num() > 1 ? l_offset[1] : 0;
+
+		if (l_range.count_ <= 0 || l_range.offset_ < 0)
+		{
+			continue;
+		}
+
+		l_result.Add(MoveTemp(l_range));
+	}
+
+	return l_result;
+}
+
+TArray<int32> find_triangles_for_part(
+	const mesh_topology_t& in_topology,
+	const TArray<int32>& in_mesh_to_part,
+	const int32 in_part_offset,
+	const int32 in_part_count
+)
+{
+	TArray<int32> l_triangles{};
+	const int32 l_part_end{in_part_offset + in_part_count};
+	const int32 l_triangle_count{in_topology.face_counts_.Num()};
+
+	for (int32 l_tri{0}; l_tri < l_triangle_count; ++l_tri)
+	{
+		bool l_all_inside{true};
+		for (int32 l_corner{0}; l_corner < 3 && l_all_inside; ++l_corner)
+		{
+			const int32 l_vi{in_topology.indices_[l_tri * 3 + l_corner]};
+			if (!in_mesh_to_part.IsValidIndex(l_vi))
+			{
+				l_all_inside = false;
+				break;
+			}
+			const int32 l_mesh_vertex{in_mesh_to_part[l_vi]};
+			if (l_mesh_vertex < in_part_offset || l_mesh_vertex >= l_part_end)
+			{
+				l_all_inside = false;
+			}
+		}
+		if (l_all_inside)
+		{
+			l_triangles.Add(l_tri);
+		}
+	}
+
+	return l_triangles;
+}
 
 TArray<FVector3f> compute_skinned_positions(
 	const USkeletalMeshComponent* in_component,
@@ -143,10 +300,27 @@ TArray<FVector3f> compute_skinned_positions(
 	return l_positions;
 }
 
+TArray<FVector3f> compute_skinned_positions_from_stage(
+	USkeletalMeshComponent* in_component,
+	const FSkeletalMeshLODRenderData& in_lod_data
+)
+{
+	TArray<FMatrix44f> l_ref_to_local{};
+	in_component->GetCurrentRefToLocalMatrices(l_ref_to_local, k_lod_index_);
+	if (l_ref_to_local.Num() == 0)
+	{
+		return {};
+	}
+
+	return compute_skinned_positions(in_component, in_lod_data, l_ref_to_local);
+}
+
 mesh_topology_t read_topology(
 	const USkeletalMeshComponent* in_component,
 	const FSkeletalMeshLODRenderData& in_lod_data,
-	const TArray<int32>& in_section_indices
+	const TArray<int32>& in_mesh_vertex_map,
+	const TArray<part_range_t>& in_parts,
+	const TArray<int32>& in_part_indices
 )
 {
 	mesh_topology_t l_topology{};
@@ -162,13 +336,9 @@ mesh_topology_t read_topology(
 		return l_topology;
 	}
 
+	TArray<int32> l_global_indices{};
 	for (int32 l_section_index{0}; l_section_index < in_lod_data.RenderSections.Num(); ++l_section_index)
 	{
-		if (in_section_indices.Num() > 0 && !in_section_indices.Contains(l_section_index))
-		{
-			continue;
-		}
-
 		const FSkelMeshRenderSection& l_section{in_lod_data.RenderSections[l_section_index]};
 		const int32 l_first{static_cast<int32>(l_section.BaseIndex)};
 		const int32 l_tri_count{static_cast<int32>(l_section.NumTriangles)};
@@ -180,11 +350,49 @@ mesh_topology_t read_topology(
 			{
 				continue;
 			}
-			l_topology.indices_.Add(static_cast<int32>(l_index_buffer->Get(l_base + 0)));
-			l_topology.indices_.Add(static_cast<int32>(l_index_buffer->Get(l_base + 1)));
-			l_topology.indices_.Add(static_cast<int32>(l_index_buffer->Get(l_base + 2)));
-			l_topology.face_counts_.Add(3);
+			l_global_indices.Add(static_cast<int32>(l_index_buffer->Get(l_base + 0)));
+			l_global_indices.Add(static_cast<int32>(l_index_buffer->Get(l_base + 1)));
+			l_global_indices.Add(static_cast<int32>(l_index_buffer->Get(l_base + 2)));
 		}
+	}
+
+	mesh_topology_t l_full_topology{};
+	l_full_topology.indices_ = l_global_indices;
+	l_full_topology.face_counts_.SetNum(l_global_indices.Num() / 3);
+	for (int32& l_count : l_full_topology.face_counts_)
+	{
+		l_count = 3;
+	}
+
+	TSet<int32> l_allowed{};
+	if (in_part_indices.Num() > 0 && in_parts.Num() > 0)
+	{
+		for (const int32 l_part_index : in_part_indices)
+		{
+			if (!in_parts.IsValidIndex(l_part_index))
+			{
+				continue;
+			}
+			const part_range_t& l_part{in_parts[l_part_index]};
+			for (const int32 l_tri :
+				 find_triangles_for_part(l_full_topology, in_mesh_vertex_map, l_part.offset_, l_part.count_))
+			{
+				l_allowed.Add(l_tri);
+			}
+		}
+	}
+
+	const int32 l_total_triangles{l_global_indices.Num() / 3};
+	for (int32 l_tri{0}; l_tri < l_total_triangles; ++l_tri)
+	{
+		if (l_allowed.Num() > 0 && !l_allowed.Contains(l_tri))
+		{
+			continue;
+		}
+		l_topology.indices_.Add(l_global_indices[l_tri * 3 + 0]);
+		l_topology.indices_.Add(l_global_indices[l_tri * 3 + 1]);
+		l_topology.indices_.Add(l_global_indices[l_tri * 3 + 2]);
+		l_topology.face_counts_.Add(3);
 	}
 
 	const FTransform l_component_transform{in_component->GetComponentTransform()};
@@ -641,7 +849,7 @@ TArray<USkeletalMesh*> FDoodleGeomCacheFixer::find_meshes_for_anim(const UAnimSe
 FString FDoodleGeomCacheFixer::resolve_abc_path(
 	const UAnimSequence* in_anim,
 	const USkeletalMesh* in_mesh,
-	const int32 in_section_index
+	const FString& in_part_name
 )
 {
 	const FString l_anim_name{make_safe_name(in_anim != nullptr ? in_anim->GetName() : TEXT("Anim"))};
@@ -657,48 +865,35 @@ FString FDoodleGeomCacheFixer::resolve_abc_path(
 		l_file_name = FString::Printf(TEXT("%s_%s"), *l_anim_name, *l_mesh_name);
 	}
 
-	if (in_section_index >= 0)
+	if (!in_part_name.IsEmpty())
 	{
-		l_file_name += FString::Printf(TEXT("_s%d"), in_section_index);
+		l_file_name += TEXT("_") + make_safe_name(in_part_name);
 	}
 
 	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("DoodleGeomCacheFix"), l_file_name + TEXT(".abc"));
 }
 
-TArray<FDoodleGeomCacheFixSectionInfo> FDoodleGeomCacheFixer::list_sections(const USkeletalMesh* in_mesh)
+bool FDoodleGeomCacheFixer::has_import_point_index(const USkeletalMesh* in_mesh)
 {
-	TArray<FDoodleGeomCacheFixSectionInfo> l_result{};
+	return has_import_point_index_internal(in_mesh);
+}
 
-	const FSkeletalMeshRenderData* const l_render_data{
-		in_mesh != nullptr ? in_mesh->GetResourceForRendering() : nullptr
-	};
-	if (l_render_data == nullptr || !l_render_data->LODRenderData.IsValidIndex(k_lod_index_))
+bool FDoodleGeomCacheFixer::has_mesh_to_import_vertex_map(const USkeletalMesh* in_mesh)
+{
+	return has_mesh_to_import_vertex_map_internal(in_mesh);
+}
+
+TArray<FDoodleGeomCacheFixPartInfo> FDoodleGeomCacheFixer::list_parts(const USkeletalMesh* in_mesh)
+{
+	TArray<FDoodleGeomCacheFixPartInfo> l_result{};
+
+	const TArray<part_range_t> l_parts{read_part_ranges(in_mesh)};
+	for (int32 l_index{0}; l_index < l_parts.Num(); ++l_index)
 	{
-		return l_result;
-	}
-
-	const FSkeletalMeshLODRenderData& l_lod_data{l_render_data->LODRenderData[k_lod_index_]};
-	const TArray<FSkeletalMaterial>& l_materials{in_mesh->GetMaterials()};
-
-	for (int32 l_section_index{0}; l_section_index < l_lod_data.RenderSections.Num(); ++l_section_index)
-	{
-		const FSkelMeshRenderSection& l_section{l_lod_data.RenderSections[l_section_index]};
-
-		FDoodleGeomCacheFixSectionInfo l_info{};
-		l_info.section_index_ = l_section_index;
-		l_info.triangle_count_ = static_cast<int32>(l_section.NumTriangles);
-		l_info.vertex_count_ = static_cast<int32>(l_section.NumVertices);
-
-		const int32 l_material_index{static_cast<int32>(l_section.MaterialIndex)};
-		if (l_materials.IsValidIndex(l_material_index) && l_materials[l_material_index].MaterialInterface != nullptr)
-		{
-			l_info.material_name_ = l_materials[l_material_index].MaterialInterface->GetName();
-		}
-		else
-		{
-			l_info.material_name_ = TEXT("<无材质>");
-		}
-
+		FDoodleGeomCacheFixPartInfo l_info{};
+		l_info.part_index_ = l_index;
+		l_info.part_name_ = l_parts[l_index].name_;
+		l_info.vertex_count_ = l_parts[l_index].count_;
 		l_result.Add(l_info);
 	}
 
@@ -754,8 +949,10 @@ FDoodleGeomCacheFixPreview FDoodleGeomCacheFixer::preview(const FDoodleGeomCache
 	l_stage->seek(0.0F);
 
 	const FSkeletalMeshLODRenderData& l_lod_data{l_render_data->LODRenderData[k_lod_index_]};
+	const TArray<part_range_t> l_parts{read_part_ranges(in_option.skeletal_mesh_)};
+	const TArray<int32> l_mesh_vertex_map{build_mesh_vertex_map(in_option.skeletal_mesh_)};
 	const mesh_topology_t l_topology{
-		read_topology(l_stage->get_mesh_component(), l_lod_data, in_option.section_indices_)
+		read_topology(l_stage->get_mesh_component(), l_lod_data, l_mesh_vertex_map, l_parts, in_option.part_indices_)
 	};
 	if (!l_topology.valid_)
 	{
@@ -824,8 +1021,10 @@ FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOp
 	}
 
 	const FSkeletalMeshLODRenderData& l_lod_data{l_render_data->LODRenderData[k_lod_index_]};
+	const TArray<part_range_t> l_parts{read_part_ranges(in_option.skeletal_mesh_)};
+	const TArray<int32> l_mesh_vertex_map{build_mesh_vertex_map(in_option.skeletal_mesh_)};
 	const mesh_topology_t l_topology{
-		read_topology(l_stage->get_mesh_component(), l_lod_data, in_option.section_indices_)
+		read_topology(l_stage->get_mesh_component(), l_lod_data, l_mesh_vertex_map, l_parts, in_option.part_indices_)
 	};
 	if (!l_topology.valid_)
 	{
@@ -852,13 +1051,16 @@ FDoodleGeomCacheFixResult FDoodleGeomCacheFixer::run(const FDoodleGeomCacheFixOp
 		return l_result;
 	}
 
-	const int32 l_section_index{
-		in_option.section_indices_.Num() > 0 ? in_option.section_indices_[0] : -1
-	};
+	const TArray<FDoodleGeomCacheFixPartInfo> l_all_parts{list_parts(in_option.skeletal_mesh_)};
+	FString l_part_name{};
+	if (in_option.part_indices_.Num() == 1 && l_all_parts.IsValidIndex(in_option.part_indices_[0]))
+	{
+		l_part_name = l_all_parts[in_option.part_indices_[0]].part_name_;
+	}
 
 	const FString l_abc_path{
 		in_option.abc_dir_.IsEmpty()
-			? resolve_abc_path(in_option.anim_sequence_, in_option.skeletal_mesh_, l_section_index)
+			? resolve_abc_path(in_option.anim_sequence_, in_option.skeletal_mesh_, l_part_name)
 			: FPaths::Combine(
 				  in_option.abc_dir_,
 				  FString::Printf(

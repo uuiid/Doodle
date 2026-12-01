@@ -17,16 +17,14 @@ struct FDoodleGeomCacheFixOptions
 	FString content_dir_{};
 	FString abc_dir_{};
 	FString asset_name_{};
-	TArray<int32> section_indices_{};
+	TArray<int32> part_indices_{};
 };
 
-struct FDoodleGeomCacheFixSectionInfo
+struct FDoodleGeomCacheFixPartInfo
 {
-	int32 section_index_{0};
-	int32 triangle_count_{0};
+	int32 part_index_{0};
+	FString part_name_{};
 	int32 vertex_count_{0};
-	FString material_name_{};
-	bool enabled_{true};
 };
 
 struct FDoodleGeomCacheFixPreview

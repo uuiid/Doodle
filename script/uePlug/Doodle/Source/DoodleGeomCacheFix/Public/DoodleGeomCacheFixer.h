@@ -14,9 +14,13 @@ class DOODLEGEOMCACHEFIX_API FDoodleGeomCacheFixer
 
 	static TArray<USkeletalMesh*> find_meshes_for_anim(const UAnimSequence* in_anim);
 
-	static TArray<FDoodleGeomCacheFixSectionInfo> list_sections(const USkeletalMesh* in_mesh);
+	static bool has_import_point_index(const USkeletalMesh* in_mesh);
 
-	static FString resolve_abc_path(const UAnimSequence* in_anim, const USkeletalMesh* in_mesh, const int32 in_section_index);
+	static bool has_mesh_to_import_vertex_map(const USkeletalMesh* in_mesh);
+
+	static TArray<FDoodleGeomCacheFixPartInfo> list_parts(const USkeletalMesh* in_mesh);
+
+	static FString resolve_abc_path(const UAnimSequence* in_anim, const USkeletalMesh* in_mesh, const FString& in_part_name);
 
 	static FString resolve_default_content_dir(const USkeletalMesh* in_mesh);
 };
