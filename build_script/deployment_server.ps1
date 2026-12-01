@@ -25,14 +25,15 @@ Initialize-Doodle -OutPath $DoodleOut -BackupPdb:$CopyServer
 &Robocopy "$DoodleOut" "\\192.168.40.188\Dev\tmp" /s  /w:1 /NDL /NFL
 &Robocopy "$PSScriptRoot\..\script\sql_upgrade" "\\192.168.40.188\Dev\tmp\sql_upgrade" /MIR /w:1 /NDL /NFL
 Copy-Item -Path "$PSScriptRoot\DbUpgrade.psm1" -Destination "\\192.168.40.188\Dev\tmp\DbUpgrade.psm1" -Force
+Unblock-File -Path "\\192.168.40.188\Dev\tmp\DbUpgrade.psm1"
 
 $NewSession = New-ServerPSSession
 $KitsuCookies = (Get-ItemProperty -Path HKLM:\SOFTWARE\Doodle -Name kitsu_cookies).kitsu_cookies;
 
 Invoke-Command -Session $NewSession -ArgumentList $KitsuCookies, $CopyServer -ScriptBlock {
     param ($KitsuCookies, $CopyServer)
+    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
     Import-Module -Name "D:\tmp\DbUpgrade.psm1" -Force
-
     $Target = "D:\kitsu"
     $TargetData = "D:\kitsu_data"
     $Tmp = "D:\tmp"
