@@ -38,32 +38,11 @@
 #include <vector>
 
 namespace doodle::details {
-namespace {
-constexpr std::size_t g_old_version     = 38;
-constexpr std::size_t g_current_version = g_old_version + 1;
 
-}  // namespace
-
-struct upgrade_init_t : sqlite_upgrade {
-  explicit upgrade_init_t() {}
-
-  static void full_fts_sync(sqlite_storage& in_data) {
-    using namespace orm;
-    auto l_s = in_data.create_session();
-    try {
-      insert(l_s).into<entity_fts>().set(c(any_column<entity_fts>()) = "integrity-check", c(rank()) = 1)();
-    } catch (const sqlite_orm_exception& e) {
-      SPDLOG_WARN("FTS integrity check failed: {}", e.what());
-      insert(l_s).into<entity_fts>().set(c(any_column<entity_fts>()) = "rebuild")();
-    }
-  }
-
-  void upgrade(sqlite_storage& in_data) override {
-    auto l_s = in_data.create_session();
-    if (l_s.pragma().user_version() != 0) return;
-    l_s.sync_schema();
-    l_s.pragma().user_version(g_current_version);
-    auto l_session = sqlite_database{in_data.get_strand(), l_s};
+void upgrade_init(sqlite_storage& in_data) {
+  auto l_s = in_data.create_session();
+  l_s.sync_schema();
+  auto l_session = sqlite_database{in_data.get_strand(), l_s};
 
 #define DOODLE_ASSET_TYPE(class_name)                            \
   for (const auto& v : class_name::get_all_constant()) {         \
@@ -73,92 +52,33 @@ struct upgrade_init_t : sqlite_upgrade {
     }                                                            \
   }
 
-    DOODLE_ASSET_TYPE(project_status)
-    DOODLE_ASSET_TYPE(assets_helper::database_t)
-    DOODLE_ASSET_TYPE(asset_type)
-    DOODLE_ASSET_TYPE(task_type)
+  DOODLE_ASSET_TYPE(project_status)
+  DOODLE_ASSET_TYPE(assets_helper::database_t)
+  DOODLE_ASSET_TYPE(asset_type)
+  DOODLE_ASSET_TYPE(task_type)
 
 #undef DOODLE_ASSET_TYPE
-  }
-};
-
-namespace {
-void backup(orm::session& in_data) {
-  FSys::path l_file{
-      core_set::get_set().get_cache_root("backup") /
-      fmt::format("kitsu_{:%Y_%m_%d_%H_%M_%S}.db", chrono::system_clock::now())
-  };
-  in_data.backup_to(l_file);
 }
 
-}  // namespace
+void upgrade_clear_orphan_task(sqlite_storage& in_data) {
+  auto l_s = in_data.create_session();
+  using namespace orm;
+  update(l_s)
+      .from<server_task_info>()
+      .set(c(&server_task_info::run_computer_id_) = uuid{})
+      .where(c(&server_task_info::status_) == server_task_info_status::running)();
+  SPDLOG_INFO("upgrade: 启动清理: 已解绑所有 running 任务的 run_computer_id");
 
-struct upgrade_3_t : sqlite_upgrade {
-  explicit upgrade_3_t() {}
-  void upgrade(sqlite_storage& in_data) override {
-    auto l_s = in_data.create_session();
-    if (l_s.pragma().user_version() > g_old_version) return;
-    backup(l_s);
-    using namespace orm;
-    l_s.pragma().legacy_alter_table(true);
-    {
-      auto l_g = l_s.transaction();
-      l_s.pragma().foreign_keys(false);
-      l_s.drop_table("entity_fts");
-      l_s.drop_trigger("entity_fts_delete_trigger");
-      l_s.drop_trigger("entity_fts_insert_trigger");
-      l_s.drop_trigger("entity_fts_update_trigger");
-      l_s.add_column("seedance2_ai_category", "subproject_id", column_type::text);
-      
-      delete_from(l_s)
-      .from<seedance2::ai_generate_entity>()
-      .where(c(&seedance2::ai_generate_entity::ai_category_id_) != nullptr)();
-      delete_from(l_s).from<seedance2::ai_category>().where(c(&seedance2::ai_category::subproject_id_) == nullptr)();
-      
-      l_s.rebuild_table<seedance2::ai_category>();
-      l_s.rename_column("comment", "object_id", "task_id");
-      l_s.drop_index("idx_comment_object_type_index");
-      l_s.drop_column("comment", "object_type");
-
-
-      l_s.exec(R"(UPDATE "sqlite_sequence" SET "seq" = 0 WHERE "name" = "seedance2_ai_category";)");
-      l_g.commit();
-    }
-    l_s.pragma().legacy_alter_table(false);
-    l_s.pragma().user_version(g_current_version);
-    l_s.pragma().foreign_keys(true);
-  }
-  ~upgrade_3_t() override = default;
-};
-
-struct upgrade_clear_orphan_task_t : sqlite_upgrade {
-  explicit upgrade_clear_orphan_task_t() {}
-  void upgrade(sqlite_storage& in_data) override {
-    auto l_s = in_data.create_session();
-    using namespace orm;
-    update(l_s)
-        .from<server_task_info>()
-        .set(c(&server_task_info::run_computer_id_) = uuid{})
-        .where(c(&server_task_info::status_) == server_task_info_status::running)();
-    SPDLOG_INFO("upgrade: 启动清理: 已解绑所有 running 任务的 run_computer_id");
-
-    update(l_s)
-        .from<seedance2::task>()
-        .set(
-            c(&seedance2::task::status_)        = seedance2::task_status::failed,
-            c(&seedance2::task::data_response_) = nlohmann::json{{"error", "服务端重启, API易 同步请求的结果已丢失"}},
-            c(&seedance2::task::ended_at_) =
-                chrono::system_zoned_time{chrono::current_zone(), chrono::system_clock::now()}
-        )
-        .where((c(&seedance2::task::backend_) == seedance2::task_backend::apipy_image || c(&seedance2::task::backend_) == seedance2::task_backend::gemini_image) && c(&seedance2::task::status_) == seedance2::task_status::running)();
-    SPDLOG_INFO("upgrade: 启动清理: 已将残留的 API易 running 任务置为失败");
-  }
-  ~upgrade_clear_orphan_task_t() override = default;
-};
-
-std::shared_ptr<sqlite_upgrade> upgrade_init() { return std::make_shared<upgrade_init_t>(); }
-std::shared_ptr<sqlite_upgrade> upgrade_3() { return std::make_shared<upgrade_3_t>(); }
-
-std::shared_ptr<sqlite_upgrade> upgrade_clear_orphan_task() { return std::make_shared<upgrade_clear_orphan_task_t>(); }
+  update(l_s)
+      .from<seedance2::task>()
+      .set(
+          c(&seedance2::task::status_)        = seedance2::task_status::failed,
+          c(&seedance2::task::data_response_) = nlohmann::json{{"error", "服务端重启, API易 同步请求的结果已丢失"}},
+          c(&seedance2::task::ended_at_) =
+              chrono::system_zoned_time{chrono::current_zone(), chrono::system_clock::now()}
+      )
+      .where((c(&seedance2::task::backend_) == seedance2::task_backend::apipy_image || c(&seedance2::task::backend_) == seedance2::task_backend::gemini_image) && c(&seedance2::task::status_) == seedance2::task_status::running)();
+  SPDLOG_INFO("upgrade: 启动清理: 已将残留的 API易 running 任务置为失败");
+}
 
 }  // namespace doodle::details

@@ -1317,12 +1317,16 @@ void sqlite_storage::open_(FSys::path in_path, std::int32_t in_flags) {
 }
 
 void sqlite_storage::upgrade() {
-  // 顺序即版本顺序, 新迁移追加在 upgrade_clear_orphan_task 之前 ——
-  // 那个是启动清理, 必须排在所有 schema 迁移之后跑 (它要依赖 server_task_info_tab 已经存在).
-  auto l_list = {details::upgrade_init(), details::upgrade_3(), details::upgrade_clear_orphan_task()};
-  for (auto&& i : l_list) {
-    i->upgrade(*this);
+  {
+    auto l_s = create_session();
+    // 版本迁移不在这里做: upgrade() 看不到 sql_upgrade/*.sql, 也拉不起 sqlite.exe 子进程.
+    // 升级由 build_script/DbUpgrade.psm1 在服务启动之前完成, 并把 user_version 推到最新.
+    // 这里只处理本进程自己必须做的那两件事:
+    //   1. 空库 (user_version == 0) —— 按当前结构建表并写入内置常量, 版本号仍保持 0;
+    //   2. 启动清理, 必须在所有 schema 迁移之后跑 (它要依赖 server_task_info_tab 已经存在).
+    if (l_s.pragma().user_version() == 0) details::upgrade_init(*this);
   }
+  details::upgrade_clear_orphan_task(*this);
   // 这里只保留**库文件级**的持久设置. journal_mode(WAL) 会被写进库文件头, 对所有连接生效,
   // 设一次即可.
   // 而 foreign_keys / synchronous / recursive_triggers 都是**连接级**的, 原先在这里用临时
@@ -1331,10 +1335,9 @@ void sqlite_storage::upgrade() {
   auto l_s = create_session();
   l_s.pragma().journal_mode(orm::journal_mode_t::wal);
 
-  // 升级的最后做一次 WAL 检查点: 把上面各步骤 (含刚写下的 user_version) 落在 WAL 里的内容
+  // 升级的最后做一次 WAL 检查点: 把上面各步骤 (含 upgrade_init 建表与内置常量) 落在 WAL 里的内容
   // 写回主库文件, 并把 WAL 截断, 让升级结束后的 .db 文件自身就是完整的.
-  // 放在 journal_mode(WAL) 之后, 是因为库不在 WAL 模式时检查点只是空操作; 放在这里也顺带
-  // 覆盖了全新库那条路径 (upgrade_init_t 建表 + 插内置常量). 此刻 HTTP 监听还没起来,
+  // 放在 journal_mode(WAL) 之后, 是因为库不在 WAL 模式时检查点只是空操作. 此刻 HTTP 监听还没起来,
   // 没有别的读者, truncate 不会被 SQLITE_BUSY 挡住.
   // truncate 成功后 SQLite 约定两个计数都归零 (日志已被截断成 0 字节), 所以计数不能当作
   // "干了多少活"的证据, 出没出错靠异常判断.
