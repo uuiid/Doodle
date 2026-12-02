@@ -14,7 +14,7 @@ namespace doodle::maya_plug {
 struct xgen_curve_refit_option {
   double arc_step_{0.0};
   std::size_t min_cvs_{4};
-  std::size_t max_cvs_{128};
+  std::size_t ratio_max_{10};
   [[nodiscard]] bool enabled() const { return arc_step_ > 0.0; }
 };
 

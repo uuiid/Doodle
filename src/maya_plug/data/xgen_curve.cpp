@@ -186,11 +186,12 @@ std::optional<xgen_curve> xgen_curve::create(std::vector<point_t> in_cvs, const 
 
   const auto l_count     = std::ceil(l_result.length_ / in_opt.arc_step_) + 1.0;
   const auto l_min_count = std::max<std::size_t>(in_opt.min_cvs_, 4);
-  const auto l_max_count = std::max(in_opt.max_cvs_, l_min_count);
+  const auto l_max_count = std::max(l_result.cvs_.size() * std::max<std::size_t>(in_opt.ratio_max_, 1), l_min_count);
   const auto l_need      = static_cast<std::size_t>(l_count);
   DOODLE_CHICK(
       l_need <= l_max_count,
-      "xgen 曲线重采样点数 {} 超过上限 {}, 请增大 -rs 步长(曲线长度 {})", l_need, l_max_count, l_result.length_
+      "xgen 曲线重采样点数 {} 超过上限 {}(控制点 {} 个 × 系数 {}), 请增大 -rs 步长(曲线长度 {})", l_need, l_max_count,
+      l_result.cvs_.size(), in_opt.ratio_max_, l_result.length_
   );
   l_result.target_count_ = std::clamp(l_need, l_min_count, l_max_count);
   return l_result;
