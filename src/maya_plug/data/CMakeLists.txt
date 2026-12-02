@@ -22,6 +22,7 @@ target_sources(doodle_maya_lib
         dagpath_cmp.h
         fbx_write.h
         play_blast.h
+        xgen_curve.h
 
         PRIVATE
         dem_bones_ex.cpp
@@ -43,5 +44,6 @@ target_sources(doodle_maya_lib
         dagpath_cmp.cpp
         fbx_write.cpp
         play_blast.cpp
+        xgen_curve.cpp
 
 )

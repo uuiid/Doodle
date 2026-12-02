@@ -9,6 +9,7 @@
 #include <maya_plug/data/maya_display.h>
 #include <maya_plug/data/maya_file_io.h>
 #include <maya_plug/data/reference_file.h>
+#include <maya_plug/data/xgen_curve.h>
 #include <maya_plug/fmt/fmt_dag_path.h>
 #include <maya_plug/fmt/fmt_warp.h>
 
@@ -78,8 +79,8 @@ class xgen_alembic_out {
 
  private:
   MTime begin_time_{};
-  MTime end_time_{};
   FSys::path out_path_{};
+  xgen_curve_refit_option refit_opt_{};
 
   o_archive_ptr o_archive_{};
   time_sampling_ptr shape_time_sampling_{};
@@ -108,8 +109,6 @@ class xgen_alembic_out {
 
   curve_data render_curve_data_{};
   curve_data guide_curve_data_{};
-  bool render_init_{false};
-  bool guide_init_{false};
 
   void append_guide_curve(const XgGuide& in_guide) {
     const auto& l_orig_points  = in_guide.iOrigGuideGeom();
@@ -120,61 +119,59 @@ class xgen_alembic_out {
     const auto l_size = l_points->size();
     if (l_size < 2) return;
 
+    std::vector<xgen_curve::point_t> l_cvs(l_size);
+    std::vector<double> l_widths(l_size);
+    for (auto j = 0; j < l_size; ++j) {
+      const auto& l_pt = (*l_points)[j];
+      l_cvs[j]         = {l_pt[0], l_pt[1], l_pt[2]};
+      l_widths[j]      = std::clamp(in_guide.radius(j), 0.0, static_cast<double>(std::numeric_limits<std::float_t>::max()));
+    }
+
+    if (auto l_curve = xgen_curve::create(l_cvs, refit_opt_); l_curve) {
+      l_cvs    = l_curve->resample();
+      l_widths = l_curve->resample_widths(l_widths);
+    }
+
+    const auto l_out_size = l_cvs.size();
+    if (l_out_size < 2) return;
+
     const auto l_root_u = boost::numeric_cast<float>(in_guide.u());
     const auto l_root_v = boost::numeric_cast<float>(in_guide.v());
 
-    if (!guide_init_) {
-      guide_curve_data_.vertices_.emplace_back(boost::numeric_cast<std::int32_t>(l_size));
-
-      guide_curve_data_.knots_.emplace_back(0.f);
-      guide_curve_data_.knots_.emplace_back(0.f);
-      for (auto j = 0; j < l_size; ++j) {
-        const auto& l_pt = (*l_points)[j];
-        guide_curve_data_.points_.emplace_back(
-            boost::numeric_cast<float>(l_pt[0]), boost::numeric_cast<float>(l_pt[1]),
-            boost::numeric_cast<float>(l_pt[2])
-        );
-        guide_curve_data_.knots_.emplace_back(boost::numeric_cast<std::float_t>(std::max(0, j - 1)));
-        guide_curve_data_.widths_.emplace_back(
-            boost::numeric_cast<std::float_t>(
-                std::clamp(in_guide.radius(j), 0.0, static_cast<double>(std::numeric_limits<std::float_t>::max()))
-            )
-        );
-        guide_curve_data_.uvs_.emplace_back(l_root_u, l_root_v);
-      }
-      guide_curve_data_.knots_[guide_curve_data_.knots_.size() - 2] = guide_curve_data_.knots_.back();
-      guide_curve_data_.knots_.emplace_back(guide_curve_data_.knots_.back());
-      guide_curve_data_.knots_.emplace_back(guide_curve_data_.knots_.back());
-    } else {
-      for (auto j = 0; j < l_size; ++j) {
-        const auto& l_pt = (*l_points)[j];
-        guide_curve_data_.points_.emplace_back(
-            boost::numeric_cast<float>(l_pt[0]), boost::numeric_cast<float>(l_pt[1]),
-            boost::numeric_cast<float>(l_pt[2])
-        );
-      }
+    guide_curve_data_.vertices_.emplace_back(boost::numeric_cast<std::int32_t>(l_out_size));
+    for (auto j = 0; std::cmp_less(j, l_out_size); ++j) {
+      const auto& l_pt = l_cvs[j];
+      guide_curve_data_.points_.emplace_back(
+          boost::numeric_cast<float>(l_pt[0]), boost::numeric_cast<float>(l_pt[1]), boost::numeric_cast<float>(l_pt[2])
+      );
+      guide_curve_data_.widths_.emplace_back(boost::numeric_cast<std::float_t>(l_widths[j]));
+      guide_curve_data_.uvs_.emplace_back(l_root_u, l_root_v);
     }
+    const auto l_span = l_out_size > g_degree ? l_out_size - g_degree : 0;
+    guide_curve_data_.knots_.insert(guide_curve_data_.knots_.end(), g_degree + 1, 0.f);
+    for (std::size_t j = 1; j < l_span; ++j) {
+      guide_curve_data_.knots_.emplace_back(boost::numeric_cast<std::float_t>(j));
+    }
+    guide_curve_data_.knots_.insert(
+        guide_curve_data_.knots_.end(), g_degree + 1,
+        l_span > 0 ? boost::numeric_cast<std::float_t>(l_span) : 0.f
+    );
   }
 
-  void write_curve_sample(curve_data& in_data, const o_curve_ptr& in_curve_ptr, bool& in_init) {
+  void write_curve_sample(curve_data& in_data, const o_curve_ptr& in_curve_ptr) {
     Alembic::AbcGeom::OCurvesSchema::Sample l_curve_sample{};
-    if (!in_init) {
-      l_curve_sample.setBasis(Alembic::AbcGeom::kBsplineBasis);
-      l_curve_sample.setWrap(Alembic::AbcGeom::kNonPeriodic);
-      l_curve_sample.setType(Alembic::AbcGeom::kCubic);
-      l_curve_sample.setCurvesNumVertices(in_data.vertices_);
-      l_curve_sample.setPositions(in_data.points_);
-      l_curve_sample.setWidths(
-          Alembic::AbcGeom::OFloatGeomParam::Sample{in_data.widths_, Alembic::AbcGeom::kVertexScope}
-      );
-      if (!in_data.uvs_.empty()) {
-        l_curve_sample.setUVs(Alembic::AbcGeom::OV2fGeomParam::Sample{in_data.uvs_, Alembic::AbcGeom::kVertexScope});
-      }
-      l_curve_sample.setKnots(in_data.knots_);
-      in_init = true;
-    } else {
-      l_curve_sample.setPositions(in_data.points_);
+    l_curve_sample.setBasis(Alembic::AbcGeom::kBsplineBasis);
+    l_curve_sample.setWrap(Alembic::AbcGeom::kNonPeriodic);
+    l_curve_sample.setType(Alembic::AbcGeom::kCubic);
+    l_curve_sample.setCurvesNumVertices(in_data.vertices_);
+    l_curve_sample.setPositions(in_data.points_);
+    l_curve_sample.setWidths(
+        Alembic::AbcGeom::OFloatGeomParam::Sample{in_data.widths_, Alembic::AbcGeom::kVertexScope}
+    );
+    if (!in_data.uvs_.empty()) {
+      l_curve_sample.setUVs(Alembic::AbcGeom::OV2fGeomParam::Sample{in_data.uvs_, Alembic::AbcGeom::kVertexScope});
     }
+    l_curve_sample.setKnots(in_data.knots_);
     auto& l_curve = in_curve_ptr->getSchema();
     l_curve.set(l_curve_sample);
   }
@@ -182,8 +179,8 @@ class xgen_alembic_out {
   void open() {
     if (auto l_p = out_path_.parent_path(); !FSys::exists(l_p)) FSys::create_directories(l_p);
     display_info(
-        "检查到帧率 {}({}), 开始时间 {}({})", maya_plug::details::fps(), maya_plug::details::spf(), begin_time_.value(),
-        end_time_.as(MTime::kSeconds)
+        "检查到帧率 {}({}), 当前帧 {}({})", maya_plug::details::fps(), maya_plug::details::spf(),
+        begin_time_.value(), begin_time_.as(MTime::kSeconds)
     );
     shape_time_sampling_ = std::make_shared<Alembic::AbcCoreAbstract::TimeSampling>(
         maya_plug::details::spf(), begin_time_.as(MTime::kSeconds)
@@ -269,44 +266,31 @@ class xgen_alembic_out {
   }
   static constexpr auto g_degree{3};
   void creare_curve(
-      const XGenRenderAPI::vec3* in_point, std::size_t in_size, std::vector<Alembic::Abc::V3f>& out_points,
+      const std::vector<xgen_curve::point_t>& in_point, std::vector<Alembic::Abc::V3f>& out_points,
       std::vector<std::float_t>& out_knots
   ) {
-    out_points.reserve(in_size + out_points.size());
-    auto l_begin = out_knots.size();
-    // maya的konts 是 点数 + degree  -1 = 2
-    // 外部abc 是  点数 + degree  + 1 = 4
-    // 一共多 4
-    auto l_konts = in_size + g_degree + 1;
-    auto l_end   = in_size + g_degree + 1 + out_knots.size();
-    out_knots.reserve(l_end);
-    /// 确保前后三个 knots 时重复的
-    out_knots.emplace_back(0.f);  // 外部额外添加
-    out_knots.emplace_back(0.f);
-    for (auto j = 0; j < in_size; j++) {
-      out_points.emplace_back(in_point[j].x, in_point[j].y, in_point[j].z);
-      out_knots.emplace_back(boost::numeric_cast<std::float_t>(std::max(0, j - 1)));  // 0, 0, 1, 2
+    const auto l_size = in_point.size();
+    out_points.reserve(l_size + out_points.size());
+    out_knots.reserve(l_size + g_degree + 1 + out_knots.size());
+    for (auto j = 0; std::cmp_less(j, l_size); j++) {
+      out_points.emplace_back(
+          boost::numeric_cast<float>(in_point[j][0]), boost::numeric_cast<float>(in_point[j][1]),
+          boost::numeric_cast<float>(in_point[j][2])
+      );
     }
-    out_knots[out_knots.size() - 2] = out_knots.back();
-    out_knots.emplace_back(out_knots.back());
-    out_knots.emplace_back(out_knots.back());  // 外部额外添加
-  }
-  void creare_curve(
-      const XGenRenderAPI::vec3* in_point, std::size_t in_size, std::vector<Alembic::Abc::V3f>& out_points
-  ) {
-    out_points.reserve(in_size + out_points.size());
-    // maya的konts 是 点数 + degree  -1 = 2
-    // 外部abc 是  点数 + degree  + 1 = 4
-    // 一共多 4
-    /// 确保前后三个 knots 时重复的
-    for (auto j = 0; j < in_size; j++) {
-      out_points.emplace_back(in_point[j].x, in_point[j].y, in_point[j].z);
+    const auto l_span = l_size > g_degree ? l_size - g_degree : 0;
+    out_knots.insert(out_knots.end(), g_degree + 1, 0.f);
+    for (std::size_t j = 1; j < l_span; ++j) {
+      out_knots.emplace_back(boost::numeric_cast<std::float_t>(j));
     }
+    out_knots.insert(
+        out_knots.end(), g_degree + 1, l_span > 0 ? boost::numeric_cast<std::float_t>(l_span) : 0.f
+    );
   }
 
  public:
-  explicit xgen_alembic_out(FSys::path in_path, const MTime& in_begin_time, const MTime& in_end_time)
-      : begin_time_(in_begin_time), end_time_(in_end_time), out_path_(std::move(in_path)) {
+  explicit xgen_alembic_out(FSys::path in_path, const MTime& in_begin_time, xgen_curve_refit_option in_refit_opt)
+      : begin_time_(in_begin_time), out_path_(std::move(in_path)), refit_opt_(in_refit_opt) {
     open();
   };
 
@@ -328,142 +312,118 @@ class xgen_alembic_out {
   }
 
   void write_section(XGenRenderAPI::PrimitiveCache* in_cache, XgPatch* in_patch) {
-    // 写入动画
     using namespace XGenRenderAPI;
     if (!in_cache->get(PrimitiveCache::PrimIsSpline)) return;
     auto& l_curve_data = render_curve_data_;
-    auto l_inited      = render_init_;
 
-    if (!l_inited) {
-      auto l_num_samples = in_cache->get(PrimitiveCache::NumMotionSamples);
-      // 只采样一次, 不使用运动模糊, 保留迭代, 后期可加入运动模糊
-      for (auto i = 0; i < l_num_samples; i++) {
-        auto* l_pos               = in_cache->get(PrimitiveCache::Points, i);
-        // auto* l_width         = in_cache->get(PrimitiveCache::Widths);
-        // auto l_width_size     = in_cache->getSize(PrimitiveCache::Widths);
+    auto l_num_samples = in_cache->get(PrimitiveCache::NumMotionSamples);
+    // 只采样一次, 不使用运动模糊, 保留迭代, 后期可加入运动模糊
+    for (auto i = 0; i < l_num_samples; i++) {
+      auto* l_pos               = in_cache->get(PrimitiveCache::Points, i);
+      // auto* l_width         = in_cache->get(PrimitiveCache::Widths);
+      // auto l_width_size     = in_cache->getSize(PrimitiveCache::Widths);
 
-        auto l_num                = in_cache->get(PrimitiveCache::NumVertices, i);
-        const auto l_num_size     = in_cache->getSize2(PrimitiveCache::NumVertices, i);
-        const auto l_total_points = in_cache->getSize2(PrimitiveCache::Points, i);
-        l_curve_data.points_.reserve(l_total_points + l_curve_data.points_.size());
-        l_curve_data.knots_.reserve(l_total_points + l_num_size * 2 + l_curve_data.knots_.size());
-        l_curve_data.vertices_.reserve(l_num_size + l_curve_data.vertices_.size());
-        l_curve_data.uvs_.reserve(l_total_points + l_curve_data.uvs_.size());
-        // 获取宽度 width
-        l_curve_data.widths_.reserve(l_total_points + l_curve_data.widths_.size());
-        // 宽度: PrimitiveCache::Widths 是逐顶点的最终宽度, width 表达式、widthRamp 宽度渐变、
-        // taper 都已经由 XGen 烘焙在里面, 数量为 sum(max(NumVertices[z] - 2, 0)), 即每条曲线
-        // 与下面写入的顶点窗口([起点 + 1, 起点 + 1 + (顶点数 - 2)))一一对应。
-        // 参考 devkit 中的渲染器实现: xgenArnoldProcedural/XgArnoldProcedural.cpp 直接
-        //   radius[w] = pWidths[w] * 0.5f  (XGen 的宽度是直径, Arnold 需要半径)
-        // xgenRendermanProcedural/XgRendermanProcedural.cpp 同样直接使用 varying float width,
-        // 二者都不再自行乘一次 ramp/taper。
-        // 因此这里必须按顶点原样取用: 若再乘一次 ramp/taper, 宽度会被重复衰减,
-        // 导出结果比 Maya 自带导出更细(存在 widthRamp 时尤其明显)。
-        unsigned int l_expected_widths{};
-        for (auto z = 0; z < l_num_size; ++z) {
-          if (l_num[z] > 2) l_expected_widths += static_cast<unsigned int>(l_num[z]) - 2;
-        }
-        const auto l_widths_size = in_cache->getSize(PrimitiveCache::Widths);
-        // 逐顶点宽度数量与顶点数不匹配(理论上不会发生)时退回常量宽度
-        const auto* l_vertex_width =
-            l_widths_size > 0 && l_widths_size == l_expected_widths ? in_cache->get(PrimitiveCache::Widths) : nullptr;
-        const auto l_const_width = in_cache->get(PrimitiveCache::ConstantWidth);
-
-        // U_XS/V_XS 是 XGen 提供的表面根部 UV（每图元一个值，逐顶点展开）
-        const bool l_has_uv      = in_cache->getSize(PrimitiveCache::U_XS) == l_num_size &&
-                                   in_cache->getSize(PrimitiveCache::V_XS) == l_num_size;
-        const auto* l_u          = l_has_uv ? in_cache->get(PrimitiveCache::U_XS) : nullptr;
-        const auto* l_v          = l_has_uv ? in_cache->get(PrimitiveCache::V_XS) : nullptr;
-        const auto* l_face_id    = l_has_uv ? in_cache->get(PrimitiveCache::FaceID_XS) : nullptr;
-
-        std::size_t l_index_off{};
-        // 逐顶点宽度按曲线顺序紧密排列, 每条曲线 (顶点数 - 2) 个, 因此单独维护一个宽度下标
-        std::size_t l_width_off{};
-        for (auto z = 0; z < l_num_size; ++z) {
-          const auto l_curve_verts = l_num[z];
-          boost::scope::scope_exit l_exit{[&]() {
-            l_index_off += l_curve_verts;
-            if (l_curve_verts > 2) l_width_off += static_cast<std::size_t>(l_curve_verts) - 2;
-          }};
-          // 顶点数 <= 2 的曲线无法构成有意义的 cubic 曲线（去掉首尾后 <= 0），
-          // 且负值传入 Alembic 内部会触发 boost::numeric_cast::negative_overflow
-          if (l_curve_verts <= 2) continue;
-
-          const auto l_store_verts = l_curve_verts - 2;
-          creare_curve(l_pos + l_index_off + 1, l_store_verts, l_curve_data.points_, l_curve_data.knots_);
-
-          l_curve_data.vertices_.emplace_back(l_store_verts);
-
-          // 宽度展开到每个顶点（kVertexScope）: 直接取 XGen 烘焙好的逐顶点宽度,
-          // 顶点数与上面写入的 Points 完全一致(都是 顶点数 - 2, 首尾各去掉一个 CV)
-          {
-            if (l_vertex_width) {
-              const auto* l_begin = l_vertex_width + l_width_off;
-              l_curve_data.widths_.insert(l_curve_data.widths_.end(), l_begin, l_begin + l_store_verts);
-            } else {
-              l_curve_data.widths_.insert(l_curve_data.widths_.end(), l_store_verts, l_const_width);
-            }
-          }
-
-          // 将根 UV 展开到每个顶点（kVertexScope）
-          if (l_has_uv) {
-            std::double_t l_u_val{}, l_v_val{};
-            in_patch->evalUV(l_face_id[z], l_u[z], l_v[z], l_u_val, l_v_val);
-            l_curve_data.uvs_.insert(
-                l_curve_data.uvs_.end(), l_store_verts,
-                Alembic::Abc::V2f{
-                    boost::numeric_cast<std::float_t>(l_u_val), boost::numeric_cast<std::float_t>(l_v_val)
-                }
-            );
-          }
-        }
-
-        break;
+      auto l_num                = in_cache->get(PrimitiveCache::NumVertices, i);
+      const auto l_num_size     = in_cache->getSize2(PrimitiveCache::NumVertices, i);
+      const auto l_total_points = in_cache->getSize2(PrimitiveCache::Points, i);
+      l_curve_data.points_.reserve(l_total_points + l_curve_data.points_.size());
+      l_curve_data.knots_.reserve(l_total_points + l_num_size * 2 + l_curve_data.knots_.size());
+      l_curve_data.vertices_.reserve(l_num_size + l_curve_data.vertices_.size());
+      l_curve_data.uvs_.reserve(l_total_points + l_curve_data.uvs_.size());
+      // 获取宽度 width
+      l_curve_data.widths_.reserve(l_total_points + l_curve_data.widths_.size());
+      // 宽度: PrimitiveCache::Widths 是逐顶点的最终宽度, width 表达式、widthRamp 宽度渐变、
+      // taper 都已经由 XGen 烘焙在里面, 数量为 sum(max(NumVertices[z] - 2, 0)), 即每条曲线
+      // 与下面写入的顶点窗口([起点 + 1, 起点 + 1 + (顶点数 - 2)))一一对应。
+      // 参考 devkit 中的渲染器实现: xgenArnoldProcedural/XgArnoldProcedural.cpp 直接
+      //   radius[w] = pWidths[w] * 0.5f  (XGen 的宽度是直径, Arnold 需要半径)
+      // xgenRendermanProcedural/XgRendermanProcedural.cpp 同样直接使用 varying float width,
+      // 二者都不再自行乘一次 ramp/taper。
+      // 因此这里必须按顶点原样取用: 若再乘一次 ramp/taper, 宽度会被重复衰减,
+      // 导出结果比 Maya 自带导出更细(存在 widthRamp 时尤其明显)。
+      unsigned int l_expected_widths{};
+      for (auto z = 0; z < l_num_size; ++z) {
+        if (l_num[z] > 2) l_expected_widths += static_cast<unsigned int>(l_num[z]) - 2;
       }
-    } else {
-      auto l_num_samples = in_cache->get(PrimitiveCache::NumMotionSamples);
-      // 只采样一次, 不使用运动模糊, 保留迭代, 后期可加入运动模糊
-      for (auto i = 0; i < l_num_samples; i++) {
-        auto* l_pos               = in_cache->get(PrimitiveCache::Points, i);
-        // auto* l_width         = in_cache->get(PrimitiveCache::Widths);
-        // auto l_width_size     = in_cache->getSize(PrimitiveCache::Widths);
+      const auto l_widths_size = in_cache->getSize(PrimitiveCache::Widths);
+      // 逐顶点宽度数量与顶点数不匹配(理论上不会发生)时退回常量宽度
+      const auto* l_vertex_width =
+          l_widths_size > 0 && l_widths_size == l_expected_widths ? in_cache->get(PrimitiveCache::Widths) : nullptr;
+      const auto l_const_width = in_cache->get(PrimitiveCache::ConstantWidth);
 
-        auto l_num                = in_cache->get(PrimitiveCache::NumVertices, i);
-        const auto l_num_size     = in_cache->getSize2(PrimitiveCache::NumVertices, i);
-        const auto l_total_points = in_cache->getSize2(PrimitiveCache::Points, i);
-        l_curve_data.points_.reserve(l_total_points + l_curve_data.points_.size());
-        l_curve_data.uvs_.reserve(l_total_points + l_curve_data.uvs_.size());
-
-        const bool l_has_uv = in_cache->getSize(PrimitiveCache::U_XS) == l_num_size &&
+      // U_XS/V_XS 是 XGen 提供的表面根部 UV（每图元一个值，逐顶点展开）
+      const bool l_has_uv   = in_cache->getSize(PrimitiveCache::U_XS) == l_num_size &&
                               in_cache->getSize(PrimitiveCache::V_XS) == l_num_size;
-        const auto* l_u     = l_has_uv ? in_cache->get(PrimitiveCache::U_XS) : nullptr;
-        const auto* l_v     = l_has_uv ? in_cache->get(PrimitiveCache::V_XS) : nullptr;
+      const auto* l_u       = l_has_uv ? in_cache->get(PrimitiveCache::U_XS) : nullptr;
+      const auto* l_v       = l_has_uv ? in_cache->get(PrimitiveCache::V_XS) : nullptr;
+      const auto* l_face_id = l_has_uv ? in_cache->get(PrimitiveCache::FaceID_XS) : nullptr;
 
-        std::size_t l_index_off{};
-        for (auto z = 0; z < l_num_size; ++z) {
-          const auto l_curve_verts = l_num[z];
-          // 顶点数 <= 2 的曲线跳过，与首次初始化的跳过逻辑保持一致
-          if (l_curve_verts <= 2) {
-            l_index_off += l_curve_verts;
-            continue;
-          }
-          const auto l_store_verts = l_curve_verts - 2;
-          creare_curve(l_pos + l_index_off + 1, l_store_verts, l_curve_data.points_);
+      std::size_t l_index_off{};
+      // 逐顶点宽度按曲线顺序紧密排列, 每条曲线 (顶点数 - 2) 个, 因此单独维护一个宽度下标
+      std::size_t l_width_off{};
+      for (auto z = 0; z < l_num_size; ++z) {
+        const auto l_curve_verts = l_num[z];
+        boost::scope::scope_exit l_exit{[&]() {
           l_index_off += l_curve_verts;
-          // 将根 UV 展开到每个顶点（kVertexScope）
-          if (l_has_uv) {
-            l_curve_data.uvs_.insert(l_curve_data.uvs_.end(), l_store_verts, Alembic::Abc::V2f{l_u[z], l_v[z]});
-          }
+          if (l_curve_verts > 2) l_width_off += static_cast<std::size_t>(l_curve_verts) - 2;
+        }};
+        // 顶点数 <= 2 的曲线无法构成有意义的 cubic 曲线（去掉首尾后 <= 0），
+        // 且负值传入 Alembic 内部会触发 boost::numeric_cast::negative_overflow
+        if (l_curve_verts <= 2) continue;
+
+        const auto l_store_verts = l_curve_verts - 2;
+
+        std::vector<xgen_curve::point_t> l_cvs(l_store_verts);
+        std::vector<double> l_widths(l_store_verts);
+        for (std::size_t j = 0; j < l_store_verts; ++j) {
+          const auto& l_pt = l_pos[l_index_off + 1 + j];
+          l_cvs[j]         = {l_pt.x, l_pt.y, l_pt.z};
+          l_widths[j]      = l_vertex_width ? l_vertex_width[l_width_off + j] : l_const_width;
         }
-        break;
+
+        if (auto l_curve = xgen_curve::create(l_cvs, refit_opt_); l_curve) {
+          l_cvs    = l_curve->resample();
+          l_widths = l_curve->resample_widths(l_widths);
+        }
+
+        const auto l_point_count = l_cvs.size();
+        creare_curve(l_cvs, l_curve_data.points_, l_curve_data.knots_);
+        l_curve_data.vertices_.emplace_back(boost::numeric_cast<std::int32_t>(l_point_count));
+
+        // 宽度展开到每个顶点（kVertexScope）: 顶点数与上面写入的 Points 完全一致
+        for (auto&& l_w : l_widths) l_curve_data.widths_.emplace_back(boost::numeric_cast<std::float_t>(l_w));
+
+        // 将根 UV 展开到每个顶点（kVertexScope）
+        if (l_has_uv) {
+          std::double_t l_u_val{}, l_v_val{};
+          in_patch->evalUV(l_face_id[z], l_u[z], l_v[z], l_u_val, l_v_val);
+          l_curve_data.uvs_.insert(
+              l_curve_data.uvs_.end(), l_point_count,
+              Alembic::Abc::V2f{
+                  boost::numeric_cast<std::float_t>(l_u_val), boost::numeric_cast<std::float_t>(l_v_val)
+              }
+          );
+        }
       }
+
+      break;
     }
   };
 
   void write_end() {
-    if (render_curve_data_) write_curve_sample(render_curve_data_, o_render_curve_ptr_, render_init_);
-    if (guide_curve_data_) write_curve_sample(guide_curve_data_, o_guide_curve_ptr_, guide_init_);
+    DOODLE_CHICK(
+        render_curve_data_.widths_.size() == render_curve_data_.points_.size(),
+        "xgen 渲染曲线的宽度数量 {} 与顶点数量 {} 不一致", render_curve_data_.widths_.size(),
+        render_curve_data_.points_.size()
+    );
+    DOODLE_CHICK(
+        guide_curve_data_.widths_.size() == guide_curve_data_.points_.size(),
+        "xgen 引导曲线的宽度数量 {} 与顶点数量 {} 不一致", guide_curve_data_.widths_.size(),
+        guide_curve_data_.points_.size()
+    );
+
+    if (render_curve_data_) write_curve_sample(render_curve_data_, o_render_curve_ptr_);
+    if (guide_curve_data_) write_curve_sample(guide_curve_data_, o_guide_curve_ptr_);
 
     Alembic::Abc::Box3d l_box{};
     for (auto&& i : render_curve_data_.points_) l_box.extendBy(i);
@@ -555,17 +515,14 @@ struct palette_warp {
 struct xgen_abc_export::impl {
   std::vector<palette_warp> palette_v{};
   std::set<std::string> select_des_name{};
-  MTime begin_time_;
-  MTime end_time_;
+  xgen_curve_refit_option refit_opt_{};
   std::string create_render_args(const palette_warp& in_, const XgDescription* in_des, const XgPatch* in_patch);
 };
 xgen_abc_export::xgen_abc_export() : p_i{std::make_unique<impl>()} {}
 xgen_abc_export::~xgen_abc_export() = default;
 MSyntax xgen_abc_export_syntax() {
   MSyntax syntax;
-  syntax.addFlag("-s", "-start_time", MSyntax::kTime);
-  syntax.addFlag("-e", "-end_time", MSyntax::kTime);
-  syntax.addFlag("-n", "-one_time", MSyntax::kNoArg);
+  syntax.addFlag("-rs", "-resample_step", MSyntax::kDouble);
   syntax.setObjectType(MSyntax::kSelectionList);
   syntax.useSelectionAsDefault(true);
   return syntax;
@@ -662,7 +619,7 @@ MStatus xgen_abc_export::redoIt() {
       if (auto l_p = l_out_path.parent_path(); !FSys::exists(l_p)) FSys::create_directories(l_p);
       displayInfo(conv::to_ms(fmt::format("导出路径 {}", l_out_path)));
       l_des_render->xgen_alembic_out_ptr_ =
-          std::make_shared<xgen_alembic_out>(l_out_path, p_i->begin_time_, p_i->end_time_);
+          std::make_shared<xgen_alembic_out>(l_out_path, MAnimControl::currentTime(), p_i->refit_opt_);
       l_des_render->primitive_ptr_ = l_des->activePrimitive();
 
       BOOST_ASSERT(l_des_render->xgen_alembic_out_ptr_);
@@ -698,16 +655,13 @@ MStatus xgen_abc_export::redoIt() {
   }
   if (l_render_list.empty()) return MStatus::kFailure;
 
-  for (auto i = p_i->begin_time_; i <= p_i->end_time_; ++i) {
-    MAnimControl::setCurrentTime(i);
-    for (auto&& l_list : l_render_list) {
-      l_list->xgen_alembic_out_ptr_->write_begin();
-      l_list->xgen_alembic_out_ptr_->write_guides_from_primitive(l_list->primitive_ptr_);
-      for (auto&& l_r : l_list->face_list_) {
-        l_r->parallel_renderer->spawnAndWait();
-      }
-      l_list->xgen_alembic_out_ptr_->write_end();
+  for (auto&& l_list : l_render_list) {
+    l_list->xgen_alembic_out_ptr_->write_begin();
+    l_list->xgen_alembic_out_ptr_->write_guides_from_primitive(l_list->primitive_ptr_);
+    for (auto&& l_r : l_list->face_list_) {
+      l_r->parallel_renderer->spawnAndWait();
     }
+    l_list->xgen_alembic_out_ptr_->write_end();
   }
 
   return MStatus::kSuccess;
@@ -719,9 +673,7 @@ void xgen_abc_export::parse_args(const MArgList& in_arg) {
   maya_chick(status);
   MSelectionList list{};
   maya_chick(arg_data.getObjects(list));
-  p_i->begin_time_ = arg_data.isFlagSet("-s") ? arg_data.flagArgumentMTime("-s", 0) : MAnimControl::minTime();
-  p_i->end_time_   = arg_data.isFlagSet("-e") ? arg_data.flagArgumentMTime("-e", 0) : MAnimControl::maxTime();
-  if (!arg_data.isFlagSet("-n")) p_i->end_time_ = p_i->begin_time_;
+  if (arg_data.isFlagSet("-rs")) p_i->refit_opt_.arc_step_ = arg_data.flagArgumentDouble("-rs", 0);
 
   MItSelectionList it_list{list, MFn::kDagNode, &status};
   maya_chick(status);
