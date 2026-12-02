@@ -35,6 +35,11 @@ point_t point_sub(const point_t& in_lhs, const point_t& in_rhs) {
 
 point_t point_scale(const point_t& in_p, double in_s) { return {in_p[0] * in_s, in_p[1] * in_s, in_p[2] * in_s}; }
 
+double point_dist(const point_t& in_lhs, const point_t& in_rhs) {
+  const auto l_d = point_sub(in_lhs, in_rhs);
+  return std::sqrt(l_d[0] * l_d[0] + l_d[1] * l_d[1] + l_d[2] * l_d[2]);
+}
+
 std::vector<float_t> solve_dense(std::vector<std::vector<float_t>> in_matrix, std::vector<float_t> in_rhs) {
   const auto l_n = in_rhs.size();
   for (std::size_t col = 0; col < l_n; ++col) {
@@ -62,54 +67,7 @@ std::vector<float_t> solve_dense(std::vector<std::vector<float_t>> in_matrix, st
   return l_result;
 }
 
-bezier_t bezier_of_segment(const point_t& in_p0, const point_t& in_p1, const point_t& in_p2, const point_t& in_p3) {
-  return {
-      in_p0,
-      point_scale(point_add(point_scale(in_p0, 2.0), in_p1), 1.0 / 3.0),
-      point_scale(point_add(point_scale(in_p1, 2.0), in_p2), 1.0 / 3.0),
-      in_p1,
-  };
-}
-
-point_t bezier_evaluate(const bezier_t& in_b, double in_t) {
-  const auto l_u = 1.0 - in_t;
-  std::array<point_t, 4> l_work = in_b;
-  for (std::size_t l_round = 3; l_round > 0; --l_round) {
-    for (std::size_t i = 0; i < l_round; ++i) {
-      l_work[i] = point_add(point_scale(l_work[i], l_u), point_scale(l_work[i + 1], in_t));
-    }
-  }
-  return l_work[0];
-}
-
-point_t bezier_derivative(const bezier_t& in_b, double in_t) {
-  std::array<point_t, 3> l_derivative{
-      point_scale(point_sub(in_b[1], in_b[0]), 3.0),
-      point_scale(point_sub(in_b[2], in_b[1]), 3.0),
-      point_scale(point_sub(in_b[3], in_b[2]), 3.0),
-  };
-  const auto l_u = 1.0 - in_t;
-  for (std::size_t l_round = 2; l_round > 0; --l_round) {
-    for (std::size_t i = 0; i < l_round; ++i) {
-      l_derivative[i] = point_add(point_scale(l_derivative[i], l_u), point_scale(l_derivative[i + 1], in_t));
-    }
-  }
-  return l_derivative[0];
-}
-
-double bezier_speed(const bezier_t& in_b, double in_t) {
-  const auto l_d = bezier_derivative(in_b, in_t);
-  return std::sqrt(l_d[0] * l_d[0] + l_d[1] * l_d[1] + l_d[2] * l_d[2]);
-}
-
-double bezier_length(const bezier_t& in_b) {
-  double l_sum{};
-  for (std::size_t i = 0; i < k_gauss_node_count; ++i) {
-    const auto l_t = 0.5 * (k_gauss_abscissae[i] + 1.0);
-    l_sum += k_gauss_weights[i] * bezier_speed(in_b, l_t);
-  }
-  return 0.5 * l_sum;
-}
+point_t de_boor_evaluate(const std::vector<point_t>& in_cvs, float_t in_u, const std::vector<float_t>& in_knots);
 
 std::vector<float_t> make_export_knots(std::size_t in_count) {
   const auto l_span = in_count > 3 ? in_count - 3 : 0;
@@ -121,23 +79,56 @@ std::vector<float_t> make_export_knots(std::size_t in_count) {
   return l_knots;
 }
 
-float_t basis_value(std::size_t in_index, std::size_t in_degree, float_t in_u, const std::vector<float_t>& in_knots) {
-  if (in_degree == 0) {
-    const auto l_inside = in_knots[in_index] <= in_u && in_u < in_knots[in_index + 1];
-    const auto l_last   = in_u >= in_knots.back() && in_knots[in_index] <= in_u && in_u <= in_knots[in_index + 1];
-    return (l_inside || l_last) ? 1.f : 0.f;
+std::size_t find_span(std::size_t in_count, std::size_t in_degree, float_t in_u, const std::vector<float_t>& in_knots) {
+  if (in_u >= in_knots[in_count]) return in_count - 1;
+  if (in_u <= in_knots[in_degree]) return in_degree;
+  std::size_t l_lo{in_degree};
+  std::size_t l_hi{in_count};
+  while (l_hi - l_lo > 1) {
+    const auto l_mid = (l_lo + l_hi) / 2;
+    if (in_u < in_knots[l_mid]) {
+      l_hi = l_mid;
+    } else {
+      l_lo = l_mid;
+    }
   }
-  float_t l_value{};
-  if (in_knots[in_index + in_degree] != in_knots[in_index]) {
-    l_value += (in_u - in_knots[in_index]) / (in_knots[in_index + in_degree] - in_knots[in_index]) *
-               basis_value(in_index, in_degree - 1, in_u, in_knots);
+  return l_lo;
+}
+
+point_t de_boor_evaluate(const std::vector<point_t>& in_cvs, float_t in_u, const std::vector<float_t>& in_knots) {
+  constexpr std::size_t l_degree{3};
+  const auto l_count = in_cvs.size();
+  const auto l_span  = find_span(l_count, l_degree, in_u, in_knots);
+  std::array<point_t, 4> l_d{};
+  for (std::size_t j = 0; j <= l_degree; ++j) l_d[j] = in_cvs[j + l_span - l_degree];
+  for (std::size_t r = 1; r <= l_degree; ++r) {
+    for (std::size_t j = l_degree; j >= r; --j) {
+      const auto l_i     = j + l_span - l_degree;
+      const auto l_denom = in_knots[l_i + l_degree + 1 - r] - in_knots[l_i];
+      const auto l_alpha = l_denom == 0.0 ? 0.0 : (in_u - in_knots[l_i]) / l_denom;
+      l_d[j] = point_add(point_scale(l_d[j - 1], 1.0 - l_alpha), point_scale(l_d[j], l_alpha));
+      if (j == r) break;
+    }
   }
-  if (in_knots[in_index + in_degree + 1] != in_knots[in_index + 1]) {
-    l_value += (in_knots[in_index + in_degree + 1] - in_u) /
-               (in_knots[in_index + in_degree + 1] - in_knots[in_index + 1]) *
-               basis_value(in_index + 1, in_degree - 1, in_u, in_knots);
+  return l_d[l_degree];
+}
+
+float_t de_boor_basis(std::size_t in_index, std::size_t in_count, float_t in_u, const std::vector<float_t>& in_knots) {
+  constexpr std::size_t l_degree{3};
+  if (in_u < in_knots[0] || in_u > in_knots[in_count]) return 0.f;
+  const auto l_span = find_span(in_count, l_degree, in_u, in_knots);
+  std::array<float_t, 4> l_d{};
+  for (std::size_t j = 0; j < 4; ++j) l_d[j] = (l_span >= l_degree && l_span - l_degree + j == in_index) ? 1.f : 0.f;
+  for (std::size_t r = 1; r <= l_degree; ++r) {
+    for (std::size_t j = l_degree; j >= r; --j) {
+      const auto l_i     = j + l_span - l_degree;
+      const auto l_denom = in_knots[l_i + l_degree + 1 - r] - in_knots[l_i];
+      const auto l_alpha = l_denom == 0.f ? 0.f : (in_u - in_knots[l_i]) / l_denom;
+      l_d[j]             = (1.f - l_alpha) * l_d[j - 1] + l_alpha * l_d[j];
+      if (j == r) break;
+    }
   }
-  return l_value;
+  return l_d[l_degree];
 }
 
 std::vector<point_t> fit_controls(const std::vector<point_t>& in_points) {
@@ -145,13 +136,14 @@ std::vector<point_t> fit_controls(const std::vector<point_t>& in_points) {
   DOODLE_CHICK(l_n >= 4, "xgen 曲线反解至少需要 4 个型值点, 实际 {}", l_n);
 
   const auto l_knots = make_export_knots(l_n);
-  const auto l_lo    = l_knots[0];
-  const auto l_hi    = l_knots.back() > l_lo ? l_knots.back() : l_lo + 1.f;
+  const auto l_lo    = l_knots[3];
+  const auto l_hi    = l_knots[l_n];
+  DOODLE_CHICK(l_hi > l_lo, "xgen 曲线反解的节点区间无效 [{}, {}]", l_lo, l_hi);
 
   std::vector<std::vector<float_t>> l_matrix(l_n, std::vector<float_t>(l_n, 0.f));
   for (std::size_t j = 0; j < l_n; ++j) {
     const auto l_u = l_lo + (l_hi - l_lo) * static_cast<float_t>(j) / static_cast<float_t>(l_n - 1);
-    for (std::size_t i = 0; i < l_n; ++i) l_matrix[j][i] = basis_value(i, 3, l_u, l_knots);
+    for (std::size_t i = 0; i < l_n; ++i) l_matrix[j][i] = de_boor_basis(i, l_n, l_u, l_knots);
   }
 
   std::vector<point_t> l_controls(l_n);
@@ -171,24 +163,36 @@ std::optional<xgen_curve> xgen_curve::create(std::vector<point_t> in_cvs, const 
   if (!in_opt.enabled() || in_cvs.size() < 4 || in_cvs.size() < in_opt.min_cvs_) return std::nullopt;
 
   xgen_curve l_result{};
-  l_result.cvs_ = std::move(in_cvs);
+  l_result.cvs_   = std::move(in_cvs);
+  l_result.knots_ = make_export_knots(l_result.cvs_.size());
 
   const auto l_segment_count = l_result.cvs_.size() - 3;
   l_result.arc_knots_.resize(l_segment_count + 1, 0.0);
+  constexpr std::size_t l_sub_steps{8};
   for (std::size_t i = 0; i < l_segment_count; ++i) {
-    const auto l_bezier = bezier_of_segment(
-        l_result.cvs_[i], l_result.cvs_[i + 1], l_result.cvs_[i + 2], l_result.cvs_[i + 3]
-    );
-    l_result.arc_knots_[i + 1] = l_result.arc_knots_[i] + bezier_length(l_bezier);
+    double l_length{};
+    auto l_prev = de_boor_evaluate(l_result.cvs_, static_cast<float_t>(i), l_result.knots_);
+    for (std::size_t k = 1; k <= l_sub_steps; ++k) {
+      const auto l_u    = static_cast<float_t>(i) + static_cast<float_t>(k) / static_cast<float_t>(l_sub_steps);
+      const auto l_cur  = de_boor_evaluate(l_result.cvs_, l_u, l_result.knots_);
+      l_length += point_dist(l_prev, l_cur);
+      l_prev = l_cur;
+    }
+    l_result.arc_knots_[i + 1] = l_result.arc_knots_[i] + l_length;
   }
   l_result.length_ = l_result.arc_knots_.back();
 
   if (!(l_result.length_ > 0.0)) return std::nullopt;
 
-  const auto l_count = std::ceil(l_result.length_ / in_opt.arc_step_) + 1.0;
+  const auto l_count     = std::ceil(l_result.length_ / in_opt.arc_step_) + 1.0;
   const auto l_min_count = std::max<std::size_t>(in_opt.min_cvs_, 4);
-  l_result.target_count_ =
-      std::clamp(static_cast<std::size_t>(l_count), l_min_count, std::max(in_opt.max_cvs_, l_min_count));
+  const auto l_max_count = std::max(in_opt.max_cvs_, l_min_count);
+  const auto l_need      = static_cast<std::size_t>(l_count);
+  DOODLE_CHICK(
+      l_need <= l_max_count,
+      "xgen 曲线重采样点数 {} 超过上限 {}, 请增大 -rs 步长(曲线长度 {})", l_need, l_max_count, l_result.length_
+  );
+  l_result.target_count_ = std::clamp(l_need, l_min_count, l_max_count);
   return l_result;
 }
 
@@ -196,23 +200,9 @@ double xgen_curve::arc_length_at(double in_u) const {
   const auto l_segment_count = arc_knots_.size() - 1;
   const auto l_scaled        = std::clamp(in_u, 0.0, static_cast<double>(l_segment_count));
   const auto l_index         = std::min(static_cast<std::size_t>(l_scaled), l_segment_count - 1);
-  const auto l_bezier =
-      bezier_of_segment(cvs_[l_index], cvs_[l_index + 1], cvs_[l_index + 2], cvs_[l_index + 3]);
 
   auto l_t                    = std::clamp(l_scaled - static_cast<double>(l_index), 0.0, 1.0);
-  const auto l_target         = arc_knots_[l_index] + l_t * (arc_knots_[l_index + 1] - arc_knots_[l_index]);
   const auto l_segment_length = arc_knots_[l_index + 1] - arc_knots_[l_index];
-  if (!(l_segment_length > 0.0)) return arc_knots_[l_index];
-
-  for (std::size_t l_iter = 0; l_iter < 8; ++l_iter) {
-    const auto l_current = arc_knots_[l_index] + l_t * l_segment_length;
-    const auto l_error   = l_current - l_target;
-    if (std::abs(l_error) < 1e-12 * std::max(1.0, length_)) break;
-    const auto l_speed = bezier_speed(l_bezier, l_t);
-    if (!(l_speed > 1e-12)) break;
-    const auto l_next = l_t - l_error / l_speed;
-    l_t               = std::clamp(l_next, 0.0, 1.0);
-  }
   return arc_knots_[l_index] + l_t * l_segment_length;
 }
 
@@ -223,22 +213,24 @@ point_t xgen_curve::evaluate(double in_arc_length) const {
   const auto l_index         = l_it == arc_knots_.begin()
                                    ? std::size_t{0}
                                    : std::min(static_cast<std::size_t>(l_it - arc_knots_.begin()) - 1, l_segment_count - 1);
-  const auto l_bezier =
-      bezier_of_segment(cvs_[l_index], cvs_[l_index + 1], cvs_[l_index + 2], cvs_[l_index + 3]);
 
   const auto l_segment_length = arc_knots_[l_index + 1] - arc_knots_[l_index];
   if (!(l_segment_length > 0.0)) return cvs_[l_index];
 
   auto l_t = std::clamp((l_s - arc_knots_[l_index]) / l_segment_length, 0.0, 1.0);
-  for (std::size_t l_iter = 0; l_iter < 8; ++l_iter) {
-    const auto l_current = arc_knots_[l_index] + l_t * l_segment_length;
-    const auto l_error   = l_current - l_s;
-    if (std::abs(l_error) < 1e-12 * std::max(1.0, length_)) break;
-    const auto l_speed = bezier_speed(l_bezier, l_t);
+  for (std::size_t l_iter = 0; l_iter < 16; ++l_iter) {
+    const auto l_u     = static_cast<float_t>(l_index) + static_cast<float_t>(l_t);
+    const auto l_cur   = de_boor_evaluate(cvs_, l_u, knots_);
+    const auto l_probe = arc_knots_[l_index] + l_t * l_segment_length;
+    const auto l_error = l_probe - l_s;
+    if (std::abs(l_error) < 1e-10 * std::max(1.0, length_)) break;
+    const auto l_step_u = 1e-4;
+    const auto l_next   = de_boor_evaluate(cvs_, l_u + static_cast<float_t>(l_step_u), knots_);
+    const auto l_speed  = point_dist(l_cur, l_next) / l_step_u;
     if (!(l_speed > 1e-12)) break;
     l_t = std::clamp(l_t - l_error / l_speed, 0.0, 1.0);
   }
-  return bezier_evaluate(l_bezier, l_t);
+  return de_boor_evaluate(cvs_, static_cast<float_t>(l_index) + static_cast<float_t>(l_t), knots_);
 }
 
 std::vector<point_t> xgen_curve::resample() const {

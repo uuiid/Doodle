@@ -13,8 +13,8 @@ namespace doodle::maya_plug {
 
 struct xgen_curve_refit_option {
   double arc_step_{0.0};
-  std::size_t min_cvs_{2};
-  std::size_t max_cvs_{64};
+  std::size_t min_cvs_{4};
+  std::size_t max_cvs_{128};
   [[nodiscard]] bool enabled() const { return arc_step_ > 0.0; }
 };
 
@@ -30,6 +30,7 @@ class xgen_curve {
 
  private:
   std::vector<point_t> cvs_{};
+  std::vector<double> knots_{};
   std::vector<double> arc_knots_{};
   std::size_t target_count_{};
   double length_{};

@@ -285,8 +285,7 @@ class xgen_alembic_out {
     }
     out_knots.insert(
         out_knots.end(), g_degree + 1, l_span > 0 ? boost::numeric_cast<std::float_t>(l_span) : 0.f
-    );
-  }
+    );  }
 
  public:
   explicit xgen_alembic_out(FSys::path in_path, const MTime& in_begin_time, xgen_curve_refit_option in_refit_opt)
