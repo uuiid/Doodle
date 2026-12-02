@@ -48,3 +48,8 @@ If:
   PathMatch: "script/uePlug/Doodle/Source/.*" # 使用正则表达式匹配整个 legacy_code 目录
 Diagnostics:
   Suppress: "*"
+---
+If:
+  PathMatch: "src/maya_plug_mll/.*" # 使用正则表达式匹配整个 legacy_code 目录
+Diagnostics:
+  Suppress: "*"
