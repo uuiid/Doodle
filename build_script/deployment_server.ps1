@@ -32,7 +32,7 @@ $KitsuCookies = (Get-ItemProperty -Path HKLM:\SOFTWARE\Doodle -Name kitsu_cookie
 
 Invoke-Command -Session $NewSession -ArgumentList $KitsuCookies, $CopyServer -ScriptBlock {
     param ($KitsuCookies, $CopyServer)
-    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+    # Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
     Import-Module -Name "D:\tmp\DbUpgrade.psm1" -Force
     $Target = "D:\kitsu"
     $TargetData = "D:\kitsu_data"
