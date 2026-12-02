@@ -1,6 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/SoftObjectPtr.h"
 
 class UAnimSequence;
 class USkeletalMesh;

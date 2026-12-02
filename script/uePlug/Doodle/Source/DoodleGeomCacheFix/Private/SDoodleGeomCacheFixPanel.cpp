@@ -1,6 +1,7 @@
 #include "SDoodleGeomCacheFixPanel.h"
 
 #include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
 #include "DoodleGeomCacheFixLog.h"
 #include "DoodleGeomCacheFixer.h"
 #include "Engine/SkeletalMesh.h"
@@ -502,7 +503,7 @@ void SDoodleGeomCacheFixPanel::run_all_clicked()
 		{
 			++l_geom_ok;
 			l_summary += FString::Printf(
-				TEXT("\n几何缓存 %s (%d 帧)"), *l_result.geometry_cache_->GetName(), l_result.frame_count_
+				TEXT("\n几何缓存 %s (%d 帧)"), *l_result.geometry_cache_.Get()->GetName(), l_result.frame_count_
 			);
 		}
 		else
@@ -524,7 +525,7 @@ void SDoodleGeomCacheFixPanel::run_all_clicked()
 	if (l_remainder_result.ok_ && l_remainder_result.remainder_mesh_ != nullptr)
 	{
 		l_summary += FString::Printf(
-			TEXT("\n剩余网格体 %s"), *l_remainder_result.remainder_mesh_->GetName()
+			TEXT("\n剩余网格体 %s"), *l_remainder_result.remainder_mesh_.Get()->GetName()
 		);
 	}
 	else
@@ -571,7 +572,7 @@ void SDoodleGeomCacheFixPanel::remainder_clicked()
 	if (l_result.ok_ && l_result.remainder_mesh_ != nullptr)
 	{
 		preview_text_ = FString::Printf(
-			TEXT("已生成剩余网格体: %s\n%s"), *l_result.remainder_mesh_->GetPathName(), *l_result.message_
+			TEXT("已生成剩余网格体: %s\n%s"), *l_result.remainder_mesh_.Get()->GetPathName(), *l_result.message_
 		);
 	}
 	else
