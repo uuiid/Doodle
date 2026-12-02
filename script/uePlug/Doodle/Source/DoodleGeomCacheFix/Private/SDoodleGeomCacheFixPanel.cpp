@@ -5,6 +5,7 @@
 #include "DoodleGeomCacheFixLog.h"
 #include "DoodleGeomCacheFixer.h"
 #include "Engine/SkeletalMesh.h"
+#include "GeometryCache.h"
 #include "Misc/PackageName.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Rendering/SkeletalMeshRenderData.h"
