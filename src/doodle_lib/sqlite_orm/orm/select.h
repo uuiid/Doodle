@@ -11,6 +11,7 @@
 #include "fwd.h"
 #include <concepts>
 #include <fmt/format.h>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -143,6 +144,10 @@ struct DOODLELIB_API select_t : public statement_info_base_t {
   select_t group_by(auto TableColumns::*... in_columns);
 
   std::string to_sql(const session& s, const to_sql_ctx& in_ctx) const override;
+  std::string to_sql_with_column_aliases(
+      const session& s, const to_sql_ctx& in_ctx,
+      const std::function<std::string(const base_column_info_t*)>& in_alias_of
+  ) const;
   void prepare(session& s, const to_sql_ctx& ctx) override;
 
   void collect_bind_variants(bind_value_collector_t& bind_variants) const override;

@@ -234,7 +234,7 @@ auto make_shots_with_tasks_result(const person& in_person, const boost::urls::ur
   // 迁移到 doodle::orm 的查询
   auto l_entity_cte =
       cte("entity_cte", doodle::orm::select(l_sql)
-                            .columns(object<entity>(), object<entity_shot_extend>())
+                            .columns(object<entity>(), object<entity_shot_extend>(), object<project>())
                             .from<entity>()
                             .join<project>(&entity::project_id_, &project::uuid_id_, join_type::inner)
                             .left_outer_join<entity_shot_extend>(&entity_shot_extend::entity_id_, &entity::uuid_id_)
@@ -252,11 +252,9 @@ auto make_shots_with_tasks_result(const person& in_person, const boost::urls::ur
                       .columns(
                           episode->*&entity::uuid_id_, episode->*&entity::name_, sequence->*&entity::uuid_id_,
                           sequence->*&entity::name_, &assignees_table::person_id_, l_entity_cte->object<entity>(),
-                          &project::uuid_id_, &project::name_, l_entity_cte->object<entity_shot_extend>(),
-                          object<task>()
+                          l_entity_cte->object<entity_shot_extend>(), l_entity_cte->object<project>(), object<task>()
                       )
                       .from(l_entity_cte)
-                      .join<project>((*l_entity_cte)->*&entity::project_id_, &project::uuid_id_)
                       .left_outer_join(sequence, (*l_entity_cte)->*&entity::parent_id_, sequence->*&entity::uuid_id_)
                       .left_outer_join(episode, sequence->*&entity::uuid_id_, episode->*&entity::uuid_id_)
                       .left_outer_join<task>((*l_entity_cte)->*&entity::uuid_id_, &task::entity_id_)
@@ -267,13 +265,13 @@ auto make_shots_with_tasks_result(const person& in_person, const boost::urls::ur
 
   // 处理结果：将扁平结构转换为分组的结果
   for (
-      auto&& [l_episode_id, l_episode_name, l_sequence_id, l_sequence_name, l_assignee_id, l_entity, l_project_id, l_project_name, l_shot_extend, l_task] :
+      auto&& [l_episode_id, l_episode_name, l_sequence_id, l_sequence_name, l_assignee_id, l_entity, l_shot_extend, l_project, l_task] :
       l_result()) {
     if (!l_shots_ids.contains(l_entity.uuid_id_)) {
       l_ret.emplace_back(
           shots_with_tasks_result{
-              l_entity, l_episode_id, l_episode_name, l_project_id, l_project_name, l_sequence_id, l_sequence_name,
-              l_shot_extend
+              l_entity, l_episode_id, l_episode_name, l_project.uuid_id_, l_project.name_, l_sequence_id,
+              l_sequence_name, l_shot_extend
           }
       );
       l_shots_ids.emplace(l_entity.uuid_id_, l_ret.size() - 1);

@@ -90,6 +90,72 @@ std::string select_t::to_sql(const session& in_s, const to_sql_ctx& in_ctx) cons
   return l_sql;
 }
 
+std::string select_t::to_sql_with_column_aliases(
+    const session& in_s, const to_sql_ctx& in_ctx,
+    const std::function<std::string(const base_column_info_t*)>& in_alias_of
+) const {
+  auto l_ctx = in_ctx;
+  l_ctx.ctx_ |= to_sql_ctx::select_sql;
+  if (impl_->ctes_) l_ctx.cte_ = impl_->ctes_;
+
+  std::string l_with_sql{};
+  if (l_ctx.cte_ && !l_ctx.cte_->empty()) {
+    std::vector<std::string> l_cte_defs{};
+    for (const auto& l_cte : l_ctx.cte_->ctes_) l_cte_defs.push_back(l_cte->get_definition_sql(in_s, l_ctx));
+    l_with_sql = fmt::format("WITH {} ", fmt::join(l_cte_defs, ", "));
+  }
+
+  std::vector<std::string> l_column_names_str{};
+  for (const auto& column_name_ptr : impl_->column_names_) {
+    auto l_alias = in_alias_of(column_name_ptr.get());
+    auto l_name  = column_name_ptr->get_column_name(in_s, l_ctx);
+    if (l_alias.empty()) {
+      l_column_names_str.push_back(std::move(l_name));
+      continue;
+    }
+    l_column_names_str.push_back(
+        fmt::format("{column} AS {alias}", fmt::arg("column", l_name), fmt::arg("alias", cte_quote_identifier(l_alias)))
+    );
+  }
+
+  std::string l_join_sql;
+  for (const auto& join : impl_->joins_) {
+    l_join_sql += fmt::format(
+        " {} {} {}", join.type_, join.join_table_info_->to_sql(in_s, l_ctx),
+        join.on_condition_->to_sql(in_s, l_ctx)
+    );
+  }
+  std::string l_group_by_sql{};
+  {
+    std::vector<std::string> l_group_by_column_names{};
+    for (const auto& group_by_column : impl_->group_bys_)
+      l_group_by_column_names.push_back(group_by_column->get_column_name(in_s, l_ctx));
+    if (!l_group_by_column_names.empty())
+      l_group_by_sql = fmt::format(" GROUP BY {}", fmt::join(l_group_by_column_names, ", "));
+  }
+  std::string l_order_by_sql{};
+  {
+    std::vector<std::string> l_order_by_column_names{};
+    for (const auto& order_by : impl_->order_bys_) {
+      std::string column_name = order_by.column_info_->get_column_name(in_s, l_ctx);
+      if (!order_by.ascending_) column_name += " DESC";
+      l_order_by_column_names.push_back(std::move(column_name));
+    }
+    if (!l_order_by_column_names.empty())
+      l_order_by_sql = fmt::format(" ORDER BY {}", fmt::join(l_order_by_column_names, ", "));
+  }
+  std::string l_limit_sql = impl_->limit_ ? fmt::format(" LIMIT {}", *impl_->limit_) : "";
+  l_limit_sql += impl_->offset_ ? fmt::format(" OFFSET {}", *impl_->offset_) : "";
+
+  return fmt::format(
+      "{}SELECT {col} FROM {tab} {join} {where} {group_by} {order_by} {limit}", l_with_sql,
+      fmt::arg("col", fmt::join(l_column_names_str, ", ")),
+      fmt::arg("tab", impl_->from_table_name_->to_sql(in_s, l_ctx)), fmt::arg("join", l_join_sql),
+      fmt::arg("where", impl_->wheres_ ? fmt::format("WHERE {}", impl_->wheres_->to_sql(in_s, l_ctx)) : ""),
+      fmt::arg("group_by", l_group_by_sql), fmt::arg("order_by", l_order_by_sql), fmt::arg("limit", l_limit_sql)
+  );
+}
+
 void select_t::collect_bind_variants(bind_value_collector_t& bind_variants) const {
   if (impl_->ctes_)
     for (const auto& l_cte : impl_->ctes_->ctes_) l_cte->collect_bind_variants(bind_variants);

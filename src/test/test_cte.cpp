@@ -15,6 +15,9 @@
 #include <boost/asio/this_coro.hpp>
 #include <boost/asio/use_awaitable.hpp>
 
+#include <cctype>
+#include <string_view>
+
 namespace doodle::http {
 
 namespace {
@@ -65,6 +68,28 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
   co_await boost::asio::dispatch(boost::asio::bind_executor(l_storage.get_strand(), boost::asio::use_awaitable));
 
   auto l_session = l_storage.create_session();
+
+  constexpr std::string_view k_seed_attendance_id_1 = "11111111-1111-4111-8111-111111111101";
+  constexpr std::string_view k_seed_attendance_id_2 = "11111111-1111-4111-8111-111111111102";
+  constexpr std::string_view k_seed_person_id       = "69a8d093-dcab-4890-8f9d-c51ef065d03b";
+
+  const auto l_hex_of = [](std::string_view in_uuid) {
+    std::string l_result{};
+    for (const char l_ch : in_uuid)
+      if (l_ch != '-') l_result.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(l_ch))));
+    return l_result;
+  };
+
+  {
+    auto l_seed_session = l_storage.create_session();
+    l_seed_session.exec(fmt::format(
+        "INSERT OR REPLACE INTO attendance_tab(uuid_id, start_time, end_time, remark, person_id) VALUES"
+        "(X'{}', '2026-01-01 09:00:00', '2026-01-01 18:00:00', 'cte_remark_1', X'{}'),"
+        "(X'{}', '2026-01-02 09:00:00', '2026-01-02 18:00:00', 'cte_remark_2', X'{}')",
+        l_hex_of(k_seed_attendance_id_1), l_hex_of(k_seed_person_id), l_hex_of(k_seed_attendance_id_2),
+        l_hex_of(k_seed_person_id)
+    ));
+  }
 
   auto l_top =
       cte("test_cte_top",
@@ -157,6 +182,48 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
                           .from(l_multi)
                           ()
                           .to_vector<std::tuple<attendance_t, person>>();
+  nlohmann::json l_multi_field_rows = nlohmann::json::array();
+  for (const auto& [l_att, l_person] : l_multi_rows) {
+    nlohmann::json l_item       = nlohmann::json::object();
+    l_item["attendance_id"]     = l_att.uuid_id_;
+    l_item["attendance_person"] = l_att.person_id_;
+    l_item["attendance_remark"] = l_att.remark_;
+    l_item["person_id"]         = l_person.uuid_id_;
+    l_item["person_full_name"]  = l_person.get_full_name();
+    l_multi_field_rows.emplace_back(std::move(l_item));
+  }
+
+  // 两表同名列（uuid_id_ / id_ 等）同时进一个 CTE 后，外层必须按表分别取到各自的值。
+  // 修复前 cte_column_info_t 只生成 "cte"."列名"，同名列全部指向子查询里的第一列，值互相串位。
+  const auto l_multi_raw = select(l_session)
+                               .with(l_multi)
+                               .columns(
+                                   (*l_multi)->*&attendance_t::uuid_id_, (*l_multi)->*&attendance_t::person_id_,
+                                   l_multi->object<person>()
+                               )
+                               .from(l_multi)
+                               ()
+                               .to_vector<std::tuple<uuid, uuid, person>>();
+
+  bool l_multi_attendance_ok = true;
+  bool l_multi_person_ok     = true;
+  bool l_multi_rows_ok       = !l_multi_raw.empty();
+  nlohmann::json l_multi_mismatch = nlohmann::json::array();
+  for (const auto& [l_att_id, l_att_person_id, l_person] : l_multi_raw) {
+    if (l_person.uuid_id_ != l_att_person_id) {
+      l_multi_person_ok = false;
+      nlohmann::json l_item = nlohmann::json::object();
+      l_item["attendance_uuid"]         = l_att_id;
+      l_item["attendance_person_id"]    = l_att_person_id;
+      l_item["decoded_person_uuid"]     = l_person.uuid_id_;
+      l_multi_mismatch.emplace_back(std::move(l_item));
+    }
+    if (l_att_id.is_nil()) l_multi_attendance_ok = false;
+  }
+
+  const auto l_multi_definition_sql = l_multi->get_definition_sql(l_session, to_sql_ctx{});
+  const bool l_multi_has_table_alias = l_multi_definition_sql.find("AS \"attendance_tab_") != std::string::npos &&
+                                       l_multi_definition_sql.find("AS \"person_") != std::string::npos;
 
   auto l_objects2 = select(l_session)
                        .with(l_top2)
@@ -198,8 +265,17 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
   l_result["bound_rows"]  = to_json_array(l_bound_rows);
   l_result["full"]        = to_json_array(l_full);
   l_result["bound_joined_count"] = l_bound_joined.to_vector().size();
-  l_result["multi_count"] = l_multi_rows.size();
-  l_result["count"]       = l_count;
+  l_result["multi_count"]        = l_multi_rows.size();
+  l_result["multi_fields"]       = l_multi_field_rows;
+  l_result["multi_definition_sql"] = l_multi_definition_sql;
+  l_result["assert_multi_cte_aliases_columns"] = l_multi_has_table_alias;
+  l_result["assert_multi_has_rows"]            = l_multi_rows_ok;
+  l_result["assert_multi_attendance_uuid"]     = l_multi_attendance_ok;
+  l_result["assert_multi_person_not_crossed"]  = l_multi_person_ok;
+  l_result["assert_multi_all_passed"] =
+      l_multi_has_table_alias && l_multi_rows_ok && l_multi_attendance_ok && l_multi_person_ok;
+  l_result["multi_mismatch"]                   = l_multi_mismatch;
+  l_result["count"]              = l_count;
   l_result["sql"]         = select(l_session)
                                 .with(l_top, l_top2, l_bound, l_recent)
                                 .columns((*l_top)->*&attendance_t::uuid_id_)
