@@ -79,8 +79,39 @@ npx playwright show-report             # 打开上次的 HTML 报告
 | `socket_io.js` | socket.io 连接与并发连接 |
 | `distributed_work.js` | 分布式工作机 WebSocket 上线与回执 |
 | `face_capture.js` | 面部捕捉（仅 local 路由）：设备 / 前端录制视频上传 / 录制列表与详情 / 视频与动捕曲线下载 / 转码任务 / 推流路由已移除 / 鉴权 |
+| `shots_with_tasks.js` | `GET /api/data/shots/with-tasks`：CTE 分页以镜头为单位、任务分组、episode/sequence 过滤、排序、鉴权 |
 
-### 面部捕捉（`face_capture.js`）
+### 镜头带任务列表（`shots_with_tasks.js`）
+
+`GET /api/data/shots/with-tasks`（`shots.cpp: make_shots_with_tasks_result`）用 CTE 分页：
+实体选择在 `entity_cte` 里完成 `ORDER BY` + `LIMIT/OFFSET`，任务与 assignee 的连接放在外层，
+所以 **`offset`/`limit` 以镜头为单位**，一个镜头挂多少任务都只占一条记录（改动前是按任务行分页）。
+
+用例**自己造数**（`projects` / `entities` / `tasks` / `assignations`），走 `POST /api/doodle/debug/sql`，
+用例结束在 `afterAll` 里按自己的 project 级联删掉，不依赖库里既有数据。要求：
+
+- 服务端必须是 **`doodle_kitsu_supplement_test.exe` 的 `--local` + `--dbPath`**（debug/sql 只在测试 exe 注册，且需要可写磁盘库）；
+- 库里必须已有 `JWT.sub` 对应的 `person` 记录，否则前置检查判 401 → 用例整体 `skip`。
+
+```powershell
+kitsu_server_start -mode local -port 50120 -root E:\\Doodle\\build\\test_root `
+                   -dbPath E:\\Doodle\\build\\test_db\\shots_cte.db
+# 用 kitsu_playwright_test 时把 baseUrl 指到 http://127.0.0.1:50120
+```
+
+> ⚠️ ORM 的 `uuid` 列存的是 **16 字节 BLOB**（`sqlite_stmt.h` 的 `sqlite_statement_binder<uuid>`），
+> 用 SQL 造数时 uuid 必须写成 `X'<32位十六进制>'`。写成 `"...uuid..."` 会被 SQLite 当标识符（错误 28），
+> 写成 `'...uuid...'` 则是 TEXT，与 BLOB 永远比较不相等，接口会静默返回空数组。
+
+**用例按现状断言的已知行为**（不在本次改动范围内，未修）：
+
+1. `episode_id` / `episode_name` 实际返回的是**场次**的值。CTE 里的 `LEFT JOIN entity AS episode ON (sequence."uuid" == episode."uuid")`
+   把 episode 别名绑到了 sequence 自身，传真实的剧集 id 过滤恒为空。
+2. 同一镜头的多个 assignee 会让**任务在 `tasks[]` 里重复出现**（分组循环不按任务去重）。
+3. `person_id` 参数仍被解析但**不再参与过滤**（原先是按任务过滤；CTE 分页后该条件无法停留在 CTE 层，已移除）。
+4. 散镜头（无 `parent_id`）的 `sequence_id` 是 `null`，排序上 NULL 排在最前。
+
+
 
 这些路由**只**注册在 `create_kitsu_local_route()`（`face_capture.h`），生产服务没有，
 所以必须先以 `--local` 拉起服务端，并让它与测试跑在同一台机器上（用例直接往会话目录写文件）。

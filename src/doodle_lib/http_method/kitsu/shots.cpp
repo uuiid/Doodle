@@ -17,6 +17,7 @@
 #include <doodle_lib/http_method/kitsu/kitsu_reg_url.h>
 #include <doodle_lib/http_method/kitsu/kitsu_result.h>
 #include <doodle_lib/sqlite_orm/orm/alias.h>
+#include <doodle_lib/sqlite_orm/orm/cte.h>
 #include <doodle_lib/sqlite_orm/orm/select.h>
 #include <doodle_lib/sqlite_orm/sqlite_database.h>
 
@@ -224,7 +225,6 @@ auto make_shots_with_tasks_result(const person& in_person, const boost::urls::ur
   if (!l_project_id_.is_nil()) l_dynamic_query.add_condition(c(&entity::project_id_) == l_project_id_);
   if (!l_episode_id_.empty()) l_dynamic_query.add_condition(c(episode->*&entity::uuid_id_).in(l_episode_id_));
   if (!l_sequence_id_.empty()) l_dynamic_query.add_condition(c(sequence->*&entity::uuid_id_).in(l_sequence_id_));
-  if (!l_person_id_.empty()) l_dynamic_query.add_condition(c(&assignees_table::person_id_).in(l_person_id_));
   if (!l_entity_type_id_.empty()) l_dynamic_query.add_condition(c(&entity::entity_type_id_).in(l_entity_type_id_));
   if (!in_shot_id_.is_nil()) l_dynamic_query.add_condition(c(&entity::uuid_id_) == in_shot_id_);
 
@@ -234,35 +234,46 @@ auto make_shots_with_tasks_result(const person& in_person, const boost::urls::ur
   auto l_subscriptions_for_user = l_sql.get_person_subscriptions(in_person.uuid_id_, l_project_id_, l_entity_type_id_);
 
   // 迁移到 doodle::orm 的查询
+  auto l_entity_cte =
+      cte("entity_cte", doodle::orm::select(l_sql)
+                            .columns(object<entity>(), object<entity_shot_extend>(), object<project>())
+                            .from<entity>()
+                            .join<project>(&entity::project_id_, &project::uuid_id_, join_type::inner)
+                            .left_outer_join<entity_shot_extend>(&entity_shot_extend::entity_id_, &entity::uuid_id_)
+                            .left_outer_join(sequence, &entity::parent_id_, sequence->*&entity::uuid_id_)
+                            .left_outer_join(episode, sequence->*&entity::uuid_id_, episode->*&entity::uuid_id_)
+                            .where(l_dynamic_query)
+                            .order_by(episode->*&entity::name_, true)
+                            .order_by(sequence->*&entity::name_, true)
+                            .order_by(&entity::name_, true)
+                            .limit(l_limit_)
+                            .offset(l_offset_));
+
   auto l_result = doodle::orm::select(l_sql)
+                      .with(l_entity_cte)
                       .columns(
-                          object<entity>(), object<task>(), episode->*&entity::uuid_id_, episode->*&entity::name_,
-                          sequence->*&entity::uuid_id_, sequence->*&entity::name_, &assignees_table::person_id_,
-                          &project::uuid_id_, &project::name_, object<entity_shot_extend>()
+                          episode->*&entity::uuid_id_, episode->*&entity::name_, sequence->*&entity::uuid_id_,
+                          sequence->*&entity::name_, &assignees_table::person_id_, l_entity_cte->object<entity>(),
+                          l_entity_cte->object<entity_shot_extend>(), l_entity_cte->object<project>(), object<task>()
                       )
-                      .from<entity>()
-                      .join<project>(&entity::project_id_, &project::uuid_id_, join_type::inner)
-                      .left_outer_join<entity_shot_extend>(&entity_shot_extend::entity_id_, &entity::uuid_id_)
-                      .left_outer_join(sequence, &entity::parent_id_, sequence->*&entity::uuid_id_)
+                      .from(l_entity_cte)
+                      .left_outer_join(sequence, (*l_entity_cte)->*&entity::parent_id_, sequence->*&entity::uuid_id_)
                       .left_outer_join(episode, sequence->*&entity::uuid_id_, episode->*&entity::uuid_id_)
-                      .left_outer_join<task>(&task::entity_id_, &entity::uuid_id_)
+                      .left_outer_join<task>((*l_entity_cte)->*&entity::uuid_id_, &task::entity_id_)
                       .left_outer_join<assignees_table>(&assignees_table::task_id_, &task::uuid_id_)
-                      .where(l_dynamic_query)
                       .order_by(episode->*&entity::name_, true)
                       .order_by(sequence->*&entity::name_, true)
-                      .order_by(&entity::name_, true)
-                      .limit(l_limit_)
-                      .offset(l_offset_);
+                      .order_by((*l_entity_cte)->*&entity::name_, true);
 
   // 处理结果：将扁平结构转换为分组的结果
   for (
-      auto&& [l_entity, l_task, l_episode_id, l_episode_name, l_sequence_id, l_sequence_name, l_assignee_id, l_project_id, l_project_name, l_shot_extend] :
+      auto&& [l_episode_id, l_episode_name, l_sequence_id, l_sequence_name, l_assignee_id, l_entity, l_shot_extend, l_project, l_task] :
       l_result()) {
     if (!l_shots_ids.contains(l_entity.uuid_id_)) {
       l_ret.emplace_back(
           shots_with_tasks_result{
-              l_entity, l_episode_id, l_episode_name, l_project_id, l_project_name, l_sequence_id, l_sequence_name,
-              l_shot_extend
+              l_entity, l_episode_id, l_episode_name, l_project.uuid_id_, l_project.name_, l_sequence_id,
+              l_sequence_name, l_shot_extend
           }
       );
       l_shots_ids.emplace(l_entity.uuid_id_, l_ret.size() - 1);
