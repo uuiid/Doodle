@@ -74,6 +74,28 @@ test.describe('列名生成规则', () => {
     }
   });
 
+  test('sum 包裹列名，内层列名继承调用方上下文', () => {
+    expect(payload.sum_column, 'sum_column 缺失').toBeTruthy();
+    // sum_column_info_t 把 ctx 原样传给内层 column_info_t，因此内层列名随上下文变化
+    expect(payload.sum_column.select).toBe('SUM("attendance_tab"."uuid_id")');
+    expect(payload.sum_column.where).toBe('SUM("attendance_tab"."uuid_id")');
+    expect(payload.sum_column.alias).toBe('SUM("uuid_id")');
+    expect(payload.sum_column.insert).toBe('SUM("uuid_id")');
+    for (const [ctx, sql] of Object.entries(payload.sum_column)) {
+      expect(sql, `${ctx} 应以 SUM( 开头`).toMatch(/^SUM\(.+\)$/);
+      expect(sql, `${ctx} 不应出现连续双引号`).not.toContain('""');
+    }
+  });
+
+  test('count 与 sum 都不产生连续双引号', () => {
+    for (const group of ['count_column', 'sum_column']) {
+      for (const [ctx, sql] of Object.entries(payload[group])) {
+        expect(sql, `${group}.${ctx} 应为聚合函数`).toMatch(/^(COUNT|SUM)\(.+\)$/);
+        expect(sql, `${group}.${ctx} 不应出现连续双引号`).not.toContain('""');
+      }
+    }
+  });
+
   test('cte 列在非别名模式使用裸列名', () => {
     for (const [ctx, sql] of Object.entries(payload.cte_column)) {
       expect(sql, `${ctx} 应为 test_cte."uuid_id"`).toBe('test_cte."uuid_id"');
@@ -87,7 +109,7 @@ test.describe('列名生成规则', () => {
   });
 
   test('所有生成的列名都不含连续双引号', () => {
-    const groups = ['column_info_t', 'alias_column', 'count_column', 'cte_column', 'cte_column_aliased'];
+    const groups = ['column_info_t', 'alias_column', 'count_column', 'sum_column', 'cte_column', 'cte_column_aliased'];
     for (const group of groups) {
       for (const [ctx, sql] of Object.entries(payload[group])) {
         expect(sql, `${group}.${ctx} 出现连续双引号: ${sql}`).not.toContain('""');
