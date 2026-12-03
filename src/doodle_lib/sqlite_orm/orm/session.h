@@ -202,16 +202,6 @@ class DOODLELIB_API session {
   const column_info& get_column_info(const table_columns_t& in_column) const {
     return data_->s_->get_column_info(in_column);
   }
-  template <typename T>
-  std::string get_qualified_column_name(auto T::* in_ptr) const {
-    return get_qualified_column_name(table_columns_t{in_ptr});
-  }
-  std::string get_qualified_column_name(const table_columns_t& in_column) const {
-    return fmt::format(
-        R"("{}".{})", get_table_name(in_column.table_type_index_),
-        fmt::format(R"("{}")", get_column_info(in_column).name_)
-    );
-  }
 
   template <typename T>
   const std::vector<column_info>& get_table_columns() const {
