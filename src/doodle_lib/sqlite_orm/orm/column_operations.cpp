@@ -19,7 +19,7 @@ std::string column_of(const session& in_s, const base_column_info_t* in_column, 
   if ((in_ctx.ctx_ & to_sql_ctx::update_sql || in_ctx.ctx_ & to_sql_ctx::insert_sql) &&
       !(in_ctx.ctx_ & to_sql_ctx::where_sql))
     return in_column->get_column_name(in_s);
-  return qualified_column_of(in_s, in_column);
+  return in_column->get_qualified_column_name(in_s);
 }
 
 }  // namespace

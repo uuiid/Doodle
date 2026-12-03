@@ -43,8 +43,8 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_column_name, get) {
 
   l_result["raw_column_name"]   = l_session.get_column_name(&attendance_t::uuid_id_);
   l_result["raw_table_name"]    = l_session.get_table_name<attendance_t>();
-  l_result["qualified_uuid_id"] = qualified_column_of(l_session, &l_uuid_column);
-  l_result["qualified_remark"]  = qualified_column_of(l_session, &l_remark_column);
+  l_result["qualified_uuid_id"] = l_uuid_column.get_qualified_column_name(l_session);
+  l_result["qualified_remark"]  = l_remark_column.get_qualified_column_name(l_session);
   l_result["qualified_person"]  = l_session.get_qualified_column_name(&attendance_t::person_id_);
 
   l_result["column_info_t"] = column_info_t{&attendance_t::uuid_id_}.get_column_name(l_session);
