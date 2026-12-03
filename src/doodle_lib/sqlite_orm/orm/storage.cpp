@@ -62,7 +62,7 @@ std::string table_fts_info::to_sql(session& s, const to_sql_ctx& ctx) const {
   if (content_table_) l_column_sqls.push_back(fmt::format(R"(content='{}')", content_table_->to_sql(s, ctx)));
 
   if (content_rowid_)
-    l_column_sqls.push_back(fmt::format(R"(content_rowid='{}')", content_rowid_->get_column_name(s, ctx)));
+    l_column_sqls.push_back(fmt::format(R"(content_rowid='{}')", content_rowid_->get_column_name(s)));
 
   if (!tokenizer_.empty()) l_column_sqls.push_back(fmt::format(R"(tokenize='{}')", tokenizer_));
   return fmt::format("CREATE VIRTUAL TABLE IF NOT EXISTS {} USING fts5 ({})", name_, fmt::join(l_column_sqls, ", "));
@@ -108,8 +108,8 @@ std::vector<std::string> table_info_base::get_foreign_key_create_sql(session& s,
   for (const auto& fk : foreign_keys_) {
     // 生成约束名称
     auto l_constraint_name = fmt::format(
-        "fk_{}_{}_to_{}_{}", name_, fk.ptr_->get_column_name(s, ctx), fk.ref_table_->to_sql(s, ctx),
-        fk.ref_ptr_->get_column_name(s, ctx)
+        "fk_{}_{}_to_{}_{}", name_, fk.ptr_->get_column_name(s), fk.ref_table_->to_sql(s, ctx),
+        fk.ref_ptr_->get_column_name(s)
     );
     // 清除名称中的 " 字符
     l_constraint_name.erase(
@@ -117,7 +117,7 @@ std::vector<std::string> table_info_base::get_foreign_key_create_sql(session& s,
     );
     std::string l_sql = fmt::format(
         "CONSTRAINT {} FOREIGN KEY({}) REFERENCES {}({}) ON DELETE {} ON UPDATE {}", l_constraint_name,
-        fk.ptr_->get_column_name(s, ctx), fk.ref_table_->to_sql(s, ctx), fk.ref_ptr_->get_column_name(s, ctx),
+        fk.ptr_->get_column_name(s), fk.ref_table_->to_sql(s, ctx), fk.ref_ptr_->get_column_name(s),
         fk.on_delete_, fk.on_update_
     );
     l_sqls.push_back(std::move(l_sql));
@@ -359,7 +359,7 @@ std::string storage::get_table_name(std::type_index in_type_index) const {
   return tables_[l_table_index]->name_;
 }
 
-std::string storage::get_column_name(const table_columns_t& in_column, const to_sql_ctx& ctx) const {
+std::string storage::get_column_name(const table_columns_t& in_column) const {
   return get_column_info(in_column).name_;
 }
 

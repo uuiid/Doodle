@@ -3,6 +3,7 @@
 #include "test_debug_sql.h"
 #include "test_column_name.h"
 #include "test_cte.h"
+#include "test_sql_shape.h"
 #include <doodle_lib/http_method/kitsu.h>
 
 namespace doodle::http {
@@ -15,6 +16,7 @@ http_route_ptr create_test_route() {
   l_route->reg_c<debug_sql>();
   l_route->reg_c<test_cte>();
   l_route->reg_c<test_column_name>();
+  l_route->reg_c<test_sql_shape>();
   return l_route;
 }
 

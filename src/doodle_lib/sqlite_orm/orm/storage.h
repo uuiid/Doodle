@@ -302,8 +302,8 @@ class DOODLELIB_API storage : public boost::noncopyable {
   bool has_reg_table();
 
   template <typename T>
-  std::string get_column_name(auto T::* in_ptr, const to_sql_ctx& ctx) const;
-  std::string get_column_name(const table_columns_t& in_column, const to_sql_ctx& ctx) const;
+  std::string get_column_name(auto T::* in_ptr) const;
+  std::string get_column_name(const table_columns_t& in_column) const;
   const column_info& get_column_info(const table_columns_t& in_column) const;
 
   template <typename T>

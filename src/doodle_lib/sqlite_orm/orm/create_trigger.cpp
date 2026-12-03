@@ -25,7 +25,7 @@ std::string create_trigger_t::to_sql(session& in_s, const to_sql_ctx& ctx) const
   l_ctx.ctx_ |= to_sql_ctx::create_trigger_sql;  // 强制使用 create_trigger_sql 上下文，以确保生成正确的 SQL 片段格式
   std::vector<std::string> l_column_names_str{};
   for (const auto& column_name_ptr : info_->columns_) {
-    l_column_names_str.push_back(column_name_ptr->get_column_name(in_s, ctx));
+    l_column_names_str.push_back(column_name_ptr->get_column_name(in_s));
   }
   auto l_create_trigger_sql = fmt::format(
       "CREATE TRIGGER IF NOT EXISTS {} {} {} {} ON {} BEGIN {}; END;", info_->name_, info_->timing_, info_->event_,

@@ -13,6 +13,17 @@
 
 namespace doodle::orm {
 
+namespace {
+
+std::string column_of(const session& in_s, const base_column_info_t* in_column, const to_sql_ctx& in_ctx) {
+  if ((in_ctx.ctx_ & to_sql_ctx::update_sql || in_ctx.ctx_ & to_sql_ctx::insert_sql) &&
+      !(in_ctx.ctx_ & to_sql_ctx::where_sql))
+    return in_column->get_column_name(in_s);
+  return qualified_column_of(in_s, in_column);
+}
+
+}  // namespace
+
 // operator_compare_t
 operator_compare_t::operator_compare_t() : data_impl_ptr_(std::make_shared<data_impl>()) {}
 
@@ -62,7 +73,7 @@ column_operations::to_str_value_t::to_str_value_t(std::string fmt_str) : fmt_str
 std::string column_operations::to_str_value_t::to_str(
     column_info_ptr& in_ptr, const session& s, const to_sql_ctx& ctx
 ) const {
-  auto l_column_name = in_ptr->get_column_name(s, ctx);
+  auto l_column_name = column_of(s, in_ptr.get(), ctx);
   return fmt::vformat(fmt_str_, fmt::make_format_args(l_column_name));
 }
 
@@ -76,7 +87,7 @@ column_operations::to_str_value_list_t::to_str_value_list_t(std::string fmt_str)
 std::string column_operations::to_str_value_list_t::to_str(
     column_info_ptr& in_ptr, const session& s, const to_sql_ctx& ctx
 ) const {
-  auto l_column_name = in_ptr->get_column_name(s, ctx);
+  auto l_column_name = column_of(s, in_ptr.get(), ctx);
   return fmt::vformat(fmt_str_, fmt::make_format_args(l_column_name));
 }
 
@@ -91,7 +102,7 @@ column_operations::to_str_subquery_t::to_str_subquery_t(std::shared_ptr<select_t
 std::string column_operations::to_str_subquery_t::to_str(
     column_info_ptr& in_ptr, const session& s, const to_sql_ctx& ctx
 ) const {
-  auto l_column_name = in_ptr->get_column_name(s, ctx);
+  auto l_column_name = column_of(s, in_ptr.get(), ctx);
   if (is_not_in_) {
     return fmt::format("{} NOT IN ({})", l_column_name, subquery_ptr_->to_sql(s, ctx));
   } else {
@@ -110,8 +121,8 @@ column_operations::to_str_compare_t::to_str_compare_t(std::string fmt_str, colum
 std::string column_operations::to_str_compare_t::to_str(
     column_info_ptr& in_ptr, const session& s, const to_sql_ctx& ctx
 ) const {
-  auto l_column_name       = in_ptr->get_column_name(s, ctx);
-  auto l_other_column_name = other_column_ptr_->get_column_name(s, ctx);
+  auto l_column_name       = column_of(s, in_ptr.get(), ctx);
+  auto l_other_column_name = column_of(s, other_column_ptr_.get(), ctx);
   return fmt::vformat(fmt_str_, fmt::make_format_args(l_column_name, l_other_column_name));
 }
 
@@ -122,7 +133,7 @@ void column_operations::to_str_compare_t::collect_bind_variants(bind_value_colle
 std::string column_operations::column_to_str::to_str(
     column_info_ptr& in_ptr, const session& s, const to_sql_ctx& ctx
 ) const {
-  auto l_column_name = in_ptr->get_column_name(s, ctx);
+  auto l_column_name = column_of(s, in_ptr.get(), ctx);
   return l_column_name;
 }
 
@@ -157,7 +168,7 @@ column_operations::column_operations(rank_info_t in_rank_column)
 std::string column_operations::to_str_expr_t::to_str(
     column_info_ptr& in_ptr, const session& s, const to_sql_ctx& ctx
 ) const {
-  auto l_column_name = in_ptr->get_column_name(s, ctx);
+  auto l_column_name = column_of(s, in_ptr.get(), ctx);
   auto l_left_str    = left_->to_sql(s, ctx);
   return fmt::vformat(fmt_str_, fmt::make_format_args(l_column_name, l_left_str));
 }

@@ -15,10 +15,10 @@ void set_sum_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out
 }
 }  // namespace
 
-std::string sum_column_info_t::get_column_name(const session& s, const to_sql_ctx& ctx) const {
+std::string sum_column_info_t::get_column_name(const session& s) const {
   if (!column_info_) return "SUM(*)";
 
-  return fmt::format("SUM({})", column_info_->get_column_name(s, ctx));
+  return fmt::format("SUM({})", column_info_->get_column_name(s));
 }
 
 void sum_set_value<std::optional<std::int64_t>>::apply(

@@ -3,19 +3,16 @@
 #include <doodle_lib/sqlite_orm/orm/session.h>
 
 namespace doodle::orm {
-std::string column_info_t::get_column_name(const session& s, const to_sql_ctx& ctx) const {
-  const auto& l_column = s.get_column_info(ptr_);
-  const auto l_table   = s.get_table_name(ptr_.table_type_index_);
+std::string qualified_column_of(const session& in_s, const base_column_info_t* in_column) {
+  const auto* l_plain = dynamic_cast<const column_info_t*>(in_column);
+  if (!l_plain) return in_column->get_column_name(in_s);
+  return fmt::format(
+      R"("{}".{})", in_s.get_table_name(l_plain->ptr_.table_type_index_), l_plain->get_column_name(in_s)
+  );
+}
 
-  if (ctx.ctx_ & to_sql_ctx::alias_sql) return fmt::format(R"("{}")", l_column.name_);
-
-  if ((ctx.ctx_ & to_sql_ctx::insert_sql || ctx.ctx_ & to_sql_ctx::update_sql || ctx.ctx_ & to_sql_ctx::delete_sql) &&
-      !(ctx.ctx_ & to_sql_ctx::where_sql))
-    return fmt::format(R"("{}")", l_column.name_);
-
-  if (ctx.ctx_ & to_sql_ctx::select_sql || ctx.ctx_ & to_sql_ctx::where_sql)
-    return fmt::format(R"("{}"."{}")", l_table, l_column.name_);
-  return fmt::format(R"("{}")", l_column.name_);
+std::string column_info_t::get_column_name(const session& s) const {
+  return fmt::format(R"("{}")", s.get_column_info(ptr_).name_);
 }
 
 // void column_info_t::set_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const {

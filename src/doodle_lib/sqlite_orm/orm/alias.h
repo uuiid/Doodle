@@ -21,7 +21,7 @@ struct DOODLELIB_API alias_column_info_t : public base_column_info_t {
       : ptr_(column_info), table_alias_name_(std::move(table_alias_name)) {}
 
   // 生成 SQL 时，别名列必须包含表别名以避免歧义
-  std::string get_column_name(const session& s, const to_sql_ctx& ctx) const override;
+  std::string get_column_name(const session& s) const override;
   // void set_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const override;
   void set_struct_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const override;
 };
@@ -53,7 +53,7 @@ inline constexpr bool is_alias_t_v = std::is_base_of_v<alias_info_t, std::remove
 // fts5 rank
 
 struct rank_info_t : public base_column_info_t {
-  std::string get_column_name(const session& s, const to_sql_ctx& ctx) const override;
+  std::string get_column_name(const session& s) const override;
   // void set_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const override;
   void set_struct_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const override;
 };
@@ -73,7 +73,7 @@ result_column_info_t<Table, ValueType, alias_column_info_t> old_(ValueType Table
 struct any_column_info_t : public base_column_info_t {
   table_info_base_ptr table_info_ptr_;
   explicit any_column_info_t(std::type_index in_table_index);
-  std::string get_column_name(const session& s, const to_sql_ctx& ctx) const override;
+  std::string get_column_name(const session& s) const override;
   void set_struct_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const override;
 };
 template <typename Table>
@@ -86,7 +86,7 @@ struct rowid_column_info_t : public base_column_info_t {
   explicit rowid_column_info_t(std::type_index in_table_index);
   // 运行时只知道表名的场景
   explicit rowid_column_info_t(std::string in_table_name);
-  std::string get_column_name(const session& s, const to_sql_ctx& ctx) const override;
+  std::string get_column_name(const session& s) const override;
   void set_struct_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const override;
 };
 template <typename Table>

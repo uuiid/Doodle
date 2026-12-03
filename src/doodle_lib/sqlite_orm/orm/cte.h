@@ -79,7 +79,7 @@ struct DOODLELIB_API cte_column_info_t : public base_column_info_t {
   explicit cte_column_info_t(ValueType Table::* in_ptr, std::string in_cte_name, aliased_tag)
       : ptr_(in_ptr), cte_name_(std::move(in_cte_name)), aliased_(true) {}
 
-  std::string get_column_name(const session& s, const to_sql_ctx& ctx) const override;
+  std::string get_column_name(const session& s) const override;
   void set_struct_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const override;
 };
 

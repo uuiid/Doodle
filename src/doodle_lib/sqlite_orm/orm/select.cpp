@@ -48,7 +48,7 @@ std::string select_t::to_sql(const session& in_s, const to_sql_ctx& in_ctx) cons
 
   std::vector<std::string> l_column_names_str{};
   for (const auto& column_name_ptr : impl_->column_names_)
-    l_column_names_str.push_back(column_name_ptr->get_column_name(in_s, l_ctx));
+    l_column_names_str.push_back(qualified_column_of(in_s, column_name_ptr.get()));
 
   std::string l_join_sql;
   for (const auto& join : impl_->joins_) {
@@ -61,7 +61,7 @@ std::string select_t::to_sql(const session& in_s, const to_sql_ctx& in_ctx) cons
   {
     std::vector<std::string> l_group_by_column_names{};
     for (const auto& group_by_column : impl_->group_bys_)
-      l_group_by_column_names.push_back(group_by_column->get_column_name(in_s, l_ctx));
+      l_group_by_column_names.push_back(qualified_column_of(in_s, group_by_column.get()));
     if (!l_group_by_column_names.empty())
       l_group_by_sql = fmt::format(" GROUP BY {}", fmt::join(l_group_by_column_names, ", "));
   }
@@ -70,7 +70,7 @@ std::string select_t::to_sql(const session& in_s, const to_sql_ctx& in_ctx) cons
   {
     std::vector<std::string> l_order_by_column_names{};
     for (const auto& order_by : impl_->order_bys_) {
-      std::string column_name = order_by.column_info_->get_column_name(in_s, l_ctx);
+      std::string column_name = qualified_column_of(in_s, order_by.column_info_.get());
       if (!order_by.ascending_) column_name += " DESC";
       l_order_by_column_names.push_back(std::move(column_name));
     }
@@ -108,7 +108,7 @@ std::string select_t::to_sql_with_column_aliases(
   std::vector<std::string> l_column_names_str{};
   for (const auto& column_name_ptr : impl_->column_names_) {
     auto l_alias = in_alias_of(column_name_ptr.get());
-    auto l_name  = column_name_ptr->get_column_name(in_s, l_ctx);
+    auto l_name  = qualified_column_of(in_s, column_name_ptr.get());
     if (l_alias.empty()) {
       l_column_names_str.push_back(std::move(l_name));
       continue;
@@ -129,7 +129,7 @@ std::string select_t::to_sql_with_column_aliases(
   {
     std::vector<std::string> l_group_by_column_names{};
     for (const auto& group_by_column : impl_->group_bys_)
-      l_group_by_column_names.push_back(group_by_column->get_column_name(in_s, l_ctx));
+      l_group_by_column_names.push_back(qualified_column_of(in_s, group_by_column.get()));
     if (!l_group_by_column_names.empty())
       l_group_by_sql = fmt::format(" GROUP BY {}", fmt::join(l_group_by_column_names, ", "));
   }
@@ -137,7 +137,7 @@ std::string select_t::to_sql_with_column_aliases(
   {
     std::vector<std::string> l_order_by_column_names{};
     for (const auto& order_by : impl_->order_bys_) {
-      std::string column_name = order_by.column_info_->get_column_name(in_s, l_ctx);
+      std::string column_name = qualified_column_of(in_s, order_by.column_info_.get());
       if (!order_by.ascending_) column_name += " DESC";
       l_order_by_column_names.push_back(std::move(column_name));
     }

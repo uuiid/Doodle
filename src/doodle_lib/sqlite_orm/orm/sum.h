@@ -24,7 +24,7 @@ struct DOODLELIB_API sum_column_info_t : public base_column_info_t {
   column_info_ptr column_info_{};
   explicit sum_column_info_t(column_info_ptr in_column) : column_info_(std::move(in_column)) {}
   sum_column_info_t() = default;
-  std::string get_column_name(const session& s, const to_sql_ctx& ctx) const override;
+  std::string get_column_name(const session& s) const override;
   void set_struct_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const override;
 };
 

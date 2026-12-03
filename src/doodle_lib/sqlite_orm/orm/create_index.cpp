@@ -7,7 +7,7 @@ namespace doodle::orm {
 std::string create_index_base_t::to_sql(session& in_s, const to_sql_ctx& ctx) const {
   std::vector<std::string> l_column_names_str{};
   for (const auto& column_name_ptr : info_->column_names_) {
-    l_column_names_str.push_back(column_name_ptr->get_column_name(in_s, ctx));
+    l_column_names_str.push_back(column_name_ptr->get_column_name(in_s));
   }
   if (info_->name_.empty())
     info_->name_ = fmt::format(
@@ -31,7 +31,7 @@ create_index_base_t::index_info create_index_base_t::get_index_info(session& in_
   info.unique_        = info_->unique_;
   info.has_condition_ = static_cast<bool>(info_->on_condition_);
   for (const auto& column_name_ptr : info_->column_names_) {
-    info.column_names_.push_back(column_name_ptr->get_column_name(in_s, ctx));
+    info.column_names_.push_back(column_name_ptr->get_column_name(in_s));
   }
   info.name_ = fmt::format(
       "idx_{}_{}_{}", info.table_name_, fmt::join(info.column_names_, "_"), info.unique_ ? "unique" : "index"

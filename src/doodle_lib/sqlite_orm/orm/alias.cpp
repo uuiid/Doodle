@@ -15,8 +15,8 @@ void alias_info_t::collect_bind_variants(bind_value_collector_t& bind_variants) 
   // 别名表本身不包含绑定值，但它可能包含子查询等复杂结构，未来可以在这里处理
 }
 
-std::string alias_column_info_t::get_column_name(const session& s, const to_sql_ctx& ctx) const {
-  return fmt::format("{}.{}", table_alias_name_, fmt::format(R"("{}")", s.get_column_name(ptr_, ctx)));
+std::string alias_column_info_t::get_column_name(const session& s) const {
+  return fmt::format("{}.{}", table_alias_name_, fmt::format(R"("{}")", s.get_column_name(ptr_)));
 }
 
 // void alias_column_info_t ::set_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const {
@@ -26,15 +26,15 @@ void alias_column_info_t ::set_struct_value(const sqlite_stmt& stmt, int columnI
   ptr_.set_struct_value(stmt, columnIndex, out_value);
 }
 
-std::string rank_info_t::get_column_name(const session& s, const to_sql_ctx& ctx) const { return "rank"; }
+std::string rank_info_t::get_column_name(const session& s) const { return "rank"; }
 // void rank_info_t::set_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const {}
 void rank_info_t::set_struct_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const {}
 
 any_column_info_t::any_column_info_t(std::type_index in_table_index)
     : table_info_ptr_(std::make_shared<table_info_t>(in_table_index)) {}
 
-std::string any_column_info_t::get_column_name(const session& s, const to_sql_ctx& ctx) const {
-  auto l_table_name = table_info_ptr_->to_sql(s, ctx);
+std::string any_column_info_t::get_column_name(const session& s) const {
+  auto l_table_name = table_info_ptr_->to_sql(s, to_sql_ctx{});
   return l_table_name;
 }
 // void any_column_info_t::set_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const {}
@@ -44,8 +44,8 @@ rowid_column_info_t::rowid_column_info_t(std::type_index in_table_index)
     : table_info_ptr_(std::make_shared<table_info_t>(in_table_index)) {}
 rowid_column_info_t::rowid_column_info_t(std::string in_table_name)
     : table_info_ptr_(std::make_shared<table_name_info_t>(std::move(in_table_name))) {}
-std::string rowid_column_info_t::get_column_name(const session& s, const to_sql_ctx& ctx) const {
-  auto l_table_name = table_info_ptr_->to_sql(s, ctx);
+std::string rowid_column_info_t::get_column_name(const session& s) const {
+  auto l_table_name = table_info_ptr_->to_sql(s, to_sql_ctx{});
   return fmt::format("{}.rowid", l_table_name);
 }
 void rowid_column_info_t::set_struct_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const {

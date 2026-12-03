@@ -49,7 +49,7 @@ std::string cte_info_t::column_alias_of(
     const session& s, const to_sql_ctx& ctx, const base_column_info_t* in_column
 ) const {
   const auto l_ptr = column_ptr_of(in_column);
-  return fmt::format("{}_{}", s.get_table_name(l_ptr.table_type_index_), s.get_column_name(l_ptr, to_sql_ctx{}));
+  return fmt::format("{}_{}", s.get_table_name(l_ptr.table_type_index_), s.get_column_name(l_ptr));
 }
 
 table_columns_t cte_info_t::column_ptr_of(const base_column_info_t* in_column) {
@@ -63,10 +63,10 @@ void cte_info_t::collect_bind_variants(bind_value_collector_t& bind_variants) co
   subquery_.collect_bind_variants(bind_variants);
 }
 
-std::string cte_column_info_t::get_column_name(const session& s, const to_sql_ctx& ctx) const {
-  if (!aliased_) return fmt::format("{}.{}", cte_name_, cte_quote_identifier(s.get_column_name(ptr_, ctx)));
+std::string cte_column_info_t::get_column_name(const session& s) const {
+  if (!aliased_) return fmt::format("{}.{}", cte_name_, cte_quote_identifier(s.get_column_name(ptr_)));
   const auto l_alias =
-      column_alias_.empty() ? fmt::format("{}_{}", s.get_table_name(ptr_.table_type_index_), s.get_column_name(ptr_, ctx))
+      column_alias_.empty() ? fmt::format("{}_{}", s.get_table_name(ptr_.table_type_index_), s.get_column_name(ptr_))
                             : column_alias_;
   return fmt::format("{}.{}", cte_name_, cte_quote_identifier(l_alias));
 }

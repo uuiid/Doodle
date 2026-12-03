@@ -49,7 +49,7 @@ std::string insert_t::to_sql(const session& in_s, const to_sql_ctx& in_ctx) cons
 
   std::vector<std::string> l_column_names{};
   for (const auto& col_info_ptr : state_->columns_) {
-    l_column_names.push_back(col_info_ptr->get_column_name(in_s, l_ctx));
+    l_column_names.push_back(col_info_ptr->get_column_name(in_s));
   }
   auto l_sql =
       fmt::format("INSERT INTO {} ({}) VALUES {}", state_->into_table_name_, fmt::join(l_column_names, ", "), l_values);
