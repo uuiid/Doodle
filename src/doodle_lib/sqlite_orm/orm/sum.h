@@ -20,7 +20,7 @@ struct sum_value_type {
 template <typename Column>
 using sum_value_type_t = typename sum_value_type<Column>::type;
 
-struct sum_column_info_t : public base_column_info_t {
+struct DOODLELIB_API sum_column_info_t : public base_column_info_t {
   column_info_ptr column_info_{};
   explicit sum_column_info_t(column_info_ptr in_column) : column_info_(std::move(in_column)) {}
   sum_column_info_t() = default;

@@ -20,8 +20,6 @@
 
 namespace doodle::orm {
 
-DOODLELIB_API std::string cte_normalize_identifier(const std::string& in_name);
-
 inline std::string cte_quote_identifier(const std::string& in_name) {
   std::string l_result{};
   l_result.reserve(in_name.size() + 2);

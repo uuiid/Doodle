@@ -6,6 +6,7 @@ add_executable(
         test_reg.cpp
         test_debug_sql.cpp
         test_cte.cpp
+        test_column_name.cpp
         ${PROJECT_SOURCE_DIR}/src/DoodleExe.manifest
         ${PROJECT_SOURCE_DIR}/src/icon.ico
         ${PROJECT_SOURCE_DIR}/src/win_exe.rc

@@ -16,10 +16,7 @@ void alias_info_t::collect_bind_variants(bind_value_collector_t& bind_variants) 
 }
 
 std::string alias_column_info_t::get_column_name(const session& s, const to_sql_ctx& ctx) const {
-  auto l_ctx = ctx;
-  l_ctx.ctx_ |= to_sql_ctx::alias_sql;  // 强制使用 alias_sql 上下文，以确保生成正确的列名格式
-  auto l_column_name = s.get_column_name(ptr_, l_ctx);
-  return fmt::format("{}.{}", table_alias_name_, l_column_name);
+  return fmt::format("{}.{}", table_alias_name_, fmt::format(R"("{}")", s.get_column_name(ptr_, ctx)));
 }
 
 // void alias_column_info_t ::set_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const {

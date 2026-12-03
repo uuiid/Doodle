@@ -360,22 +360,16 @@ std::string storage::get_table_name(std::type_index in_type_index) const {
 }
 
 std::string storage::get_column_name(const table_columns_t& in_column, const to_sql_ctx& ctx) const {
+  return get_column_info(in_column).name_;
+}
+
+const column_info& storage::get_column_info(const table_columns_t& in_column) const {
   auto l_type_index = in_column.table_type_index_;
   if (!type_to_table_index_.contains(l_type_index)) throw std::runtime_error("Table not found for the given type");
 
   auto l_table_index = type_to_table_index_.at(l_type_index);
   auto& l_table      = static_cast<table_info&>(*tables_[l_table_index]);
-  auto& l_column     = l_table.find_column_info(in_column);
-
-  if (ctx.ctx_ & to_sql_ctx::alias_sql) return fmt::format(R"("{}")", l_column.name_);
-
-  if ((ctx.ctx_ & to_sql_ctx::insert_sql || ctx.ctx_ & to_sql_ctx::update_sql || ctx.ctx_ & to_sql_ctx::delete_sql) &&
-      !(ctx.ctx_ & to_sql_ctx::where_sql))
-    return fmt::format(R"("{}")", l_column.name_);
-
-  if (ctx.ctx_ & to_sql_ctx::select_sql || ctx.ctx_ & to_sql_ctx::where_sql)
-    return fmt::format(R"("{}"."{}")", l_table.name_, l_column.name_);
-  return fmt::format(R"("{}")", l_column.name_);
+  return l_table.find_column_info(in_column);
 }
 
 }  // namespace orm

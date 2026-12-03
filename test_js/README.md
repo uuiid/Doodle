@@ -80,6 +80,7 @@ npx playwright show-report             # 打开上次的 HTML 报告
 | `distributed_work.js` | 分布式工作机 WebSocket 上线与回执 |
 | `face_capture.js` | 面部捕捉（仅 local 路由）：设备 / 前端录制视频上传 / 录制列表与详情 / 视频与动捕曲线下载 / 转码任务 / 推流路由已移除 / 鉴权 |
 | `shots_with_tasks.js` | `GET /api/data/shots/with-tasks`：CTE 分页以镜头为单位、任务分组、episode/sequence 过滤、排序、鉴权 |
+| `column_name.js` | 列名生成规则（测试路由 `GET /api/doodle/test/column-name`）：storage 返回裸列名、各列子类按 `to_sql_ctx` 拼接 |
 
 ### 镜头带任务列表（`shots_with_tasks.js`）
 

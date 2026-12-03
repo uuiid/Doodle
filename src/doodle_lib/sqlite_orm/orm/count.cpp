@@ -6,7 +6,7 @@ namespace doodle::orm {
 std::string count_column_info_t::get_column_name(const session& s, const to_sql_ctx& ctx) const {
   if (!column_infos_) return "COUNT(*)";
 
-  return fmt::format("COUNT({})", s.get_column_name(column_infos_, ctx));
+  return fmt::format("COUNT({})", fmt::format(R"("{}")", s.get_column_name(column_infos_, ctx)));
 }
 
 // void count_column_info_t::set_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const {

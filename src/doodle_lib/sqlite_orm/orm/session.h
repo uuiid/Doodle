@@ -199,6 +199,9 @@ class DOODLELIB_API session {
   std::string get_column_name(const table_columns_t& in_column, const to_sql_ctx& ctx) const {
     return data_->s_->get_column_name(in_column, ctx);
   }
+  const column_info& get_column_info(const table_columns_t& in_column) const {
+    return data_->s_->get_column_info(in_column);
+  }
 
   template <typename T>
   const std::vector<column_info>& get_table_columns() const {
