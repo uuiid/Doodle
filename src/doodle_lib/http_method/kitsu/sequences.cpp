@@ -9,6 +9,9 @@
 #include <doodle_lib/core/socket_io/broadcast.h>
 #include <doodle_lib/http_method/kitsu/kitsu_reg_url.h>
 #include <doodle_lib/http_method/kitsu/kitsu_result.h>
+#include <doodle_lib/sqlite_orm/orm/column_operations.h>
+#include <doodle_lib/sqlite_orm/orm/cte.h>
+#include <doodle_lib/sqlite_orm/orm/select.h>
 #include <doodle_lib/sqlite_orm/sqlite_database.h>
 #include <doodle_lib/sqlite_orm/sqlite_select_data.h>
 
@@ -41,18 +44,27 @@ get_get_entities_and_tasks_select_t get_get_entities_and_tasks_select_t::get(
   if (in_person.role_ == person_role_type::outsource)
     l_where.add_condition(c(&entity::uuid_id_).in(l_outsource_select));
 
-  auto l_rows =
-      select(l_sql)
-          .columns(object<entity>(), object<task>(), object<entity_episode_extend>(), &assignees_table::person_id_)
-          .from<entity>()
-          .left_outer_join<task>(&entity::uuid_id_, &task::entity_id_)
-          .left_outer_join<assignees_table>(&assignees_table::task_id_, &task::uuid_id_)
-          .left_outer_join<entity_episode_extend>(&entity_episode_extend::entity_id_, &entity::uuid_id_)
-          .where(l_where)
-          .order_by(&entity::name_)
-          .offset(in_offset)
-          .limit(in_limit)()
-          .to_vector();
+  auto l_entity_cte =
+      cte("entity_cte", select(l_sql)
+                            .columns(object<entity>(), object<entity_episode_extend>())
+                            .from<entity>()
+                            .left_outer_join<entity_episode_extend>(&entity_episode_extend::entity_id_, &entity::uuid_id_)
+                            .where(l_where)
+                            .order_by(&entity::name_)
+                            .offset(in_offset)
+                            .limit(in_limit));
+
+  auto l_rows = select(l_sql)
+                    .with(l_entity_cte)
+                    .columns(
+                        l_entity_cte->object<entity>(), object<task>(), l_entity_cte->object<entity_episode_extend>(),
+                        &assignees_table::person_id_
+                    )
+                    .from(l_entity_cte)
+                    .left_outer_join<task>((*l_entity_cte)->*&entity::uuid_id_, &task::entity_id_)
+                    .left_outer_join<assignees_table>(&assignees_table::task_id_, &task::uuid_id_)
+                    .order_by((*l_entity_cte)->*&entity::name_)()
+                    .to_vector();
   auto l_cout = select(l_sql)
                     .columns(&entity::parent_id_, count(&entity::parent_id_))
                     .from<entity>()
@@ -211,38 +223,40 @@ auto get_get_entities_and_tasks(
   auto l_sql                    = get_sqlite_database();
   auto l_subscriptions_for_user = l_sql.get_person_subscriptions(in_person, in_project_id, in_entity_type_id);
 
-  std::map<uuid, sequences_with_tasks_result> l_entities_and_tasks_map{};
+  std::vector<sequences_with_tasks_result> l_entities_and_tasks{};
+  std::map<uuid, std::size_t> l_entity_index{};
   std::map<uuid, std::size_t> l_task_id_set{};
   for (auto&& [l_entity, l_task, l_episode_extend, l_person_id] : l_row.entity_and_task_and_person_id_) {
-    if (!l_entities_and_tasks_map.contains(l_entity.uuid_id_)) {
-      l_entities_and_tasks_map.emplace(l_entity.uuid_id_, sequences_with_tasks_result{l_entity, l_episode_extend});
+    if (!l_entity_index.contains(l_entity.uuid_id_)) {
+      l_entities_and_tasks.emplace_back(sequences_with_tasks_result{l_entity, l_episode_extend});
+      l_entity_index.emplace(l_entity.uuid_id_, l_entities_and_tasks.size() - 1);
     }
+    auto& l_sequence = l_entities_and_tasks[l_entity_index.at(l_entity.uuid_id_)];
     if (!l_task.uuid_id_.is_nil()) {
       if (!l_task_id_set.contains(l_task.uuid_id_)) {
-        l_entities_and_tasks_map[l_entity.uuid_id_].tasks_.emplace_back(
+        l_sequence.tasks_.emplace_back(
             sequences_with_tasks_result::task_t{
                 l_task,
                 l_subscriptions_for_user.contains(l_task.uuid_id_),
             }
         );
-        l_task_id_set.emplace(l_task.uuid_id_, l_entities_and_tasks_map[l_entity.uuid_id_].tasks_.size() - 1);
+        l_task_id_set.emplace(l_task.uuid_id_, l_sequence.tasks_.size() - 1);
       }
       if (!l_person_id.is_nil())
-        l_entities_and_tasks_map[l_entity.uuid_id_].tasks_[l_task_id_set.at(l_task.uuid_id_)].assigners_.emplace_back(
-            l_person_id
-        );
+        l_sequence.tasks_[l_task_id_set.at(l_task.uuid_id_)].assigners_.emplace_back(l_person_id);
     }
   }
   for (auto&& [l_entity_id, l_count] : l_row.sequence_and_cout_) {
-    if (!l_entities_and_tasks_map.contains(l_entity_id)) continue;
-    l_entities_and_tasks_map[l_entity_id].shot_count_ = l_count;
+    if (!l_entity_index.contains(l_entity_id)) continue;
+    l_entities_and_tasks[l_entity_index.at(l_entity_id)].shot_count_ = l_count;
   }
-  l_ret = l_entities_and_tasks_map | ranges::views::values | ranges::to_vector;
+  const auto l_entity_count = l_entities_and_tasks.size();
+  l_ret                     = std::move(l_entities_and_tasks);
   SPDLOG_LOGGER_INFO(
       g_logger_ctrl().get_http(),
       "用户 {}({}) 获取项目 {} 实体类型 {} 的实体列表, 实体数量 {}, 任务数量 {}, offset {}, limit {}", in_person.email_,
-      in_person.get_full_name(), in_project_id, in_entity_type_id, l_entities_and_tasks_map.size(),
-      l_task_id_set.size(), in_offset, in_limit
+      in_person.get_full_name(), in_project_id, in_entity_type_id, l_entity_count, l_task_id_set.size(), in_offset,
+      in_limit
   );
   return l_ret;
 }
