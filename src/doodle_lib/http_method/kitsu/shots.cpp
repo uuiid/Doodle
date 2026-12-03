@@ -234,7 +234,11 @@ auto make_shots_with_tasks_result(const person& in_person, const boost::urls::ur
   // 迁移到 doodle::orm 的查询
   auto l_entity_cte =
       cte("entity_cte", doodle::orm::select(l_sql)
-                            .columns(object<entity>(), object<entity_shot_extend>(), object<project>())
+                            .columns(
+                                object<entity>(), object<entity_shot_extend>(), object<project>(),
+                                sequence->*&entity::uuid_id_, sequence->*&entity::name_, episode->*&entity::uuid_id_,
+                                episode->*&entity::name_
+                            )
                             .from<entity>()
                             .join<project>(&entity::project_id_, &project::uuid_id_, join_type::inner)
                             .left_outer_join<entity_shot_extend>(&entity_shot_extend::entity_id_, &entity::uuid_id_)
@@ -250,17 +254,18 @@ auto make_shots_with_tasks_result(const person& in_person, const boost::urls::ur
   auto l_result = doodle::orm::select(l_sql)
                       .with(l_entity_cte)
                       .columns(
-                          episode->*&entity::uuid_id_, episode->*&entity::name_, sequence->*&entity::uuid_id_,
-                          sequence->*&entity::name_, &assignees_table::person_id_, l_entity_cte->object<entity>(),
+                          l_entity_cte->alias_column(episode, &entity::uuid_id_),
+                          l_entity_cte->alias_column(episode, &entity::name_),
+                          l_entity_cte->alias_column(sequence, &entity::uuid_id_),
+                          l_entity_cte->alias_column(sequence, &entity::name_),
+                          &assignees_table::person_id_, l_entity_cte->object<entity>(),
                           l_entity_cte->object<entity_shot_extend>(), l_entity_cte->object<project>(), object<task>()
                       )
                       .from(l_entity_cte)
-                      .left_outer_join(sequence, (*l_entity_cte)->*&entity::parent_id_, sequence->*&entity::uuid_id_)
-                      .left_outer_join(episode, sequence->*&entity::uuid_id_, episode->*&entity::uuid_id_)
                       .left_outer_join<task>((*l_entity_cte)->*&entity::uuid_id_, &task::entity_id_)
                       .left_outer_join<assignees_table>(&assignees_table::task_id_, &task::uuid_id_)
-                      .order_by(episode->*&entity::name_, true)
-                      .order_by(sequence->*&entity::name_, true)
+                      .order_by(l_entity_cte->alias_column(episode, &entity::name_), true)
+                      .order_by(l_entity_cte->alias_column(sequence, &entity::name_), true)
                       .order_by((*l_entity_cte)->*&entity::name_, true);
 
   // 处理结果：将扁平结构转换为分组的结果

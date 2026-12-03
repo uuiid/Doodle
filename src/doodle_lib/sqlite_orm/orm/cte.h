@@ -58,10 +58,12 @@ struct class_attr_type<cte_object_t<Table>> {
 
 struct DOODLELIB_API cte_column_info_t : public base_column_info_t {
   struct aliased_tag {};
+  struct table_alias_tag {};
 
   table_columns_t ptr_{};
   std::string cte_name_;
   std::string column_alias_;
+  std::string table_alias_;
   bool aliased_{false};
 
   cte_column_info_t() = default;
@@ -78,6 +80,12 @@ struct DOODLELIB_API cte_column_info_t : public base_column_info_t {
   template <typename Table, typename ValueType>
   explicit cte_column_info_t(ValueType Table::* in_ptr, std::string in_cte_name, aliased_tag)
       : ptr_(in_ptr), cte_name_(std::move(in_cte_name)), aliased_(true) {}
+  template <typename Table, typename ValueType>
+  explicit cte_column_info_t(ValueType Table::* in_ptr, std::string in_cte_name, std::string in_table_alias, table_alias_tag)
+      : ptr_(in_ptr),
+        cte_name_(std::move(in_cte_name)),
+        table_alias_(std::move(in_table_alias)),
+        aliased_(true) {}
 
   std::string get_column_name(const session& s) const override;
   void set_struct_value(const sqlite_stmt& stmt, int columnIndex, const std::any& out_value) const override;
@@ -118,6 +126,20 @@ struct DOODLELIB_API cte_info_t : public table_info_base_t, public std::enable_s
     return cte_object_t<Table>{name_, shared_from_this()};
   }
 
+  template <typename Table, typename ValueType>
+  result_column_info_t<Table, ValueType, cte_column_info_t> alias_column(
+      const alias_info_t& in_table_alias, ValueType Table::* in_column
+  ) {
+    check_name();
+    if (in_table_alias.table_type_index_ != std::type_index{typeid(Table)})
+      throw sqlite_orm_exception{
+          fmt::format("CTE {} 的别名列类型不匹配: 别名表是 {}, 列属于 {}", name_, in_table_alias.table_name_, typeid(Table).name())
+      };
+    return result_column_info_t<Table, ValueType, cte_column_info_t>{
+        in_column, name_, in_table_alias.table_name_, cte_column_info_t::table_alias_tag{}
+    };
+  }
+
   std::string to_sql(const session& s, const to_sql_ctx& ctx) const override;
   std::string get_definition_sql(const session& s, const to_sql_ctx& ctx) const;
   void collect_bind_variants(bind_value_collector_t& bind_variants) const override;
@@ -144,6 +166,7 @@ std::vector<std::shared_ptr<base_column_info_t>> cte_info_t::get_columns(
   auto l_alias_ctx      = ctx;
   l_alias_ctx.ctx_ |= to_sql_ctx::alias_sql;
   for (const auto& l_column : subquery_.result_columns()) {
+    if (dynamic_cast<const alias_column_info_t*>(l_column.get())) continue;
     const auto l_ptr = column_ptr_of(l_column.get());
     if (l_ptr.table_type_index_ != l_want) continue;
     l_result.push_back(

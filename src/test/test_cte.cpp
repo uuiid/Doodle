@@ -225,6 +225,48 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
   const bool l_multi_has_table_alias = l_multi_definition_sql.find("AS \"attendance_tab_") != std::string::npos &&
                                        l_multi_definition_sql.find("AS \"person_") != std::string::npos;
 
+  // 同一张表以两个别名进入同一个 CTE，外层必须能分别取到各自的列
+  auto l_sequence = alias<entity>("t_sequence");
+  auto l_episode  = alias<entity>("t_episode");
+  auto l_alias_cte =
+      cte("test_alias_cte", select(l_session)
+                                .columns(
+                                    &entity::uuid_id_, l_sequence->*&entity::name_, l_episode->*&entity::name_
+                                )
+                                .from<entity>()
+                                .left_outer_join(l_sequence, &entity::parent_id_, l_sequence->*&entity::uuid_id_)
+                                .left_outer_join(
+                                    l_episode, l_sequence->*&entity::parent_id_, l_episode->*&entity::uuid_id_
+                                )
+                                .order_by(&entity::name_, true)
+                                .limit(20));
+  const auto l_alias_definition_sql = l_alias_cte->get_definition_sql(l_session, to_sql_ctx{});
+
+  nlohmann::json l_alias_rows = nlohmann::json::array();
+  bool l_alias_rows_ok        = false;
+  std::string l_alias_error{};
+  try {
+    for (const auto& [l_uuid, l_sequence_name, l_episode_name] :
+         select(l_session)
+             .with(l_alias_cte)
+             .columns(
+                 (*l_alias_cte)->*&entity::uuid_id_, l_alias_cte->alias_column(l_sequence, &entity::name_),
+                 l_alias_cte->alias_column(l_episode, &entity::name_)
+             )
+             .from(l_alias_cte)
+             ()
+             .to_vector<std::tuple<uuid, std::string, std::string>>()) {
+      nlohmann::json l_item         = nlohmann::json::object();
+      l_item["uuid"]                = l_uuid;
+      l_item["sequence_name"]       = l_sequence_name;
+      l_item["episode_name"]        = l_episode_name;
+      l_alias_rows.emplace_back(std::move(l_item));
+    }
+    l_alias_rows_ok = true;
+  } catch (const std::exception& e) {
+    l_alias_error = e.what();
+  }
+
   auto l_objects2 = select(l_session)
                        .with(l_top2)
                        .columns(l_top2->object<attendance_t>())
@@ -275,6 +317,13 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_cte, get) {
   l_result["assert_multi_all_passed"] =
       l_multi_has_table_alias && l_multi_rows_ok && l_multi_attendance_ok && l_multi_person_ok;
   l_result["multi_mismatch"]                   = l_multi_mismatch;
+  l_result["alias_cte_definition_sql"]         = l_alias_definition_sql;
+  l_result["alias_rows"]                       = l_alias_rows;
+  l_result["alias_error"]                      = l_alias_error;
+  l_result["assert_alias_rows_ok"]             = l_alias_rows_ok;
+  l_result["assert_alias_two_names"] =
+      l_alias_definition_sql.find("AS \"t_sequence_name\"") != std::string::npos &&
+      l_alias_definition_sql.find("AS \"t_episode_name\"") != std::string::npos;
   l_result["count"]              = l_count;
   l_result["sql"]         = select(l_session)
                                 .with(l_top, l_top2, l_bound, l_recent)
