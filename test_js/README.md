@@ -108,7 +108,7 @@ kitsu_server_start -mode local -port 50120 -root E:\\Doodle\\build\\test_root `
 1. `episode_id` / `episode_name` 实际返回的是**场次**的值。CTE 里的 `LEFT JOIN entity AS episode ON (sequence."uuid" == episode."uuid")`
    把 episode 别名绑到了 sequence 自身，传真实的剧集 id 过滤恒为空。
 2. 同一镜头的多个 assignee 会让**任务在 `tasks[]` 里重复出现**（分组循环不按任务去重）。
-3. `person_id` 参数仍被解析但**不再参与过滤**（原先是按任务过滤；CTE 分页后该条件无法停留在 CTE 层，已移除）。
+3. `person_id` 查询参数与过滤逻辑**已移除**（原先按任务过滤；CTE 分页后该条件无法停留在 CTE 层）。
 4. 散镜头（无 `parent_id`）的 `sequence_id` 是 `null`，排序上 NULL 排在最前。
 
 

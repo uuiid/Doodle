@@ -291,10 +291,10 @@ test.describe('shots with-tasks（CTE 分页）', () => {
     expect(totalTaskCount(episodes)).toBe(0);
   });
 
-  test('GET — person_id 不再参与过滤（参数被接受，返回全量镜头）', async ({ request }) => {
+  test('GET — person_id 参数已移除，传了也不影响结果', async ({ request }) => {
     const all = await requireShots(request, { project_id: ctx.projectId });
-    const filtered = await requireShots(request, { project_id: ctx.projectId, person_id: PERSON_ID });
-    expect(shotNames(filtered).sort()).toEqual(shotNames(all).sort());
+    const withParam = await requireShots(request, { project_id: ctx.projectId, person_id: PERSON_ID });
+    expect(shotNames(withParam).sort()).toEqual(shotNames(all).sort());
   });
 
   test('GET — 结果按 剧集/场次/镜头 名排序', async ({ request }) => {
