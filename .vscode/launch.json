@@ -87,10 +87,10 @@
             "type": "cppvsdbg",
             "request": "launch",
             "program": "C:/Program Files/Autodesk/Maya2024/bin/maya.exe",
-            "args": [
-                "-script",
-                "${workspaceFolder}/build/test_sim_fbx.mel"
-            ],
+            // "args": [
+            //     "-script",
+            //     "${workspaceFolder}/build/test_sim_fbx.mel"
+            // ],
             "stopAtEntry": false,
             "cwd": "${workspaceFolder}/../build/${command:dshSel.getBranchName}/Ninja_RelWithDebInfo/bin",
             "environment": [

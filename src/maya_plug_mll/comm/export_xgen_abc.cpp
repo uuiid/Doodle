@@ -570,16 +570,27 @@ std::string xgen_abc_export::impl::create_render_args(
   }
   FSys::path l_file_path = maya_file_io::get_current_path();
   l_file_path.replace_extension();
-  FSys::path l_geom_file_path{"D:/test_files/test_xgen/cache/alembic/cache.abc"};
+  const auto& l_palette_name = xgutil::stripNameSpace(in_.palette_ptr->name());
+  FSys::path l_geom_file_path = FSys::path{l_file_path.generic_string() + "__" + l_palette_name + ".abc"};
 
   auto l_str = fmt::format(
-      "-debug 1 -warning 1 -stats 1{8}{1} -palette {2} -description {3} -patch {4} -frame {5} "
-      "-file {6}__{2}.xgen -geom {7} -fps {9} -interpolation linear  -motionSamplesLookup 0.0 "
-      "-motionSamplesPlacement 0.0 -world {0};0;0;0;0;{0};0;0;0;0;{0};0;0;0;0;1",
+      "-debug 1 -warning 1 -stats 1{8}{1} -palette {2} -description {3} -patch {4} -frame {5:.6f} "
+      "-file {6}__{2}.xgen -geom {7} -fps {9:.6f} -interpolation linear  -motionSamplesLookup 0.0 "
+      "-motionSamplesPlacement 0.0 -world {0:.6f};0;0;0;0;{0:.6f};0;0;0;0;{0:.6f};0;0;0;0;1",
       l_unit_conv, l_namespace, xgutil::stripNameSpace(in_.palette_ptr->name()), xgutil::stripNameSpace(in_des->name()),
       xgutil::stripNameSpace(in_patch->name()), l_current_frame.as(MTime::uiUnit()), l_file_path, l_geom_file_path,
       !l_namespace.empty() ? " -nameSpace " : "", details::fps()
   );
+
+  {
+    const FSys::path l_xgen_file_path{l_file_path.generic_string() + "__" + l_palette_name + ".xgen"};
+    displayInfo(conv::to_ms(fmt::format("xgen args: {}", l_str)));
+    displayInfo(conv::to_ms(fmt::format(
+        "xgen geom: {} exists={} | file: {} exists={} | unit_conv={}", l_geom_file_path,
+        FSys::exists(l_geom_file_path) ? "yes" : "no", l_xgen_file_path, FSys::exists(l_xgen_file_path) ? "yes" : "no",
+        l_unit_conv
+    )));
+  }
 
   return l_str;
 }
