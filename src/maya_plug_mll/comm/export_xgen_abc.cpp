@@ -634,21 +634,32 @@ MStatus xgen_abc_export::redoIt() {
           );
           continue;
         }
-        auto& l_render_           = l_des_render->face_list_.emplace_back(std::make_unique<xgen_render_face>());
+        auto l_render_            = std::make_unique<xgen_render_face>();
         l_render_->main_render    = std::make_unique<XgenRender>(this, l_des_render->xgen_alembic_out_ptr_, l_ptr);
         auto l_args               = p_i->create_render_args(i, l_des, l_ptr);
-        l_render_->patch_renderer = std::unique_ptr<XGenRenderAPI::PatchRenderer>{
+        l_render_->patch_renderer.reset(
             XGenRenderAPI::PatchRenderer::init(l_render_->main_render.get(), l_args.c_str())
-        };
-        l_render_->parallel_renderer = std::unique_ptr<XGenRenderAPI::ParallelRenderer>{
-            XGenRenderAPI::ParallelRenderer::init(l_render_->patch_renderer.get())
-        };
+        );
+        if (!l_render_->patch_renderer) {
+          displayError(conv::to_ms(fmt::format(
+              "集合 {} 描述 {} patches {} 初始化渲染器失败", i.palette_ptr->name(), l_des->name(), l_path_name
+          )));
+          continue;
+        }
+        l_render_->parallel_renderer.reset(XGenRenderAPI::ParallelRenderer::init(l_render_->patch_renderer.get()));
+        if (!l_render_->parallel_renderer) {
+          displayError(conv::to_ms(fmt::format(
+              "集合 {} 描述 {} patches {} 初始化并行渲染器失败", i.palette_ptr->name(), l_des->name(), l_path_name
+          )));
+          continue;
+        }
         XGenRenderAPI::bbox l_sub_bbox{};
         std::uint32_t l_face_id = -1;
         while (l_render_->patch_renderer->nextFace(l_sub_bbox, l_face_id))
           l_render_->parallel_renderer->enqueue(
               XGenRenderAPI::FaceRenderer::init(l_render_->patch_renderer.get(), l_face_id)
           );
+        l_des_render->face_list_.push_back(std::move(l_render_));
       }
     }
   }
