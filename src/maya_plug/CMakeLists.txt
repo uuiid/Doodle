@@ -35,7 +35,6 @@ target_link_libraries(doodle_maya_lib
         Alembic::Alembic
         Fbx::Fbx-static
         CGAL::CGAL
-        dnacalib::dnacalib
         msgpack-cxx
 )
 
