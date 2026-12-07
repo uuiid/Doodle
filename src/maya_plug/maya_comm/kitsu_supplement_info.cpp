@@ -4,11 +4,18 @@
 
 #include "kitsu_supplement_info.h"
 
+#include <doodle_core/doodle_core.h>
+
 #include <maya_plug/data/maya_conv_str.h>
 #include <maya_plug/data/maya_display.h>
 
+#include <boost/locale.hpp>
+
 #include <Windows.h>
 #include <TlHelp32.h>
+#include <wil/resource.h>
+#include <wil/result.h>
+#include <wil/result_macros.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -36,85 +43,79 @@ struct listener_port_shm_t {
 struct kitsu_supplement_instance_t {
   std::uint32_t pid_{};
   std::uint16_t port_{};
-  std::string exe_path_{};
+  FSys::path exe_path_{};
 };
 
-std::string to_utf8(const std::wstring& in_string) {
-  if (in_string.empty()) return {};
-  const int l_size = WideCharToMultiByte(CP_UTF8, 0, in_string.data(), static_cast<int>(in_string.size()), nullptr, 0, nullptr, nullptr);
-  if (l_size <= 0) return {};
-  std::string l_r(static_cast<std::size_t>(l_size), '\0');
-  WideCharToMultiByte(CP_UTF8, 0, in_string.data(), static_cast<int>(in_string.size()), l_r.data(), l_size, nullptr, nullptr);
-  return l_r;
-}
-
-bool is_kitsu_supplement_exe_path(const std::wstring& in_path) {
-  const auto l_bar = in_path.rfind(L'\\');
-  const std::wstring_view l_name = l_bar == std::wstring::npos ? std::wstring_view{in_path}
-                                                               : std::wstring_view{in_path}.substr(l_bar + 1);
+bool is_kitsu_supplement_exe_path(const FSys::path& in_path) {
+  const std::wstring l_name = in_path.filename().wstring();
   if (l_name.size() != k_exe_file_name.size()) return false;
   return std::equal(l_name.begin(), l_name.end(), k_exe_file_name.begin(), [](wchar_t in_left, wchar_t in_right) {
     return std::towlower(in_left) == std::towlower(in_right);
   });
 }
 
-std::wstring process_image_path(std::uint32_t in_pid) {
-  HANDLE l_handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, in_pid);
-  if (l_handle == nullptr) return {};
+FSys::path process_image_path(std::uint32_t in_pid) {
+  auto l_handle = wil::unique_handle{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, in_pid)};
+  THROW_LAST_ERROR_IF_NULL(l_handle);
   std::wstring l_path(32768, L'\0');
   DWORD l_size = static_cast<DWORD>(l_path.size());
-  const BOOL l_ok = QueryFullProcessImageNameW(l_handle, 0, l_path.data(), &l_size);
-  CloseHandle(l_handle);
-  if (l_ok == FALSE) return {};
+  THROW_IF_WIN32_BOOL_FALSE(QueryFullProcessImageNameW(l_handle.get(), 0, l_path.data(), &l_size));
   l_path.resize(l_size);
-  return l_path;
+  return FSys::path{l_path};
 }
 
 std::vector<std::uint32_t> list_process_ids() {
   std::vector<std::uint32_t> l_r{};
-  HANDLE l_snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  if (l_snap == INVALID_HANDLE_VALUE) return l_r;
+  auto l_snap = wil::unique_handle{CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
+  THROW_LAST_ERROR_IF(l_snap.get() == INVALID_HANDLE_VALUE);
   PROCESSENTRY32W l_entry{};
   l_entry.dwSize = sizeof(PROCESSENTRY32W);
-  for (BOOL l_more = Process32FirstW(l_snap, &l_entry); l_more != FALSE; l_more = Process32NextW(l_snap, &l_entry))
+  for (BOOL l_more = Process32FirstW(l_snap.get(), &l_entry); l_more != FALSE;
+       l_more       = Process32NextW(l_snap.get(), &l_entry))
     l_r.emplace_back(static_cast<std::uint32_t>(l_entry.th32ProcessID));
-  CloseHandle(l_snap);
   std::ranges::sort(l_r);
   return l_r;
 }
 
-bool read_listener_port(std::uint32_t in_pid, std::uint16_t& out_port) {
+std::uint16_t read_listener_port(std::uint32_t in_pid) {
   const std::wstring l_name = std::wstring{k_shm_name_prefix} + std::to_wstring(in_pid);
-  HANDLE l_mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, l_name.c_str());
-  if (l_mapping == nullptr) return false;
-  const auto* l_view = static_cast<const listener_port_shm_t*>(MapViewOfFile(l_mapping, FILE_MAP_READ, 0, 0, sizeof(listener_port_shm_t)));
-  if (l_view == nullptr) {
-    CloseHandle(l_mapping);
-    return false;
-  }
-  listener_port_shm_t l_data{};
-  std::memcpy(&l_data, l_view, sizeof(l_data));
-  UnmapViewOfFile(l_view);
-  CloseHandle(l_mapping);
+  auto l_mapping            = wil::unique_handle{OpenFileMappingW(FILE_MAP_READ, FALSE, l_name.c_str())};
+  THROW_LAST_ERROR_IF_NULL(l_mapping);
+  auto l_view = wil::unique_mapview_ptr<const listener_port_shm_t>{
+      static_cast<const listener_port_shm_t*>(
+          MapViewOfFile(l_mapping.get(), FILE_MAP_READ, 0, 0, sizeof(listener_port_shm_t))
+      )
+  };
+  THROW_LAST_ERROR_IF_NULL(l_view);
 
-  if (l_data.magic_ != k_shm_magic || l_data.version_ != k_shm_version || l_data.port_ == 0) return false;
-  out_port = l_data.port_;
-  return true;
+  listener_port_shm_t l_data{};
+  std::memcpy(&l_data, l_view.get(), sizeof(l_data));
+  THROW_WIN32_IF(
+      ERROR_INVALID_DATA, l_data.magic_ != k_shm_magic || l_data.version_ != k_shm_version || l_data.port_ == 0
+  );
+  return l_data.port_;
 }
 
 std::vector<kitsu_supplement_instance_t> list_kitsu_supplement_instance() {
   std::vector<kitsu_supplement_instance_t> l_r{};
   for (const auto l_pid : list_process_ids()) {
-    const auto l_path = process_image_path(l_pid);
+    FSys::path l_path{};
+    try {
+      l_path = process_image_path(l_pid);
+    } catch (const wil::ResultException&) {
+      continue;
+    }
     if (!is_kitsu_supplement_exe_path(l_path)) continue;
 
     std::uint16_t l_port{};
-    if (!read_listener_port(l_pid, l_port)) {
+    try {
+      l_port = read_listener_port(l_pid);
+    } catch (const wil::ResultException&) {
       display_warning("kitsu_supplement 进程 {} 尚未发布监听端口, 已跳过", l_pid);
       continue;
     }
     l_r.emplace_back(kitsu_supplement_instance_t{
-        .pid_ = l_pid, .port_ = l_port, .exe_path_ = to_utf8(l_path)
+        .pid_ = l_pid, .port_ = l_port, .exe_path_ = std::move(l_path)
     });
   }
   return l_r;
@@ -126,13 +127,20 @@ kitsu_supplement_info::kitsu_supplement_info()  = default;
 kitsu_supplement_info::~kitsu_supplement_info() = default;
 
 MStatus kitsu_supplement_info::doIt(const MArgList& in_list) {
-  const auto l_instances = list_kitsu_supplement_instance();
+  std::vector<kitsu_supplement_instance_t> l_instances{};
+  try {
+    l_instances = list_kitsu_supplement_instance();
+  } catch (const wil::ResultException& in_err) {
+    display_error("枚举 kitsu_supplement 进程失败: {}", in_err.what());
+    return MS::kFailure;
+  }
+
   if (l_instances.size() > 0) {
     MStringArray l_array{};
     for (const auto& l_instance : l_instances) {
       l_array.append(conv::to_ms(std::to_string(l_instance.pid_)));
       l_array.append(conv::to_ms(std::to_string(l_instance.port_)));
-      l_array.append(conv::to_ms(l_instance.exe_path_));
+      l_array.append(conv::to_ms(boost::locale::conv::utf_to_utf<char>(l_instance.exe_path_.wstring())));
     }
     setResult(l_array);
     return MS::kSuccess;
