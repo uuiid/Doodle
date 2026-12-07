@@ -124,7 +124,7 @@ class xgen_alembic_out {
     for (auto j = 0; j < l_size; ++j) {
       const auto& l_pt = (*l_points)[j];
       l_cvs[j]         = {l_pt[0], l_pt[1], l_pt[2]};
-      l_widths[j]      = std::clamp(in_guide.radius(j), 0.0, static_cast<double>(std::numeric_limits<std::float_t>::max()));
+      l_widths[j] = std::clamp(in_guide.radius(j), 0.0, static_cast<double>(std::numeric_limits<std::float_t>::max()));
     }
 
     if (auto l_curve = xgen_curve::create(l_cvs, refit_opt_); l_curve) {
@@ -153,8 +153,7 @@ class xgen_alembic_out {
       guide_curve_data_.knots_.emplace_back(boost::numeric_cast<std::float_t>(j));
     }
     guide_curve_data_.knots_.insert(
-        guide_curve_data_.knots_.end(), g_degree + 1,
-        l_span > 0 ? boost::numeric_cast<std::float_t>(l_span) : 0.f
+        guide_curve_data_.knots_.end(), g_degree + 1, l_span > 0 ? boost::numeric_cast<std::float_t>(l_span) : 0.f
     );
   }
 
@@ -179,8 +178,8 @@ class xgen_alembic_out {
   void open() {
     if (auto l_p = out_path_.parent_path(); !FSys::exists(l_p)) FSys::create_directories(l_p);
     display_info(
-        "检查到帧率 {}({}), 当前帧 {}({})", maya_plug::details::fps(), maya_plug::details::spf(),
-        begin_time_.value(), begin_time_.as(MTime::kSeconds)
+        "检查到帧率 {}({}), 当前帧 {}({})", maya_plug::details::fps(), maya_plug::details::spf(), begin_time_.value(),
+        begin_time_.as(MTime::kSeconds)
     );
     shape_time_sampling_ = std::make_shared<Alembic::AbcCoreAbstract::TimeSampling>(
         maya_plug::details::spf(), begin_time_.as(MTime::kSeconds)
@@ -283,9 +282,8 @@ class xgen_alembic_out {
     for (std::size_t j = 1; j < l_span; ++j) {
       out_knots.emplace_back(boost::numeric_cast<std::float_t>(j));
     }
-    out_knots.insert(
-        out_knots.end(), g_degree + 1, l_span > 0 ? boost::numeric_cast<std::float_t>(l_span) : 0.f
-    );  }
+    out_knots.insert(out_knots.end(), g_degree + 1, l_span > 0 ? boost::numeric_cast<std::float_t>(l_span) : 0.f);
+  }
 
  public:
   explicit xgen_alembic_out(FSys::path in_path, const MTime& in_begin_time, xgen_curve_refit_option in_refit_opt)
@@ -351,11 +349,11 @@ class xgen_alembic_out {
       const auto l_const_width = in_cache->get(PrimitiveCache::ConstantWidth);
 
       // U_XS/V_XS 是 XGen 提供的表面根部 UV（每图元一个值，逐顶点展开）
-      const bool l_has_uv   = in_cache->getSize(PrimitiveCache::U_XS) == l_num_size &&
-                              in_cache->getSize(PrimitiveCache::V_XS) == l_num_size;
-      const auto* l_u       = l_has_uv ? in_cache->get(PrimitiveCache::U_XS) : nullptr;
-      const auto* l_v       = l_has_uv ? in_cache->get(PrimitiveCache::V_XS) : nullptr;
-      const auto* l_face_id = l_has_uv ? in_cache->get(PrimitiveCache::FaceID_XS) : nullptr;
+      const bool l_has_uv      = in_cache->getSize(PrimitiveCache::U_XS) == l_num_size &&
+                                 in_cache->getSize(PrimitiveCache::V_XS) == l_num_size;
+      const auto* l_u          = l_has_uv ? in_cache->get(PrimitiveCache::U_XS) : nullptr;
+      const auto* l_v          = l_has_uv ? in_cache->get(PrimitiveCache::V_XS) : nullptr;
+      const auto* l_face_id    = l_has_uv ? in_cache->get(PrimitiveCache::FaceID_XS) : nullptr;
 
       std::size_t l_index_off{};
       // 逐顶点宽度按曲线顺序紧密排列, 每条曲线 (顶点数 - 2) 个, 因此单独维护一个宽度下标
@@ -398,9 +396,7 @@ class xgen_alembic_out {
           in_patch->evalUV(l_face_id[z], l_u[z], l_v[z], l_u_val, l_v_val);
           l_curve_data.uvs_.insert(
               l_curve_data.uvs_.end(), l_point_count,
-              Alembic::Abc::V2f{
-                  boost::numeric_cast<std::float_t>(l_u_val), boost::numeric_cast<std::float_t>(l_v_val)
-              }
+              Alembic::Abc::V2f{boost::numeric_cast<std::float_t>(l_u_val), boost::numeric_cast<std::float_t>(l_v_val)}
           );
         }
       }
@@ -570,10 +566,10 @@ std::string xgen_abc_export::impl::create_render_args(
   }
   FSys::path l_file_path = maya_file_io::get_current_path();
   l_file_path.replace_extension();
-  const auto& l_palette_name = xgutil::stripNameSpace(in_.palette_ptr->name());
+  const auto& l_palette_name  = xgutil::stripNameSpace(in_.palette_ptr->name());
   FSys::path l_geom_file_path = FSys::path{l_file_path.generic_string() + "__" + l_palette_name + ".abc"};
 
-  auto l_str = fmt::format(
+  auto l_str                  = fmt::format(
       "-debug 1 -warning 1 -stats 1{8}{1} -palette {2} -description {3} -patch {4} -frame {5:.6f} "
       "-file {6}__{2}.xgen -geom {7} -fps {9:.6f} -interpolation linear  -motionSamplesLookup 0.0 "
       "-motionSamplesPlacement 0.0 -world {0:.6f};0;0;0;0;{0:.6f};0;0;0;0;{0:.6f};0;0;0;0;1",
@@ -585,11 +581,15 @@ std::string xgen_abc_export::impl::create_render_args(
   {
     const FSys::path l_xgen_file_path{l_file_path.generic_string() + "__" + l_palette_name + ".xgen"};
     displayInfo(conv::to_ms(fmt::format("xgen args: {}", l_str)));
-    displayInfo(conv::to_ms(fmt::format(
-        "xgen geom: {} exists={} | file: {} exists={} | unit_conv={}", l_geom_file_path,
-        FSys::exists(l_geom_file_path) ? "yes" : "no", l_xgen_file_path, FSys::exists(l_xgen_file_path) ? "yes" : "no",
-        l_unit_conv
-    )));
+    displayInfo(
+        conv::to_ms(
+            fmt::format(
+                "xgen geom: {} exists={} | file: {} exists={} | unit_conv={}", l_geom_file_path,
+                FSys::exists(l_geom_file_path) ? "yes" : "no", l_xgen_file_path,
+                FSys::exists(l_xgen_file_path) ? "yes" : "no", l_unit_conv
+            )
+        )
+    );
   }
 
   return l_str;
@@ -598,6 +598,7 @@ std::string xgen_abc_export::impl::create_render_args(
 struct xgen_render_face {
   std::unique_ptr<XgenRender> main_render{};
   std::unique_ptr<XGenRenderAPI::PatchRenderer> patch_renderer{};
+  std::string arg_{};
   std::unique_ptr<XGenRenderAPI::ParallelRenderer> parallel_renderer{};
 };
 
@@ -645,23 +646,32 @@ MStatus xgen_abc_export::redoIt() {
           );
           continue;
         }
-        auto l_render_            = std::make_unique<xgen_render_face>();
-        l_render_->main_render    = std::make_unique<XgenRender>(this, l_des_render->xgen_alembic_out_ptr_, l_ptr);
-        auto l_args               = p_i->create_render_args(i, l_des, l_ptr);
+        auto l_render_         = std::make_unique<xgen_render_face>();
+        l_render_->main_render = std::make_unique<XgenRender>(this, l_des_render->xgen_alembic_out_ptr_, l_ptr);
+        l_render_->arg_        = p_i->create_render_args(i, l_des, l_ptr);
         l_render_->patch_renderer.reset(
-            XGenRenderAPI::PatchRenderer::init(l_render_->main_render.get(), l_args.c_str())
+            XGenRenderAPI::PatchRenderer::init(l_render_->main_render.get(), l_render_->arg_.c_str())
         );
         if (!l_render_->patch_renderer) {
-          displayError(conv::to_ms(fmt::format(
-              "集合 {} 描述 {} patches {} 初始化渲染器失败", i.palette_ptr->name(), l_des->name(), l_path_name
-          )));
+          displayError(
+              conv::to_ms(
+                  fmt::format(
+                      "集合 {} 描述 {} patches {} 初始化渲染器失败", i.palette_ptr->name(), l_des->name(), l_path_name
+                  )
+              )
+          );
           continue;
         }
         l_render_->parallel_renderer.reset(XGenRenderAPI::ParallelRenderer::init(l_render_->patch_renderer.get()));
         if (!l_render_->parallel_renderer) {
-          displayError(conv::to_ms(fmt::format(
-              "集合 {} 描述 {} patches {} 初始化并行渲染器失败", i.palette_ptr->name(), l_des->name(), l_path_name
-          )));
+          displayError(
+              conv::to_ms(
+                  fmt::format(
+                      "集合 {} 描述 {} patches {} 初始化并行渲染器失败", i.palette_ptr->name(), l_des->name(),
+                      l_path_name
+                  )
+              )
+          );
           continue;
         }
         XGenRenderAPI::bbox l_sub_bbox{};
