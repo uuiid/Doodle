@@ -11,6 +11,7 @@
 #include <maya_plug/maya_comm/face_capture_import.h>
 #include <maya_plug/maya_comm/file_info_edit.h>
 #include <maya_plug/maya_comm/find_duplicate_poly_comm.h>
+#include <maya_plug/maya_comm/kitsu_supplement_info.h>
 #include <maya_plug/maya_comm/open_doodle_main.h>
 #include <maya_plug/maya_comm/ref_file_export.h>
 #include <maya_plug/maya_comm/reference_comm.h>
@@ -43,6 +44,9 @@ MStatus initializePlugin(MObject obj) {
   CHECK_MSTATUS(status);
 
   status = maya_reg->register_command<::doodle::maya_plug::face_capture_import>(k_plugin);
+  CHECK_MSTATUS(status);
+
+  status = maya_reg->register_command<::doodle::maya_plug::kitsu_supplement_info>(k_plugin);
   CHECK_MSTATUS(status);
 
   /// 添加文件编辑命令

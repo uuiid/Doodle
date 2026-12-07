@@ -15,6 +15,7 @@ target_sources(doodle_maya_lib
         export_abc_file.h
         doodle_batch_run.h
         face_capture_import.h
+        kitsu_supplement_info.h
 
         PRIVATE
         afterimage_comm.cpp
@@ -32,4 +33,5 @@ target_sources(doodle_maya_lib
         export_abc_file.cpp
         doodle_batch_run.cpp
         face_capture_import.cpp
+        kitsu_supplement_info.cpp
 )
