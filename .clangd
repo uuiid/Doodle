@@ -15,8 +15,8 @@ CompileFlags:
     - -imsvcC:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/shared
     - -imsvcC:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/um
     - -imsvcC:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/winrt
-    - -imsvcE:/build/Ninja_RelWithDebInfo/vcpkg_installed/x64-windows/include
-    - -imsvcE:/build/Ninja_RelWithDebInfo/vcpkg_installed/x64-windows/include/opencv4
+    - -imsvcE:../build/master/Ninja_RelWithDebInfo/vcpkg_installed/x64-windows/include
+    - -imsvcE:../build/master/Ninja_RelWithDebInfo/vcpkg_installed/x64-windows/include/opencv4
     - /std:c++20
     - -ferror-limit=0
     - -D_HAS_CXX17=1
@@ -37,7 +37,7 @@ CompileFlags:
     - /RTC1
     - /Ob\d*
     - /Od
-  CompilationDatabase: "../build/Ninja_debug"
+  CompilationDatabase: "../build/master/Ninja_debug"
 ---
 If:
   PathMatch: ".*\\.rc$"
@@ -46,10 +46,5 @@ Diagnostics:
 ---
 If:
   PathMatch: "script/uePlug/Doodle/Source/.*" # 使用正则表达式匹配整个 legacy_code 目录
-Diagnostics:
-  Suppress: "*"
----
-If:
-  PathMatch: "src/maya_plug_mll/.*" # 使用正则表达式匹配整个 legacy_code 目录
 Diagnostics:
   Suppress: "*"
