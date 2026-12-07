@@ -43,8 +43,6 @@ namespace doodle {
 
 namespace {
 
-constexpr std::string_view k_curves_file_name{"face_curves.dhfc"};
-
 constexpr std::string_view k_log_file_name{"face_capture_log.json"};
 
 constexpr std::int32_t k_png_compression{3};
@@ -54,18 +52,6 @@ constexpr std::uint32_t k_audio_sample_rate{16000};
 constexpr std::uint16_t k_audio_channels{1};
 
 constexpr std::uint16_t k_audio_bits{16};
-
-FSys::path session_dir_of(const uuid& in_session_id) {
-  return face_capture::capture_session::default_root() / fmt::format("{}", in_session_id);
-}
-
-FSys::path resolve_video(const FSys::path& in_session_dir) {
-  for (const auto& l_name : {"take.mp4", "take.webm"}) {
-    auto l_path = in_session_dir / l_name;
-    if (FSys::exists(l_path)) return l_path;
-  }
-  return {};
-}
 
 bool write_png_frame(const FSys::path& in_dir, std::int32_t in_index, const cv::Mat& in_image) {
   auto l_name = fmt::format("frame_{:0{}d}.png", in_index, face_capture::k_png_digits);
@@ -335,8 +321,8 @@ boost::asio::awaitable<void> face_capture_transcode_arg::run() {
   const auto l_id_str = fmt::format("{}", preview_id_);
   DOODLE_CHICK(!preview_id_.is_nil(), "面部捕捉转码任务缺少 preview_id, 无法确定对应会话");
 
-  const auto l_session_dir = session_dir_of(preview_id_);
-  const auto l_video       = resolve_video(l_session_dir);
+  const auto l_session_dir = face_capture::session_dir_of(preview_id_);
+  const auto l_video       = face_capture::resolve_video(l_session_dir);
   const auto l_frames_dir  = l_session_dir / "frames";
   const auto l_curves_dir  = l_session_dir / "curves";
 
@@ -383,7 +369,7 @@ boost::asio::awaitable<void> face_capture_transcode_arg::run() {
     throw_exception(doodle_error{"UE 面部动捕解算失败: {}; 原因: {}", in_err.what(), l_log_code});
   }
 
-  const auto l_curves = l_curves_dir / std::string{k_curves_file_name};
+  const auto l_curves = l_curves_dir / std::string{face_capture::k_curves_file_name};
   DOODLE_CHICK(
       FSys::exists(l_curves), "UE 解算完成但未生成动捕文件 {}, 日志: {}", l_curves.generic_string(),
       read_log_code(l_curves_dir)

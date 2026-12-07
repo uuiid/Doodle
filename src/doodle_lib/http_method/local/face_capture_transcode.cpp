@@ -44,10 +44,6 @@ namespace {
 
 using uuid_t = boost::uuids::uuid;
 
-FSys::path session_dir_of(const uuid_t& in_session_id) {
-  return face_capture::capture_session::default_root() / fmt::format("{}", in_session_id);
-}
-
 FSys::path transcode_log_path(const uuid_t& in_session_id) {
   return core_set::get_set().get_cache_root() / server_task_info::logger_category /
          fmt::format("{}.log", in_session_id);
@@ -176,10 +172,8 @@ void face_capture_transcode_tasks::finish(const uuid_t& in_preview_id) {
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_transcode, post) {
-  auto l_dir = session_dir_of(session_id_);
-  DOODLE_CHICK_HTTP(
-      FSys::exists(l_dir / "take.mp4") || FSys::exists(l_dir / "take.webm"), not_found, "录制视频不存在"
-  );
+  auto l_dir = face_capture::session_dir_of(session_id_);
+  DOODLE_CHICK_HTTP(face_capture::has_video(l_dir), not_found, "录制视频不存在");
 
   auto l_json = in_handle->get_json();
   DOODLE_CHICK_HTTP(

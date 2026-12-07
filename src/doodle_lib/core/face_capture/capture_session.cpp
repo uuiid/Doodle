@@ -64,6 +64,23 @@ FSys::path capture_session::default_root() {
   return core_set::get_set().get_cache_root(FSys::path{"face_capture"} / "sessions");
 }
 
+FSys::path session_dir_of(const boost::uuids::uuid& in_session_id) {
+  return capture_session::default_root() / fmt::format("{}", in_session_id);
+}
+
+bool has_video(const FSys::path& in_session_dir) {
+  return FSys::exists(in_session_dir / std::string{k_take_mp4_file_name}) ||
+         FSys::exists(in_session_dir / std::string{k_take_webm_file_name});
+}
+
+FSys::path resolve_video(const FSys::path& in_session_dir) {
+  for (const auto& l_name : {k_take_mp4_file_name, k_take_webm_file_name}) {
+    auto l_path = in_session_dir / std::string{l_name};
+    if (FSys::exists(l_path)) return l_path;
+  }
+  return {};
+}
+
 std::string next_recording_name(const FSys::path& in_root) {
   std::size_t l_max_index = 0;
   for (const auto& l_name : used_names_of(in_root)) {
@@ -101,7 +118,7 @@ void write_recording_transcode(const FSys::path& in_session_dir, const std::stri
   auto l_meta              = read_recording_meta(in_session_dir);
   l_meta.transcode_status_ = in_status;
   l_meta.transcode_frames_ = in_frames;
-  l_meta.curves_           = std::string{k_curves_relative_path};
+  l_meta.curves_           = curves_relative_path();
   write_recording_meta(in_session_dir, l_meta);
 }
 

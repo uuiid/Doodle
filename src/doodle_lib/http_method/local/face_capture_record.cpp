@@ -23,26 +23,21 @@ namespace doodle::http::local {
 
 namespace {
 
-FSys::path session_dir_of(const boost::uuids::uuid& in_session_id) {
-  return face_capture::capture_session::default_root() / fmt::to_string(in_session_id);
-}
-
-bool has_video(const FSys::path& in_dir) {
-  return FSys::exists(in_dir / "take.mp4") || FSys::exists(in_dir / "take.webm");
-}
-
 nlohmann::json artifacts_of(const FSys::path& in_dir) {
   auto l_exists        = [&in_dir](std::string_view in_name) { return FSys::exists(in_dir / std::string{in_name}); };
   std::size_t l_frames = 0;
-  if (l_exists("frames")) {
-    for (const auto& l_entry : FSys::directory_iterator{in_dir / "frames"})
+  if (l_exists(face_capture::k_frames_dir_name)) {
+    for (const auto& l_entry : FSys::directory_iterator{in_dir / std::string{face_capture::k_frames_dir_name}})
       if (l_entry.path().extension() == ".png") ++l_frames;
   }
   return nlohmann::json{
-      {"take_mp4", l_exists("take.mp4")},
-      {"take_webm", l_exists("take.webm")},
+      {"take_mp4", l_exists(face_capture::k_take_mp4_file_name)},
+      {"take_webm", l_exists(face_capture::k_take_webm_file_name)},
       {"frames", l_frames},
-      {"curves", FSys::exists(in_dir / "curves" / "face_curves.dhfc")}
+      {"curves",
+       FSys::exists(
+           in_dir / std::string{face_capture::k_curves_dir_name} / std::string{face_capture::k_curves_file_name}
+       )}
   };
 }
 
@@ -71,7 +66,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recordings, get) {
   if (FSys::exists(l_root)) {
     for (const auto& l_entry : FSys::directory_iterator{l_root}) {
       if (!l_entry.is_directory()) continue;
-      if (!has_video(l_entry.path())) continue;
+      if (!face_capture::has_video(l_entry.path())) continue;
       auto l_json          = recording_json(l_entry.path());
       l_json["session_id"] = l_entry.path().filename().string();
       l_list.emplace_back(std::move(l_json));
@@ -113,7 +108,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recording_upload, post) {
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recording, patch) {
-  auto l_dir = session_dir_of(session_id_);
+  auto l_dir = face_capture::session_dir_of(session_id_);
   DOODLE_CHICK_HTTP(FSys::exists(l_dir), not_found, "会话不存在");
 
   auto l_json = in_handle->get_json();
@@ -135,8 +130,11 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recording, patch) {
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recording, get) {
-  auto l_dir = session_dir_of(session_id_);
-  DOODLE_CHICK_HTTP(has_video(l_dir) || FSys::exists(l_dir / "curves"), not_found, "会话不存在");
+  auto l_dir = face_capture::session_dir_of(session_id_);
+  DOODLE_CHICK_HTTP(
+      face_capture::has_video(l_dir) || FSys::exists(l_dir / std::string{face_capture::k_curves_dir_name}), not_found,
+      "会话不存在"
+  );
 
   auto l_json          = recording_json(l_dir);
   l_json["session_id"] = session_id_;
@@ -147,7 +145,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recording, get) {
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recording, delete_) {
-  auto l_dir = session_dir_of(session_id_);
+  auto l_dir = face_capture::session_dir_of(session_id_);
   DOODLE_CHICK_HTTP(FSys::exists(l_dir), not_found, "会话不存在");
   FSys::remove_all(l_dir);
 
@@ -155,22 +153,20 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recording, delete_) {
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recording_video, get) {
-  auto l_dir  = session_dir_of(session_id_);
-  auto l_path = l_dir / "take.mp4";
-  auto l_mime = std::string{"video/mp4"};
-  if (!FSys::exists(l_path)) {
-    l_path = l_dir / "take.webm";
-    l_mime = "video/webm";
-  }
+  auto l_path = face_capture::resolve_video(face_capture::session_dir_of(session_id_));
   DOODLE_CHICK_HTTP(FSys::exists(l_path), not_found, "录制视频不存在");
+  auto const l_mime = l_path.extension() == ".webm" ? "video/webm" : "video/mp4";
   co_return std::make_unique<http_body_file_t>(l_path, l_mime);
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recording_video, head) { return get(in_handle); }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recording_curves, get) {
-  auto l_path = session_dir_of(session_id_) / "curves" / "face_curves.dhfc";
-  DOODLE_CHICK_HTTP(FSys::exists(l_path), not_found, "face_curves.dhfc 不存在");
+  auto l_path = face_capture::session_dir_of(session_id_) / std::string{face_capture::k_curves_dir_name} /
+                std::string{face_capture::k_curves_file_name};
+  DOODLE_CHICK_HTTP(
+      FSys::exists(l_path), not_found, "{} 不存在", face_capture::k_curves_file_name
+  );
   auto l_body = std::make_unique<http_body_file_t>(l_path, "application/octet-stream");
   l_body->set_attachment(fmt::format("{}.dhfc", session_id_));
   co_return l_body;
