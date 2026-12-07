@@ -78,7 +78,7 @@ npx playwright show-report             # 打开上次的 HTML 报告
 | `animation_train.js` | AI 动画训练（独立端口 `:50024`） |
 | `socket_io.js` | socket.io 连接与并发连接 |
 | `distributed_work.js` | 分布式工作机 WebSocket 上线与回执 |
-| `face_capture.js` | 面部捕捉（仅 local 路由）：设备 / 前端录制视频上传 / 录制列表与详情 / 视频与动捕曲线下载 / 转码任务 / 推流路由已移除 / 鉴权 |
+| `face_capture.js` | 面部捕捉（仅 local 路由）：前端录制视频上传（含自动命名 `录屏_<n>`）/ 录制列表与详情 / 改名 `PATCH` 与 `recording.json` 元数据 / 视频与动捕曲线下载 / 转码任务 / 推流路由已移除 / 鉴权 |
 | `shots_with_tasks.js` | `GET /api/data/shots/with-tasks`：CTE 分页以镜头为单位、任务分组、episode/sequence 过滤、排序、鉴权 |
 | `column_name.js` | 列名生成规则（测试路由 `GET /api/doodle/test/column-name`）：storage 返回裸列名、各列子类按 `to_sql_ctx` 拼接 |
 
@@ -119,8 +119,19 @@ kitsu_server_start -mode local -port 50120 -root E:\\Doodle\\build\\test_root `
 
 **录制模型已改为前端录制 + 上传**：后端不再采集摄像头、不再推流，`align.json` 已删除。
 `/devices`、`/stream`、`POST /recordings`、`POST /recordings/stop` 也已删除，
-用例只断言它们返回 404。`face_capture.js` 共 42 个用例，覆盖已移除路由 / upload /
-recordings / 详情 / 产物下载 / 转码 / 推流路由已移除 / 鉴权八组。
+用例只断言它们返回 404。`face_capture.js` 共 58 个用例，覆盖已移除路由 / upload /
+recordings / 改名与元数据 / 详情 / 产物下载 / 转码 / 推流路由已移除 / 鉴权九组。
+
+**会话名与 `recording.json`**（`core/face_capture/capture_session.cpp`）：每个会话目录有一份
+`recording.json`，结构是 `{"name", "created_at", "transcode": {"status", "frames", "curves"}}`。
+
+- 上传时自动生成 `name` 为 `录屏_<n>`（扫描现存 `recording.json` 取最大 `n` + 1，序号不复用）
+  并写入 `created_at`（`%FT%TZ`，UTC 秒）；`transcode` 段初始为空。
+- `GET /recordings` 与 `GET /recordings/{id}` 都返回 `name` / `created_at`；
+  目录里没有 `recording.json`（历史会话、或测试直接铺目录）时都是空字符串 `""`。
+- `PATCH /recordings/{id}` 只改 `name`：剥除首尾空白、上限 64 字符、不校验重名、
+  不重命名会话目录，也不动 `created_at` / `transcode` 段。缺 `name`、非字符串、
+  纯空白、超长都返回 422，目录不存在返回 404。
 
 > ⚠️ **会话目录必须与 `FACE_CAPTURE_SESSIONS_DIR` 一致**。服务端实际根目录由启动参数
 > `--root` 决定：`doodle_kitsu_supplement_test.exe` 默认落在 `<exe 目录>/test_data`，

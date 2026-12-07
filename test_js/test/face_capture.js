@@ -6,7 +6,7 @@
 //
 //   /api/doodle/local/face_capture/recordings                             GET
 //   /api/doodle/local/face_capture/recordings/upload                       POST
-//   /api/doodle/local/face_capture/recordings/{session_id_}                GET, DELETE
+//   /api/doodle/local/face_capture/recordings/{session_id_}                GET, PATCH, DELETE
 //   /api/doodle/local/face_capture/recordings/{session_id_}/video          GET
 //   /api/doodle/local/face_capture/recordings/{session_id_}/curves         GET
 //   /api/doodle/local/face_capture/recordings/{session_id_}/transcode      GET, POST
@@ -14,6 +14,19 @@
 //   /api/doodle/local/face_capture/transcode                               GET
 //
 // 已删除（用例只断言 404）：`/devices`、`/stream`、`POST /recordings`、`POST /recordings/stop`。
+//
+// ---------------------------------------------------------------------------
+// 会话名与元数据 recording.json
+// ---------------------------------------------------------------------------
+// 每个会话目录有一份 `recording.json`（core/face_capture/capture_session.cpp）：
+//   { "name": "录屏_1", "created_at": "2026-12-07T09:16:25Z",
+//     "transcode": { "status": "", "frames": 0, "curves": "" } }
+// · name 在上传时由 next_recording_name() 生成 `录屏_<n>`（扫描现存 recording.json 取最大 n + 1）；
+// · created_at 上传时写入，格式 %FT%TZ（UTC 秒精度）；
+// · transcode 段由转码作业回写（completed / failed）。
+// GET /recordings 与 GET /recordings/{id} 都会返回 name / created_at，
+// 目录里没有 recording.json 的历史会话返回空串（不是 uuid 兜底）。
+// PATCH /recordings/{id} 只改 name，不重命名目录、不校验重名。
 //
 // ---------------------------------------------------------------------------
 // 录制模型
@@ -198,34 +211,35 @@ test.describe('面部捕捉已移除的路由', () => {
 
 test.describe('面部捕捉上传', () => {
   test('POST /recordings/upload 上传 webm 落盘为 take.webm', async ({ request }) => {
-    const sessionId = await uploadVideo(request, 'take.webm');
+    const { sessionId } = await uploadVideo(request, 'take.webm');
     const dir = sessionDir(sessionId);
     expect(fs.existsSync(path.join(dir, 'take.webm')), '应落盘为 take.webm').to.equal(true);
     expect(fs.existsSync(path.join(dir, 'take.mp4'))).to.equal(false);
   });
 
   test('POST /recordings/upload 上传 mp4 落盘为 take.mp4', async ({ request }) => {
-    const sessionId = await uploadVideo(request, 'take.mp4');
+    const { sessionId } = await uploadVideo(request, 'take.mp4');
     const dir = sessionDir(sessionId);
     expect(fs.existsSync(path.join(dir, 'take.mp4')), '应落盘为 take.mp4').to.equal(true);
   });
 
   test('POST /recordings/upload 上传后出现在会话列表', async ({ request }) => {
-    const sessionId = await uploadVideo(request, 'take.webm');
+    const { sessionId, name } = await uploadVideo(request, 'take.webm');
     const res = await readJson(await request.get(`${FACE_CAPTURE_API}/recordings`, { headers: authCookie() }));
     const entry = res.body.data.find((item) => item.session_id === sessionId);
     expect(entry, '上传的会话应出现在列表里').to.not.equal(undefined);
+    expect(entry.name, '列表里的 name 应与上传返回值一致').to.equal(name);
   });
 
   test('POST /recordings/upload 上传后 video 接口返回对应 Content-Type', async ({ request }) => {
-    const webm = await uploadVideo(request, 'take.webm');
+    const { sessionId: webm } = await uploadVideo(request, 'take.webm');
     const webmRes = await readBuffer(
       await request.fetch(`${FACE_CAPTURE_API}/recordings/${webm}/video`, { headers: authCookie() })
     );
     expect(webmRes.status).to.equal(200);
     expect(webmRes.headers['content-type']).to.equal('video/webm');
 
-    const mp4 = await uploadVideo(request, 'take.mp4');
+    const { sessionId: mp4 } = await uploadVideo(request, 'take.mp4');
     const mp4Res = await readBuffer(
       await request.fetch(`${FACE_CAPTURE_API}/recordings/${mp4}/video`, { headers: authCookie() })
     );
@@ -272,8 +286,10 @@ test.describe('面部捕捉 recordings 列表', () => {
 
     const entry = res.body.data.find((item) => item.session_id === seeded.sessionId);
     expect(entry, '列表里应能找到刚铺进去的会话').to.not.equal(undefined);
-    expect(entry).to.have.all.keys('session_id', 'path');
+    expect(entry).to.have.all.keys('session_id', 'name', 'created_at', 'path');
     expect(entry.session_id).to.equal(seeded.sessionId);
+    expect(entry.name, '直接铺目录、没有 recording.json 的会话 name 为空串').to.equal('');
+    expect(entry.created_at, '没有 recording.json 时 created_at 为空串').to.equal('');
   });
 
   test('GET /recordings 跳过没有视频的目录', async ({ request }) => {
@@ -302,6 +318,17 @@ test.describe('面部捕捉 recordings 列表', () => {
     const res = await readJson(await request.get(`${FACE_CAPTURE_API}/recordings`, { headers: authCookie() }));
     const entry = res.body.data.find((item) => item.session_id === seeded.sessionId);
     expect(entry.session_id).to.equal(path.basename(seeded.dir));
+  });
+
+  test('GET /recordings 多个上传会话的 name 互不相同', async ({ request }) => {
+    const first = await uploadVideo(request, 'take.webm');
+    const second = await uploadVideo(request, 'take.webm');
+    expect(first.name).to.not.equal(second.name);
+
+    const res = await readJson(await request.get(`${FACE_CAPTURE_API}/recordings`, { headers: authCookie() }));
+    const byId = new Map(res.body.data.map((item) => [item.session_id, item.name]));
+    expect(byId.get(first.sessionId)).to.equal(first.name);
+    expect(byId.get(second.sessionId)).to.equal(second.name);
   });
 });
 
@@ -388,6 +415,209 @@ test.describe('面部捕捉 recording 详情', () => {
       await request.delete(`${FACE_CAPTURE_API}/recordings/${NON_EXISTENT_ID}`, { headers: authCookie() })
     );
     expectError(res, 404);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 改名 / recording.json 元数据（face_capture_record.cpp: patch / recording_json）
+// ---------------------------------------------------------------------------
+
+test.describe('面部捕捉改名', () => {
+  test('PATCH /recordings/{id} 改名后详情与列表都返回新名字', async ({ request }) => {
+    const { sessionId, name } = await uploadVideo(request, 'take.webm');
+    const newName = '录屏_改名验证';
+
+    const patched = await readJson(
+      await request.patch(`${FACE_CAPTURE_API}/recordings/${sessionId}`, {
+        headers: authHeader(),
+        data: { name: newName },
+      })
+    );
+    expect(patched.status, JSON.stringify(patched.body)).to.equal(200);
+    expect(patched.body.session_id).to.equal(sessionId);
+    expect(patched.body.name).to.equal(newName);
+    expect(patched.body.path).to.equal(sessionDir(sessionId));
+
+    const detail = await readJson(
+      await request.get(`${FACE_CAPTURE_API}/recordings/${sessionId}`, { headers: authCookie() })
+    );
+    expect(detail.body.name).to.equal(newName);
+
+    const list = await readJson(await request.get(`${FACE_CAPTURE_API}/recordings`, { headers: authCookie() }));
+    expect(list.body.data.find((item) => item.session_id === sessionId).name).to.equal(newName);
+    expect(newName).to.not.equal(name);
+  });
+
+  test('PATCH /recordings/{id} 把名字写进 recording.json 且保留 created_at', async ({ request }) => {
+    const { sessionId } = await uploadVideo(request, 'take.mp4');
+    const metaPath = path.join(sessionDir(sessionId), 'recording.json');
+    expect(fs.existsSync(metaPath), '上传时应已写出 recording.json').to.equal(true);
+
+    const before = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    expect(before, 'recording.json 的顶层字段').to.have.all.keys('name', 'created_at', 'transcode');
+    expect(before.name).to.match(/^录屏_\d+$/);
+    expect(before.created_at, 'created_at 应为 %FT%TZ').to.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    expect(before.transcode, '上传时 transcode 段初始化为空').to.deep.equal({ status: '', frames: 0, curves: '' });
+
+    const res = await readJson(
+      await request.patch(`${FACE_CAPTURE_API}/recordings/${sessionId}`, {
+        headers: authHeader(),
+        data: { name: '改过的名字' },
+      })
+    );
+    expect(res.status, JSON.stringify(res.body)).to.equal(200);
+
+    const after = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    expect(after.name).to.equal('改过的名字');
+    expect(after.created_at, '改名不应改动 created_at').to.equal(before.created_at);
+    expect(after.transcode, '改名不应改动 transcode 段').to.deep.equal(before.transcode);
+  });
+
+  test('PATCH /recordings/{id} 剥除首尾空白', async ({ request }) => {
+    const { sessionId } = await uploadVideo(request, 'take.webm');
+    const res = await readJson(
+      await request.patch(`${FACE_CAPTURE_API}/recordings/${sessionId}`, {
+        headers: authHeader(),
+        data: { name: '  录屏 带 空格  ' },
+      })
+    );
+    expect(res.status, JSON.stringify(res.body)).to.equal(200);
+    expect(res.body.name, '中间的空白保留，首尾剥除').to.equal('录屏 带 空格');
+  });
+
+  test('PATCH /recordings/{id} 缺 name 返回 422', async ({ request }) => {
+    const { sessionId } = await uploadVideo(request, 'take.webm');
+    const res = await readJson(
+      await request.patch(`${FACE_CAPTURE_API}/recordings/${sessionId}`, {
+        headers: authHeader(),
+        data: {},
+      })
+    );
+    expectError(res, 422, '缺少 name 或 name 不是字符串');
+  });
+
+  test('PATCH /recordings/{id} name 不是字符串返回 422', async ({ request }) => {
+    const { sessionId } = await uploadVideo(request, 'take.webm');
+    for (const bad of [123, true, null, ['a'], { a: 1 }]) {
+      const res = await readJson(
+        await request.patch(`${FACE_CAPTURE_API}/recordings/${sessionId}`, {
+          headers: authHeader(),
+          data: { name: bad },
+        })
+      );
+      expectError(res, 422, '缺少 name 或 name 不是字符串');
+    }
+  });
+
+  test('PATCH /recordings/{id} 纯空白 name 返回 422', async ({ request }) => {
+    const { sessionId } = await uploadVideo(request, 'take.webm');
+    const res = await readJson(
+      await request.patch(`${FACE_CAPTURE_API}/recordings/${sessionId}`, {
+        headers: authHeader(),
+        data: { name: '   \t\r\n ' },
+      })
+    );
+    expectError(res, 422, 'name 不能为空');
+  });
+
+  test('PATCH /recordings/{id} name 超过 64 字符返回 422', async ({ request }) => {
+    const { sessionId } = await uploadVideo(request, 'take.webm');
+
+    const ok = await readJson(
+      await request.patch(`${FACE_CAPTURE_API}/recordings/${sessionId}`, {
+        headers: authHeader(),
+        data: { name: 'a'.repeat(64) },
+      })
+    );
+    expect(ok.status, '刚好 64 个字符应通过（k_recording_name_max_length）').to.equal(200);
+    expect(ok.body.name).to.equal('a'.repeat(64));
+
+    const tooLong = await readJson(
+      await request.patch(`${FACE_CAPTURE_API}/recordings/${sessionId}`, {
+        headers: authHeader(),
+        data: { name: 'a'.repeat(65) },
+      })
+    );
+    expectError(tooLong, 422, 'name 长度不能超过 64 个字符');
+  });
+
+  test('PATCH /recordings/{id} 长度按剥除空白后计算', async ({ request }) => {
+    const { sessionId } = await uploadVideo(request, 'take.webm');
+    const res = await readJson(
+      await request.patch(`${FACE_CAPTURE_API}/recordings/${sessionId}`, {
+        headers: authHeader(),
+        data: { name: `  ${'a'.repeat(64)}  ` },
+      })
+    );
+    expect(res.status, '64 个字符加首尾空白不应被判超长').to.equal(200);
+    expect(res.body.name).to.equal('a'.repeat(64));
+  });
+
+  test('PATCH /recordings/{id} 会话不存在返回 404', async ({ request }) => {
+    const res = await readJson(
+      await request.patch(`${FACE_CAPTURE_API}/recordings/${NON_EXISTENT_ID}`, {
+        headers: authHeader(),
+        data: { name: '随便' },
+      })
+    );
+    expectError(res, 404, '会话不存在');
+  });
+
+  test('PATCH /recordings/{id} 重名允许', async ({ request }) => {
+    const first = await uploadVideo(request, 'take.webm');
+    const second = await uploadVideo(request, 'take.webm');
+    const sameName = '两个会话同名';
+
+    for (const sessionId of [first.sessionId, second.sessionId]) {
+      const res = await readJson(
+        await request.patch(`${FACE_CAPTURE_API}/recordings/${sessionId}`, {
+          headers: authHeader(),
+          data: { name: sameName },
+        })
+      );
+      expect(res.status, '允许重名').to.equal(200);
+      expect(res.body.name).to.equal(sameName);
+    }
+
+    const list = await readJson(await request.get(`${FACE_CAPTURE_API}/recordings`, { headers: authCookie() }));
+    const named = list.body.data.filter((item) => item.name === sameName).map((item) => item.session_id);
+    expect(named).to.include.members([first.sessionId, second.sessionId]);
+  });
+
+  test('PATCH /recordings/{id} 幂等且不重命名目录', async ({ request }) => {
+    const { sessionId } = await uploadVideo(request, 'take.webm');
+
+    for (let i = 0; i < 2; ++i) {
+      const res = await readJson(
+        await request.patch(`${FACE_CAPTURE_API}/recordings/${sessionId}`, {
+          headers: authHeader(),
+          data: { name: '幂等名字' },
+        })
+      );
+      expect(res.status).to.equal(200);
+      expect(res.body.name).to.equal('幂等名字');
+    }
+    expect(fs.existsSync(sessionDir(sessionId)), '目录名（session_id）不应被改').to.equal(true);
+  });
+
+  test('PATCH /recordings/{id} 给没有 recording.json 的历史会话补名字', async ({ request }) => {
+    const seeded = freshSession({ withCurves: false });
+    expect(fs.existsSync(path.join(seeded.dir, 'recording.json'))).to.equal(false);
+
+    const res = await readJson(
+      await request.patch(`${FACE_CAPTURE_API}/recordings/${seeded.sessionId}`, {
+        headers: authHeader(),
+        data: { name: '历史会话新名字' },
+      })
+    );
+    expect(res.status, JSON.stringify(res.body)).to.equal(200);
+    expect(res.body.name).to.equal('历史会话新名字');
+    expect(res.body.created_at, '历史会话没有 created_at，补写时留空').to.equal('');
+
+    const detail = await readJson(
+      await request.get(`${FACE_CAPTURE_API}/recordings/${seeded.sessionId}`, { headers: authCookie() })
+    );
+    expect(detail.body.name).to.equal('历史会话新名字');
   });
 });
 
@@ -602,7 +832,11 @@ test.describe('面部捕捉转码', () => {
       expectServerTaskInfo(task);
       expect(task.id).to.equal(seeded.sessionId);
       expect(task.name).to.equal(`face_capture_transcode_${seeded.sessionId}`);
-      expect(task.command).to.deep.equal({ preview_id: seeded.sessionId, ue_project: FACE_CAPTURE_UE_PROJECT });
+      expect(task.command).to.deep.equal({
+        preview_id: seeded.sessionId,
+        name: '',
+        ue_project: FACE_CAPTURE_UE_PROJECT,
+      });
       expect(task.status, '提交时 start_next 会立刻把它置为 running').to.be.oneOf(['submitted', 'running']);
     }
 
@@ -840,6 +1074,7 @@ test.describe('面部捕捉鉴权', () => {
     ['GET', '/recordings'],
     ['POST', '/recordings/upload'],
     ['GET', `/recordings/${NIL_ID}`],
+    ['PATCH', `/recordings/${NIL_ID}`],
     ['DELETE', `/recordings/${NIL_ID}`],
     ['GET', `/recordings/${NIL_ID}/video`],
     ['GET', `/recordings/${NIL_ID}/curves`],
@@ -906,18 +1141,20 @@ async function uploadRaw(request, fileName, data) {
   return res;
 }
 
-// 上传一段真实样本视频，返回服务端分配的 session_id（登记进 created 以便收尾清理）
+// 上传一段真实样本视频，返回 { sessionId, name }（登记进 created 以便收尾清理）
+// name 是上传时生成的 `录屏_<n>`，同时写进了会话目录的 recording.json
 async function uploadVideo(request, fileName) {
   const bytes = fs.readFileSync(FACE_CAPTURE_SAMPLE);
   const res = await readJson(await uploadRaw(request, fileName, bytes));
   expect([200, 201], JSON.stringify(res.body)).to.include(res.status);
-  expect(res.body).to.have.all.keys('session_id', 'video');
+  expect(res.body).to.have.all.keys('session_id', 'name', 'video');
   expect(res.body.video).to.equal(fileName);
+  expect(res.body.name, 'name 应为 录屏_<n>').to.match(/^录屏_\d+$/);
 
   const sessionId = res.body.session_id;
   created.push(sessionId);
   expect(fs.existsSync(path.join(sessionDir(sessionId), fileName)), `${fileName} 应已落盘`).to.equal(true);
-  return sessionId;
+  return { sessionId, name: res.body.name };
 }
 
 function expectServerTaskInfo(task) {
