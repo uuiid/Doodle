@@ -15,6 +15,7 @@
 #include <maya_plug/maya_comm/open_doodle_main.h>
 #include <maya_plug/maya_comm/ref_file_export.h>
 #include <maya_plug/maya_comm/reference_comm.h>
+#include <maya_plug/node/face_map_node.h>
 #include <maya_plug/node/files_info.h>
 #include <maya_plug_mll/comm/export_xgen_abc.h>
 
@@ -41,6 +42,9 @@ MStatus initializePlugin(MObject obj) {
   maya_reg = std::make_shared<::doodle::maya_plug::maya_register>();
 
   status   = maya_reg->register_node<doodle::maya_plug::doodle_file_info>(k_plugin);
+  CHECK_MSTATUS(status);
+
+  status = maya_reg->register_node<doodle::maya_plug::doodle_face_map_node>(k_plugin);
   CHECK_MSTATUS(status);
 
   status = maya_reg->register_command<::doodle::maya_plug::face_capture_import>(k_plugin);
