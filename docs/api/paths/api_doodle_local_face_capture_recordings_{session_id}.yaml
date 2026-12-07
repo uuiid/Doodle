@@ -3,8 +3,8 @@ get:
     - 脸捕
   summary: 查询单个录制段
   description: |
-    返回指定会话的实时 `state` + 磁盘产出清点 `artifacts`，外加摘要里的
-    `session_id` / `path`。
+    返回指定会话的 `session_id` / `name` / `created_at` / `path`，
+    实时 `state` + 磁盘产出清点 `artifacts`。
 
     处理器为 `local::face_capture_recording::get`，实现见
     `src/doodle_lib/http_method/local/face_capture_record.cpp`：
@@ -12,6 +12,8 @@ get:
     - 会话目录 `<缓存根>/face_capture/sessions/<session_id>/` 既无 `take.mp4`、又无
       `take.webm`、也没有 `curves/` 时返回 404「会话不存在」；
     - `session_id` 会被强制改写为 URL 里的路径参数；
+    - `name` / `created_at` 读自会话目录里的 `recording.json`
+      （`face_capture::read_recording_meta()`）；文件不存在（历史会话）时为空字符串；
     - `state`：若该 id 正好是当前活动录制会话，取 `capture_session::state()`；否则固定 `stopped`。
       前端录制 + 上传建立的会话没有 `capture_session`，因此恒为 `stopped`；
     - `path`：该会话目录在服务端磁盘上的路径，给本机转码/上传定位文件用；
@@ -42,6 +44,70 @@ get:
       description: 会话目录不存在，或目录里没有视频文件也没有 `curves/`
   security:
     - bearerAuth: []
+patch:
+  tags:
+    - 脸捕
+  summary: 修改录制段名称
+  description: |
+    修改指定会话的显示名称，**只写元数据，不改目录名**。
+
+    处理器为 `local::face_capture_recording::patch`，实现见
+    `src/doodle_lib/http_method/local/face_capture_record.cpp`：
+
+    1. 会话目录不存在返回 404「会话不存在」；
+    2. 请求体必须含字符串 `name`，否则 422「缺少 name 或 name 不是字符串」；
+    3. 首尾空白剥除后为空则 422「name 不能为空」；
+    4. 长度超过 64 个字符返回 422「name 长度不能超过 64 个字符」；
+    5. 读现有 `recording.json` → 替换 `name` → 写回（`created_at` 与 `transcode` 段保持不变）；
+       目录里原本没有 `recording.json` 时新建，`created_at` 为空字符串；
+    6. 返回会话摘要（与 `GET .../recordings/{session_id}` 的同名摘要字段一致）。
+
+    **不校验重名**：允许两个会话同名。**不重命名会话目录**：目录名是路径参数
+    `session_id` 的契约来源，改名会让转码任务与已有 URL 全部失效。
+
+    重复提交同一个名字是幂等的（覆盖写入同样的值，返回 200）。
+
+    该处理器继承自 `local_http_fun`：请求头必须带非空令牌，否则 401「请先登录」；
+    路由只在 `kitsu_supplement --local` 模式注册。
+  operationId: face_capture_recording_patch
+  parameters:
+    - name: session_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: 录制会话 id
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          required:
+            - name
+          properties:
+            name:
+              type: string
+              maxLength: 64
+              description: |
+                新名称，首尾空白会被剥除；剥除后不能为空字符串。
+                不做字符集限制，中文与空格（中间）都可以。
+  responses:
+    '200':
+      description: 修改后的会话摘要
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/FaceCaptureRecordingSummary.yaml
+    '401':
+      description: '未提供令牌，响应体为 `{"error": "请先登录", "code": <数字码>}`'
+    '404':
+      description: 会话目录不存在
+    '422':
+      description: 缺 `name`、`name` 不是字符串、剥除空白后为空、或超长
+  security:
+    - bearerAuth: []
 delete:
   tags:
     - 脸捕
@@ -55,8 +121,13 @@ delete:
     1. 该 id 正是当前活动会话且状态为 `recording` 时返回 409「会话正在录制中」，
        必须先 `POST .../recordings/stop`；
     2. 会话目录不存在则 404「会话不存在」；
-    3. `FSys::remove_all()` 删除目录（含 `take.webm` / `take.mp4`、`frames/`、`curves/`、
-       UE 日志等），返回 `{"ok": true}`。
+    3. `FSys::remove_all()` 删除目录（含 `recording.json`、`take.webm` / `take.mp4`、
+       `frames/`、`curves/`、UE 日志等），返回 `{"ok": true}`。
+
+    删除后该会话占用的名字（`录屏_<n>`）**不会**被后续上传复用：自动命名取的是
+    现存 `recording.json` 里的最大序号 +1，而不是「最小空位」。
+    唯一的例外是被删的正好是序号最大且唯一的会话（目录里已无任何 `recording.json`
+    可拼出该序号），此时下一次上传会回到 `录屏_1`。
 
     只删磁盘文件，不影响内存里的转码任务注册表：转码任务按该会话路径读写，
     删除后仍未开始的转码任务会在执行时报「缺少录制视频」而失败。

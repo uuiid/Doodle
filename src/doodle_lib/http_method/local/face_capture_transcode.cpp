@@ -195,6 +195,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_transcode, post) {
 
   auto l_arg           = std::make_shared<face_capture_transcode_arg>();
   l_arg->preview_id_   = session_id_;
+  l_arg->name_         = face_capture::read_recording_meta(l_dir).name_;
   l_arg->ue_project_   = l_ue_project;
   l_arg->kitsu_client_ = l_client;
 

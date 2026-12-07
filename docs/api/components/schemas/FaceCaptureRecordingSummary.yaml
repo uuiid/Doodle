@@ -3,9 +3,13 @@ description: |
   录制段摘要（录像列表项），由 `recording_json()` 生成
   （见 `src/doodle_lib/http_method/local/face_capture_record.cpp`）。
 
-  改造后（前端录制 + 上传）只有两个字段：服务端不再写 `align.json`，
-  因此早期版本里的 `width` / `height` / `fps` / `source_fps` / `started_at` /
-  `frames` / `duration_ms` / `truncated` / `gaps` **全部已移除**。
+  字段来自会话目录里的元数据文件 `recording.json`
+  （`face_capture::read_recording_meta()`，见
+  `src/doodle_lib/core/face_capture/capture_session.cpp`）：
+  服务端在上传建立会话时写入 `name` 与 `created_at`，转码时写入 `transcode` 段。
+
+  早期版本里的 `width` / `height` / `fps` / `source_fps` / `started_at` /
+  `frames` / `duration_ms` / `truncated` / `gaps` **已全部移除**。
 
   尺寸与帧数请改用 `GET .../recordings/{session_id}` 的 `artifacts`
   （`frames` 为 `frames/` 下 png 个数），或直接读取视频文件本身。
@@ -14,6 +18,28 @@ properties:
     type: string
     format: uuid
     description: 会话 id，即会话目录名；也是 `.../recordings/{session_id}` 系列接口的路径参数
+  name:
+    type: string
+    description: |
+      录制段名称。上传建立会话时按 `录屏_<n>` 自动生成，可用
+      `PATCH .../recordings/{session_id}` 修改。
+
+      生成规则见 `face_capture::next_recording_name()`：扫描会话根目录下所有仍存在的
+      `<session_id>/recording.json`，取其中 `录屏_<n>` 的最大 `n`，返回 `录屏_<n+1>`；
+      没有任何已知序号时返回 `录屏_1`。
+
+      **序号永不复用**：删掉 `录屏_3` 后下一次上传仍是 `录屏_4`——除非被删掉的正好是
+      序号最大且唯一的会话（此时目录里已没有 `recording.json` 可拼出那个序号，
+      会回到 `录屏_1`）。若用户把会话改成了别的名字，被改名的会话不再占用序号；
+      同名（手工改名造成的重名）不参与计数。
+
+      历史会话（早于本字段上线、目录里没有 `recording.json`）返回空字符串 `""`，
+      此时前端应回退显示 `session_id`。
+  created_at:
+    type: string
+    description: |
+      会话创建时间，上传时写入 `recording.json`。格式 `%FT%TZ`（UTC，秒精度），
+      例如 `2026-12-07T09:16:25Z`。历史会话没有该字段时返回空字符串 `""`。
   path:
     type: string
     description: |
@@ -22,5 +48,5 @@ properties:
 
       给工作机（UE 转码等本机操作）直接定位录制文件用：它不是 HTTP URL，
       前端拿到后应自己拼 `take.webm` / `take.mp4` / `frames/` / `curves/face_curves.dhfc`
-      去访问本机文件。分隔符由服务端平台决定（Windows 上是反斜杠，JSON 里转义成 `\\\\`），
+      去访问本机文件。分隔符由服务端平台决定（Windows 上是反斜杠，JSON 里转义成 `\\\\\\\\`），
       不要假定一定是正斜杠。

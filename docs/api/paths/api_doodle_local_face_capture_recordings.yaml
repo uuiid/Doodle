@@ -11,7 +11,8 @@ get:
     - 会话根目录是 `face_capture::capture_session::default_root()`，即
       `<缓存根>/face_capture/sessions/`；
     - 只统计**含 `take.mp4` 或 `take.webm`** 的子目录，其余目录跳过；
-    - 每个子目录只返回 `session_id`（取**目录名**）与 `path`（服务端磁盘路径），
+    - 每个子目录返回 `session_id`（取**目录名**）、`name` / `created_at`
+      （读自该目录的 `recording.json`，没有则为空字符串）与 `path`（服务端磁盘路径），
       没有尺寸、帧数、时间等派生字段——`align.json` 已删除，见 `FaceCaptureRecordingSummary`；
     - 没有分页、没有过滤、没有排序保证，`count` 就是返回数组长度。
 

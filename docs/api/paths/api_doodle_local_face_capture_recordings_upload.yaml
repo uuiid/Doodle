@@ -15,8 +15,13 @@ post:
        文件长度为 0 则 400「请求体中的视频文件为空: <临时路径>」；
     3. 生成新的会话 uuid，创建 `<缓存根>/face_capture/sessions/<uuid>/`；
        **没有同名目录先删的逻辑**（uuid 必然唯一）；
-    4. 把临时文件按原扩展名重命名为 `take.webm` 或 `take.mp4`；
-    5. 返回 `{session_id, video}`，`video` 是落盘后的文件名（`take.webm` / `take.mp4`）。
+    4. 写会话元数据 `recording.json`（`face_capture::write_recording_meta()`）：
+       - `name` 由 `face_capture::next_recording_name()` 生成为 `录屏_<n>`
+         （扫描现存 `recording.json` 的 `录屏_<n>` 取最大序号 +1，序号不复用）；
+       - `created_at` 为当前 UTC 时间，格式 `%FT%TZ`（秒精度）；
+       - `transcode` 段初始化为空（`status: ""`、`frames: 0`、`curves: ""`），转码时回写；
+    5. 把临时文件按原扩展名重命名为 `take.webm` 或 `take.mp4`；
+    6. 返回 `{session_id, name, video}`，`video` 是落盘后的文件名（`take.webm` / `take.mp4`）。
 
     **请求体是原始视频字节流**，不是 multipart 表单；文件名走 `Content-Disposition` 头，
     与仓库其它上传路由（`up_file_base`）一致。服务端流式落盘，不把整个视频读进内存。
@@ -49,12 +54,18 @@ post:
             type: object
             required:
               - session_id
+              - name
               - video
             properties:
               session_id:
                 type: string
                 format: uuid
                 description: 新会话的 uuid，即新建会话目录的名字
+              name:
+                type: string
+                description: |
+                  自动生成的录制段名称 `录屏_<n>`，同时写入了该会话的 `recording.json`；
+                  可用 `PATCH .../recordings/{session_id}` 修改
               video:
                 type: string
                 enum:

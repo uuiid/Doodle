@@ -24,6 +24,8 @@ class DOODLELIB_API face_capture_transcode_arg : public async_task {
  public:
   uuid preview_id_{};
 
+  std::string name_{};
+
   FSys::path ue_project_{};
 
   std::shared_ptr<kitsu::kitsu_client> kitsu_client_{};

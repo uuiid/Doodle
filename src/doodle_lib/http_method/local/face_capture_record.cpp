@@ -47,10 +47,20 @@ nlohmann::json artifacts_of(const FSys::path& in_dir) {
 }
 
 nlohmann::json recording_json(const FSys::path& in_dir) {
+  auto const l_meta    = face_capture::read_recording_meta(in_dir);
   auto l_json          = nlohmann::json::object();
   l_json["session_id"] = in_dir.filename().string();
+  l_json["name"]       = l_meta.name_;
+  l_json["created_at"] = l_meta.created_at_;
   l_json["path"]       = in_dir;
   return l_json;
+}
+
+std::string trim_name(const std::string& in_name) {
+  auto const l_begin = in_name.find_first_not_of(" \t\r\n");
+  if (l_begin == std::string::npos) return {};
+  auto const l_end = in_name.find_last_not_of(" \t\r\n");
+  return in_name.substr(l_begin, l_end - l_begin + 1);
 }
 
 }  // namespace
@@ -84,15 +94,44 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recording_upload, post) {
   );
 
   auto l_session_id = core_set::get_set().get_uuid();
-  auto l_dir        = face_capture::capture_session::default_root() / fmt::format("{}", l_session_id);
+  auto l_root       = face_capture::capture_session::default_root();
+  auto l_dir        = l_root / fmt::format("{}", l_session_id);
   FSys::create_directories(l_dir);
+
+  face_capture::recording_meta l_meta{};
+  l_meta.name_       = face_capture::next_recording_name(l_root);
+  l_meta.created_at_ =
+      std::format("{:%FT%T}Z", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+  face_capture::write_recording_meta(l_dir, l_meta);
 
   auto l_target = l_dir / fmt::format("take{}", l_ext);
   FSys::rename(l_file, l_target);
 
-  co_return std::make_unique<http_body_json_t>(
-      nlohmann::json{{"session_id", fmt::to_string(l_session_id)}, {"video", l_target.filename().string()}}
+  co_return std::make_unique<http_body_json_t>(nlohmann::json{
+      {"session_id", fmt::to_string(l_session_id)}, {"name", l_meta.name_}, {"video", l_target.filename().string()}
+  });
+}
+
+DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recording, patch) {
+  auto l_dir = session_dir_of(session_id_);
+  DOODLE_CHICK_HTTP(FSys::exists(l_dir), not_found, "会话不存在");
+
+  auto l_json = in_handle->get_json();
+  DOODLE_CHICK_HTTP(
+      l_json.contains("name") && l_json.at("name").is_string(), unprocessable_entity, "缺少 name 或 name 不是字符串"
   );
+  auto const l_name = trim_name(l_json.at("name").get<std::string>());
+  DOODLE_CHICK_HTTP(!l_name.empty(), unprocessable_entity, "name 不能为空");
+  DOODLE_CHICK_HTTP(
+      l_name.size() <= face_capture::k_recording_name_max_length, unprocessable_entity, "name 长度不能超过 {} 个字符",
+      face_capture::k_recording_name_max_length
+  );
+
+  auto l_meta  = face_capture::read_recording_meta(l_dir);
+  l_meta.name_ = l_name;
+  face_capture::write_recording_meta(l_dir, l_meta);
+
+  co_return std::make_unique<http_body_json_t>(recording_json(l_dir));
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_recording, get) {

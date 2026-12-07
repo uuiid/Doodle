@@ -20,7 +20,8 @@ post:
     ### 任务对象
 
     - `id` = 路径参数 `session_id`（即录制会话 id）；`name` = `face_capture_transcode_<session_id>`；
-    - `command` = `{"preview_id": <id>, "ue_project": <path>}`；
+    - `command` = `{"preview_id": <id>, "name": <录制段名>, "ue_project": <path>}`，
+      其中 `name` 取自会话的 `recording.json`（历史会话为空字符串）；
     - `type` 未单独设置，保留 `server_task_info` 的默认值 `export_fbx`；
     - 入队后立刻 `start_next()`：队列空闲时任务在返回前就被同步置为 `running`，
       因此响应里的 `status` **通常是 `running`**，队列已有任务在跑时才是 `submitted`；
@@ -41,6 +42,10 @@ post:
        （`async_run_ue`，`create_lock = true`：先取全局 UE 队列闸 `ue_ctx_->queue_`，
        再检查/安装 UE 插件版本，然后启动配置的 UE 可执行文件，并受 `core_set::timeout` 秒超时约束）；
     4. 成功后 `frames/` **保留**（不自动删除），成功判据是 `curves/face_curves.dhfc` 存在；
+       成功时把结果回写到会话元数据 `recording.json` 的 `transcode` 段
+       （`{"status": "completed", "frames": <帧数>, "curves": "curves/face_curves.dhfc"}`，
+       见 `face_capture::write_recording_transcode()`）；UE 失败时写 `"status": "failed"` 后再抛错；
+       **`recording.json` 的 `name` / `created_at` 不受转码影响**（转码只删 `frames/` 与 `curves/`）；
        UE 失败时读 `curves/face_capture_log.json`（Commandlet 写出）里的 `stage` / `code` / `detail`
        拼成 `stage=… code=… detail=…` 追加到错误信息；该文件不存在时只报 `async_run_ue` 的原始错误。
 

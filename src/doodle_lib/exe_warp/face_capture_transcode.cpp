@@ -320,12 +320,15 @@ std::string read_log_code(const FSys::path& in_out_dir) {
 
 void from_json(const nlohmann::json& in_json, face_capture_transcode_arg& out_obj) {
   in_json.at("preview_id").get_to(out_obj.preview_id_);
+  if (in_json.contains("name") && in_json.at("name").is_string())
+    in_json.at("name").get_to(out_obj.name_);
   in_json.at("ue_project").get_to(out_obj.ue_project_);
 }
 
 void to_json(nlohmann::json& in_json, const face_capture_transcode_arg& out_obj) {
-  in_json["preview_id"]  = out_obj.preview_id_;
-  in_json["ue_project"]  = out_obj.ue_project_;
+  in_json["preview_id"] = out_obj.preview_id_;
+  in_json["name"]       = out_obj.name_;
+  in_json["ue_project"] = out_obj.ue_project_;
 }
 
 boost::asio::awaitable<void> face_capture_transcode_arg::run() {
@@ -346,11 +349,8 @@ boost::asio::awaitable<void> face_capture_transcode_arg::run() {
   SPDLOG_LOGGER_INFO(logger_ptr_, "开始把 {} 转码为 png 序列", l_video.generic_string());
   const auto l_audio = l_session_dir / "audio.wav";
   if (FSys::exists(l_audio)) FSys::remove(l_audio);
-  const auto l_frame_count =
-      decode_to_png_and_wav(l_video, l_frames_dir, l_audio, face_capture::k_fps);
-  SPDLOG_LOGGER_INFO(
-      logger_ptr_, "转码完成 {} 帧, 输出目录 {}", l_frame_count, l_frames_dir.generic_string()
-  );
+  const auto l_frame_count = decode_to_png_and_wav(l_video, l_frames_dir, l_audio, face_capture::k_fps);
+  SPDLOG_LOGGER_INFO(logger_ptr_, "转码完成 {} 帧, 输出目录 {}", l_frame_count, l_frames_dir.generic_string());
 
   DOODLE_CHICK(l_frame_count >= 2, "会话 {} 只解码出 {} 帧, 无法解算动捕", l_id_str, l_frame_count);
 
@@ -377,6 +377,7 @@ boost::asio::awaitable<void> face_capture_transcode_arg::run() {
   try {
     co_await async_run_ue(l_ue_arg, logger_ptr_, kitsu_client_, true);
   } catch (const doodle_error& in_err) {
+    face_capture::write_recording_transcode(l_session_dir, "failed", l_frame_count);
     const auto l_log_code = read_log_code(l_curves_dir);
     if (l_log_code.empty()) throw;
     throw_exception(doodle_error{"UE 面部动捕解算失败: {}; 原因: {}", in_err.what(), l_log_code});
@@ -387,6 +388,8 @@ boost::asio::awaitable<void> face_capture_transcode_arg::run() {
       FSys::exists(l_curves), "UE 解算完成但未生成动捕文件 {}, 日志: {}", l_curves.generic_string(),
       read_log_code(l_curves_dir)
   );
+
+  face_capture::write_recording_transcode(l_session_dir, "completed", l_frame_count);
 
   SPDLOG_LOGGER_INFO(logger_ptr_, "面部动捕解算完成 {}", l_curves.generic_string());
   co_return;
