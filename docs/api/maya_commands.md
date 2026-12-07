@@ -1,0 +1,125 @@
+# Maya 插件命令
+
+本文件记录 Doodle Maya 插件（`doodle_maya_2024.mll` 等）注册的 MEL / Python 命令。
+
+这些命令不是 HTTP 接口，因此不并入 [openapi.yaml](openapi.yaml) 的 `paths:`（那里只放 `/` 开头的 URL 路由），单独成文以免破坏 OpenAPI 规范语义。
+
+## 通用约定
+
+- 命令均由 `src/maya_plug_mll/main.cpp` 的 `initializePlugin` 经 `maya_register::register_command<T>` 注册，插件卸载（`uninitializePlugin`）时自动注销。
+- 命令类统一继承 `doodle::TemplateAction<ActionClass, CommandName, CreateSyntaxFunction>`。
+- 加载方式：`cmds.loadPlugin("doodle_maya_2024.mll")`，需要设置环境变量
+  `MAYA_MODULE_PATH=<build>/<分支>/Ninja_RelWithDebInfo/plug/maya`，
+  并把 `<build>/<分支>/Ninja_RelWithDebInfo/bin` 加入 `PATH`（插件依赖的 DLL 在该目录）。
+  只设 `MAYA_MODULE_PATH` 时 `loadPlugin` 会静默失败，命令不会出现。
+
+---
+
+## `doodle_kitsu_supplement_info`
+
+查询本机运行中的 `kitsu_supplement` 进程及其监听端口。
+
+```python
+import maya.cmds as cmds
+result = cmds.doodle_kitsu_supplement_info()
+```
+
+### 用途
+
+Maya 插件 / 脚本需要连本机 Doodle 服务时，不靠猜端口或解析配置文件，直接向运行中的服务询问实际端口。
+
+### 数据来源
+
+服务端（`src/doodle_lib/core/http/http_listener.cpp` 的 `run_http_listener`）在 `acceptor.listen()` 之后、进入 accept 循环之前，把内核分配的真实端口写入一块固定大小的 Windows 命名共享内存（`src/doodle_lib/core/http/http_listener_port_shm.cpp` 的 `publish_listener_port`）。因此 `--port 0`（随机端口）也能拿到真实值。
+
+- 段名：`doodle_http_listener_port_<pid>`，每个进程独占一块，互不覆盖。
+- 段布局（12 字节，小端）：
+
+  | 字段 | 类型 | 值 |
+  | --- | --- | --- |
+  | `magic` | `uint32` | `0x444C5054`（"DLPT"） |
+  | `version` | `uint32` | `1` |
+  | `port` | `uint16` | 实际监听端口 |
+  | `reserved` | `uint16` | 对齐填充 |
+
+本命令在 Maya 侧用 Windows API 直接读取，**不链接 doodle_lib**：
+
+1. `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)` 枚举进程；
+2. `OpenProcess` + `QueryFullProcessImageNameW` 取映像路径，按文件名过滤；
+3. `OpenFileMappingW` + `MapViewOfFile` 打开段，校验 `magic` / `version` / `port != 0`。
+
+实现见 `src/maya_plug/maya_comm/kitsu_supplement_info.cpp`。
+
+### 参数
+
+无参数，也不使用当前选择。
+
+### 返回值
+
+返回 `MStringArray`，**每个实例占连续 3 项**，按 pid 升序排列：
+
+| 序号 | 名称 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| 1 | `pid` | `string` | 进程 id，十进制 |
+| 2 | `port` | `string` | 实际监听端口，十进制 |
+| 3 | `exe_path` | `string` | 可执行文件完整路径（UTF-8） |
+
+N 个实例返回 `3N` 项。多个实例（例如用户在两个目录各启动了一份服务）**全部返回**，不会只挑一个；调用方需自行按每 3 项一组解析。
+
+### 过滤规则
+
+只匹配映像文件名完全等于 `doodle_kitsu_supplement.exe` 的进程（大小写不敏感）。
+
+`doodle_kitsu_supplement_test.exe`（测试 exe）**不匹配**，不会出现在结果里。
+
+### 失败
+
+| 条件 | 表现 |
+| --- | --- |
+| 没有任何匹配进程，或匹配到的进程都未发布端口 | 命令失败（`RuntimeError`，MEL 侧为错误），消息 `没有找到运行中的 kitsu_supplement 进程或其监听端口` |
+| 枚举进程本身失败 | 命令失败，消息 `枚举 kitsu_supplement 进程失败: <原因>` |
+
+某个进程刚好在枚举期间退出属于正常情况，会被直接跳过，不计为失败。
+
+### 权限
+
+只能看到当前用户有权访问的进程。以非管理员身份运行的 Maya **看不到**以管理员身份启动的服务进程，此时表现为「没有找到运行中的进程」。这是 Windows 的权限边界，调用方应据此提示用户以相同权限级别运行。
+
+### 调用示例
+
+```python
+import maya.cmds as cmds
+
+result = cmds.doodle_kitsu_supplement_info()
+instances = [
+    {"pid": int(result[i]), "port": int(result[i + 1]), "exe_path": result[i + 2]}
+    for i in range(0, len(result), 3)
+]
+for item in instances:
+    print(item["pid"], item["port"], item["exe_path"])
+```
+
+单个实例的实际返回：
+
+```python
+['45464', '50137', 'E:\\build\\master\\Ninja_debug\\bin\\doodle_kitsu_supplement.exe']
+```
+
+两个实例：
+
+```python
+['4288', '50131', 'E:\\build\\master\\Ninja_debug\\bin\\doodle_kitsu_supplement.exe',
+ '51832', '50132', 'E:\\build\\master\\Ninja_debug\\bin\\doodle_kitsu_supplement.exe']
+```
+
+MEL 侧：
+
+```mel
+string $result[] = `doodle_kitsu_supplement_info`;
+```
+
+### 备注
+
+- 端口为 `0` 的段视为无效（未成功监听），该进程会被跳过并打印警告
+  （`kitsu_supplement 进程 <pid> 尚未发布监听端口, 已跳过`）。
+- Windows API 失败以 wil 异常（`wil::ResultException`）上报，在命令边界处统一转成 Maya 错误。
