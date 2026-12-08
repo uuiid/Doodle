@@ -6,7 +6,7 @@
 
 class UAnimSequence;
 class USkeletalMesh;
-class SVerticalBox;
+class SWrapBox;
 
 class DOODLEGEOMCACHEFIX_API SDoodleGeomCacheFixPanel : public SCompoundWidget
 {
@@ -57,5 +57,5 @@ class DOODLEGEOMCACHEFIX_API SDoodleGeomCacheFixPanel : public SCompoundWidget
 	FString anim_info_text_{};
 	FString preview_text_{};
 
-	TSharedPtr<SVerticalBox> part_list_box_{nullptr};
+	TSharedPtr<SWrapBox> part_list_box_{nullptr};
 };

@@ -16,7 +16,7 @@
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
-#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -138,12 +138,11 @@ TSharedRef<SWidget> SDoodleGeomCacheFixPanel::build_part_list()
 			  })
 			  .AutoWrapText(true) ];
 	l_box->AddSlot().AutoHeight().Padding(0.0F, 4.0F, 0.0F, 0.0F)
-		[ SNew(SBox)
-			  .HeightOverride(160.0F)
-			  [ SNew(SBorder)
-					.Padding(4.0F)
-					[ SNew(SScrollBox)
-					  + SScrollBox::Slot()[ SAssignNew(part_list_box_, SVerticalBox) ] ] ] ];
+		[ SNew(SBorder)
+			  .Padding(4.0F)
+			  [ SAssignNew(part_list_box_, SWrapBox)
+					.UseAllottedSize(true)
+					.InnerSlotPadding(FVector2D(4.0F, 2.0F)) ] ];
 
 	return l_box;
 }
@@ -363,37 +362,31 @@ void SDoodleGeomCacheFixPanel::refresh_parts()
 
 	for (int32 l_index{0}; l_index < parts_.Num(); ++l_index)
 	{
-		part_list_box_->AddSlot().AutoHeight().Padding(2.0F)
-			[ SNew(SHorizontalBox)
-
-			  + SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[ SNew(SCheckBox)
-						  .IsChecked_Lambda([this, l_index]() {
-							  return part_selected_.IsValidIndex(l_index) && part_selected_[l_index]
-										 ? ECheckBoxState::Checked
-										 : ECheckBoxState::Unchecked;
-						  })
-						  .OnCheckStateChanged_Lambda([this, l_index](ECheckBoxState in_state) {
-							  if (part_selected_.IsValidIndex(l_index))
-							  {
-								  part_selected_[l_index] = in_state == ECheckBoxState::Checked;
-							  }
-						  }) ]
-
-			  + SHorizontalBox::Slot()
-					.FillWidth(1.0F)
-					.VAlign(VAlign_Center)
-					.Padding(4.0F, 0.0F)
-					[ SNew(STextBlock).Text_Lambda([this, l_index]() {
-						return parts_.IsValidIndex(l_index)
-								   ? FText::FromString(FString::Printf(
-										 TEXT("%s  (%d 顶点)"), *parts_[l_index].part_name_,
-										 parts_[l_index].vertex_count_
-									 ))
-								   : FText::GetEmpty();
-					}) ] ];
+		part_list_box_->AddSlot()
+			[ SNew(SCheckBox)
+				  .IsChecked_Lambda([this, l_index]() {
+					  return part_selected_.IsValidIndex(l_index) && part_selected_[l_index]
+							 ? ECheckBoxState::Checked
+							 : ECheckBoxState::Unchecked;
+				  })
+				  .OnCheckStateChanged_Lambda([this, l_index](ECheckBoxState in_state) {
+					  if (part_selected_.IsValidIndex(l_index))
+					  {
+						  part_selected_[l_index] = in_state == ECheckBoxState::Checked;
+					  }
+				  })
+				  .ToolTipText_Lambda([this, l_index]() {
+					  return parts_.IsValidIndex(l_index)
+							 ? FText::FromString(FString::Printf(
+								   TEXT("%s  (%d 顶点)"), *parts_[l_index].part_name_, parts_[l_index].vertex_count_
+							   ))
+							 : FText::GetEmpty();
+				  })
+				  [ SNew(STextBlock).Text_Lambda([this, l_index]() {
+					  return parts_.IsValidIndex(l_index)
+							 ? FText::FromString(parts_[l_index].part_name_)
+							 : FText::GetEmpty();
+				  }) ] ];
 	}
 }
 
