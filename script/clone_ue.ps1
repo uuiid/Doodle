@@ -39,7 +39,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\UnrealEngine")).Path
+$Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..\UnrealEngine")).Path
 $StateDir = Join-Path $PSScriptRoot "..\build\clone_ue_state"
 $DoneFile = Join-Path $StateDir "done.txt"
 $LogFile = Join-Path $StateDir "clone_ue.log"
