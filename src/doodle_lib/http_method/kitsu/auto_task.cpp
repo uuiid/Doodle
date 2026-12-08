@@ -771,7 +771,6 @@ import_and_render_ue_ns::run_ue_assembly_arg shot_render_light_builder::run() {
   build_paths(l_scene);
   bind_asset_extends(l_scene);
   check_files();
-  if (input_.abc_import_ == simulation_abc_import::without_abc) drop_abc_assets();
   conv_asset_game_paths();
   return std::move(ret_);
 }
