@@ -19,7 +19,6 @@
 #include <maya/MPlug.h>
 #include <maya/MTypeId.h>
 #include <string>
-#include <vector>
 
 namespace doodle::maya_plug {
 
@@ -34,17 +33,19 @@ class doodle_face_map_node::impl_t {
   static constexpr std::size_t k_semantic_offset{27};
   static constexpr std::size_t k_max_channels{face_map::k_channel_count};
 
-  static constexpr bool is_semantic(std::size_t in_index) { return in_index >= k_semantic_offset; }
-
-  static double contribution(std::size_t in_in, const std::vector<double>& in_g, const std::vector<double>& in_s) {
-    double l_sum{};
+  static void accumulate(
+      const std::array<double, k_semantic_offset>& in_g,
+      const std::array<double, face_map::k_channel_count - k_semantic_offset>& in_s,
+      std::array<double, face_map::k_input_count>& io_out
+  ) {
     for (std::size_t l_c = 0; l_c < k_max_channels; ++l_c) {
-      const double l_coef = face_map::k_channel_coef[l_c * face_map::k_input_count + in_in];
-      if (l_coef == 0.0) continue;
-      const double l_value = is_semantic(l_c) ? in_s[l_c - k_semantic_offset] : in_g[l_c];
-      l_sum += l_coef * l_value;
+      const double l_value = l_c < k_semantic_offset ? in_g[l_c] : in_s[l_c - k_semantic_offset];
+      if (l_value == 0.0) continue;
+      const double* l_row = face_map::k_channel_coef.data() + l_c * face_map::k_input_count;
+      for (std::size_t l_i = 0; l_i < face_map::k_input_count; ++l_i) {
+        io_out[l_i] += l_row[l_i] * l_value;
+      }
     }
-    return l_sum;
   }
 };
 
@@ -101,8 +102,8 @@ MStatus doodle_face_map_node::initialize() {
 MStatus doodle_face_map_node::compute(const MPlug& in_plug, MDataBlock& in_data_block) {
   if (in_plug != dna_out) return MS::kUnknownParameter;
 
-  std::vector<double> l_g(impl_t::k_semantic_offset, 0.0);
-  std::vector<double> l_s(face_map::k_channel_count - impl_t::k_semantic_offset, 0.0);
+  std::array<double, impl_t::k_semantic_offset> l_g{};
+  std::array<double, face_map::k_channel_count - impl_t::k_semantic_offset> l_s{};
 
   {
     MStatus l_status{};
@@ -126,6 +127,9 @@ MStatus doodle_face_map_node::compute(const MPlug& in_plug, MDataBlock& in_data_
     }
   }
 
+  std::array<double, face_map::k_input_count> l_values{};
+  impl_t::accumulate(l_g, l_s, l_values);
+
   MStatus l_status{};
   MArrayDataHandle l_out     = in_data_block.outputArrayValue(dna_out, &l_status);
   maya_chick(l_status);
@@ -133,10 +137,9 @@ MStatus doodle_face_map_node::compute(const MPlug& in_plug, MDataBlock& in_data_
   maya_chick(l_status);
 
   for (std::size_t l_i = 0; l_i < face_map::k_input_count; ++l_i) {
-    const double l_value = std::clamp(impl_t::contribution(l_i, l_g, l_s), 0.0, 1.0);
     MDataHandle l_element = l_builder.addElement(static_cast<unsigned int>(l_i), &l_status);
     maya_chick(l_status);
-    l_element.setDouble(l_value);
+    l_element.setDouble(std::clamp(l_values[l_i], 0.0, 1.0));
   }
 
   maya_chick(l_out.set(l_builder));
