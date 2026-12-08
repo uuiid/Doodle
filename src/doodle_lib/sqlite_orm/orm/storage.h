@@ -254,7 +254,7 @@ class DOODLELIB_API storage : public boost::noncopyable {
   FSys::path db_path_;
   std::int32_t open_flags_{SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE};
 
-  boost::lockfree::stack<timed_connection, boost::lockfree::capacity<64>> connection_queue_{};
+  boost::lockfree::stack<timed_connection, boost::lockfree::capacity<32>> connection_queue_{};
   std::atomic_char16_t thread_db_count_{0};
   std::atomic<sqlite_connection_ptr> read_write_connection_{};
   bool is_opened_{false};
