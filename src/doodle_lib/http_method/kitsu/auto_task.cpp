@@ -408,6 +408,8 @@ scene_resolution shot_render_light_builder::resolve_scene_ue_path() {
 
 std::set<std::string> shot_render_light_builder::scan_simulation_output(const base_info& in_base) {
   auto l_sim_output_key = std::set<std::string>{};
+  if (input_.abc_import_ == simulation_abc_import::without_abc) return l_sim_output_key;
+
   for (auto&& l_path : FSys::directory_iterator{in_base.sim_shot_path_dir_}) {
     auto l_stem = l_path.path().stem().string();
     if (!(l_stem.starts_with(in_base.shot_file_name_) && l_stem.ends_with(in_base.file_end_str_) &&
@@ -547,8 +549,14 @@ std::vector<std::pair<std::string, std::size_t>> pair_sim_keys(
 
 void shot_render_light_builder::pair_simulation_outputs(const base_info& in_base) {
   /// 如果是解算, 还需要构建对应的解算 abc 文件和 fbx 文件对, 并将 fbx 的 simulation_type_ 赋值给 char_ 类型的
-  /// asset_info
+  /// asset_info; without_abc 下不读 abc 的解算标记, 角色的解算类型一律按布料处理
   if (!is_simulation_task()) return;
+
+  if (input_.abc_import_ == simulation_abc_import::without_abc) {
+    for (auto&& l_info : ret_.asset_infos_)
+      if (l_info.type_ == import_and_render_ue_ns::import_ue_type::char_) l_info.simulation_type_.set(0);
+    return;
+  }
 
   // 解算文件对应的fbx文件的索引
   auto l_stems = std::vector<std::string>{};
@@ -738,9 +746,8 @@ void shot_render_light_builder::check_files() {
 }
 
 void shot_render_light_builder::drop_abc_assets() {
-  // abc 已经参与过扫描、配对与 check_files() 校验, 这里只是不把它交给 UE 导入。
-  // 角色的 simulation_type_ 在 pair_simulation_outputs() 中已定型, skin_path_ 在 bind_asset_extends()
-  // 中已按它选好, 因此剔除 abc 不会改变角色的解算皮肤, 也不会影响 ue_asset_path_ 的复制列表。
+  // with_abc 形态下 abc 已经参与过扫描、配对与 check_files() 校验, 这里只是不把它交给 UE 导入;
+  // without_abc 形态下解算目录根本没有被扫描, 其中没有 abc 资产, 这一步自然不删任何东西。
   std::erase_if(ret_.asset_infos_, [](const auto& in_info) { return in_info.shot_output_path_.extension() == ".abc"; });
 }
 
