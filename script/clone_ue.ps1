@@ -420,12 +420,10 @@ function Initialize-Repo {
 # 一次窗口：在当前深度上加 WindowSize。--depth 是绝对值，所以要用 rev-list 算出的目标深度
 function Invoke-Window {
     param([int]$Target)
-    $r = Invoke-Git -Parameters @{
-        Arguments = @("fetch", "--progress", "--no-tags", "--filter=blob:none", "--depth=$Target",
-            "origin", "+refs/heads/${Branch}:refs/remotes/origin/$Branch")
-        TimeoutSec = $FetchTimeoutSec
-        AllowFail = $true
-    }
+    $r = Invoke-Git -Arguments @(
+        "fetch", "--progress", "--no-tags", "--filter=blob:none", "--depth=$Target",
+        "origin", "+refs/heads/${Branch}:refs/remotes/origin/$Branch"
+    ) -TimeoutSec $FetchTimeoutSec -AllowFail
     if ($r.Code -ne 0) {
         $tail = ($r.Err -split "`r?`n" | Select-Object -Last 5) -join " | "
         Write-Log "窗口 depth=$Target 失败 (exit $($r.Code)): $tail" "WARN"
