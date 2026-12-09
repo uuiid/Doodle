@@ -254,9 +254,6 @@ MStatus dna_calib_node::compute(const MPlug& in_plug, MDataBlock& in_data_block)
     auto l_raw_bsw    = impl()->rig_instance_ptr_->getBlendShapeOutputs();
     auto& l_joint_map = impl()->joint_decode_cache(impl()->rig_instance_ptr_->getLOD());
 
-    if (std::ranges::all_of(l_raw_j, [](auto& v) { return v == 0; }))
-      display_error("RigLogic 输出的关节属性全为 0 计算失败");
-
     if (l_joint_map.size() < static_cast<std::size_t>(impl()->dna_calib_dna_reader_->getJointCount()) * 9)
       return display_error(
                  "Joint Decode Cache 的大小 {} 小于关节总数×9 {}, 无法统一索引", l_joint_map.size(),
