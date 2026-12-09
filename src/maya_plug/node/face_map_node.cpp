@@ -32,6 +32,10 @@ class doodle_face_map_node::impl_t {
  public:
   static constexpr std::size_t k_semantic_offset{27};
   static constexpr std::size_t k_max_channels{face_map::k_channel_count};
+  static constexpr double k_change_epsilon{1e-6};
+
+  std::array<double, face_map::k_input_count> last_value_{};
+  bool has_cache_{false};
 
   static void accumulate(
       const std::array<double, k_semantic_offset>& in_g,
@@ -46,6 +50,11 @@ class doodle_face_map_node::impl_t {
         io_out[l_i] += l_row[l_i] * l_value;
       }
     }
+  }
+
+  bool changed(std::size_t in_index, double in_value) const {
+    if (!has_cache_) return true;
+    return std::abs(last_value_[in_index] - in_value) > k_change_epsilon;
   }
 };
 
@@ -136,13 +145,23 @@ MStatus doodle_face_map_node::compute(const MPlug& in_plug, MDataBlock& in_data_
   MArrayDataBuilder l_builder = l_out.builder(&l_status);
   maya_chick(l_status);
 
+  std::array<double, face_map::k_input_count> l_clamped{};
+  bool l_any_change = !impl()->has_cache_;
   for (std::size_t l_i = 0; l_i < face_map::k_input_count; ++l_i) {
-    MDataHandle l_element = l_builder.addElement(static_cast<unsigned int>(l_i), &l_status);
-    maya_chick(l_status);
-    l_element.setDouble(std::clamp(l_values[l_i], 0.0, 1.0));
+    l_clamped[l_i] = std::clamp(l_values[l_i], 0.0, 1.0);
+    if (impl()->changed(l_i, l_clamped[l_i])) {
+      l_any_change = true;
+      MDataHandle l_element = l_builder.addElement(static_cast<unsigned int>(l_i), &l_status);
+      maya_chick(l_status);
+      l_element.setDouble(l_clamped[l_i]);
+    }
   }
 
-  maya_chick(l_out.set(l_builder));
+  if (l_any_change) {
+    maya_chick(l_out.set(l_builder));
+    impl()->last_value_ = l_clamped;
+    impl()->has_cache_  = true;
+  }
   maya_chick(l_out.setAllClean());
   return MS::kSuccess;
 }
