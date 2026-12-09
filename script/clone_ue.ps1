@@ -31,7 +31,7 @@ param(
     [int]$RetryWaitSec = 10,
     # 重试前等待残留锁释放的上限（秒），超时后按进程情况决定是否清理
     [int]$LockWaitSec = 120,
-    [int]$RetryWaitMaxSec = 600,
+    [int]$RetryWaitMaxSec = 100,
     # 只补提交历史，不下载文件内容（blob）；真正需要 blob 时再跑 git backfill
     [switch]$SkipBackfill,
     # 兼容旧用法：等效于不加 -Checkout
