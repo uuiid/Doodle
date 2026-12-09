@@ -8,6 +8,7 @@
 #include <data/maya_tool.h>
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <fmt/xchar.h>
 #include <maya/MAngle.h>
 #include <maya/MApiNamespace.h>
@@ -15,6 +16,7 @@
 #include <maya/MArrayDataHandle.h>
 #include <maya/MFnDependencyNode.h>
 #include <maya/MFnNumericAttribute.h>
+#include <maya/MGlobal.h>
 #include <maya/MFnTypedAttribute.h>
 #include <maya/MFnUnitAttribute.h>
 #include <maya/MPlug.h>
@@ -271,6 +273,31 @@ MStatus dna_calib_node::compute(const MPlug& in_plug, MDataBlock& in_data_block)
         "dna_calib 调试: raw_j={} raw_bsw={} joint_map={} gui_count={}", l_raw_j.size(), l_raw_bsw.size(),
         l_joint_map.size(), impl()->dna_calib_dna_reader_->getGUIControlCount()
     );
+    MGlobal::displayError(conv::to_ms(fmt::format(
+        "DOODLE_DBG raw_j={} raw_bsw={} joint_map={} gui={} lod={}", l_raw_j.size(), l_raw_bsw.size(),
+        l_joint_map.size(), impl()->dna_calib_dna_reader_->getGUIControlCount(), impl()->rig_instance_ptr_->getLOD()
+    )));
+    static bool l_dumped = false;
+    if (!l_dumped) {
+      l_dumped = true;
+      std::string l_s;
+      for (auto i = 0; i < l_raw_j.size(); ++i) {
+        l_s += fmt::format("{} {} {}\n", i, l_joint_map[i].joint_index_, l_joint_map[i].attribute_index_);
+      }
+      if (auto* l_f = std::fopen("E:/Doodle/build/maya/_scan/joint_row_map.txt", "w")) {
+        std::fwrite(l_s.data(), 1, l_s.size(), l_f);
+        std::fclose(l_f);
+      }
+      auto l_var = impl()->dna_calib_dna_reader_->getJointVariableAttributeIndices(impl()->rig_instance_ptr_->getLOD());
+      MGlobal::displayError(conv::to_ms(fmt::format(
+          "DOODLE_VAR var_attr={} row_count={} joint_count={} lodcount={} raw={}", l_var.size(),
+          impl()->dna_calib_dna_reader_->getJointRowCount(), impl()->dna_calib_dna_reader_->getJointCount(),
+          impl()->dna_calib_dna_reader_->getLODCount(), l_raw_j.size()
+      )));
+      for (std::size_t l_i = 0; l_i < std::min<std::size_t>(8, l_var.size()); ++l_i) {
+        MGlobal::displayError(conv::to_ms(fmt::format("DOODLE_VAR[{}]={}", l_i, l_var[l_i])));
+      }
+    }
 
     if (l_joint_map.size() != l_raw_j.size())
       return display_error(
