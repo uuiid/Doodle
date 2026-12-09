@@ -1,15 +1,22 @@
 type: string
 description: |
-  解算任务 abc 输出的导入方式，对应 `auto_task::simulation_abc_import`（仅对解算任务有意义）：
+  解算任务 abc 输出的导入方式，对应 `auto_task::simulation_abc_import`（仅对解算任务有意义，
+  动画任务忽略该参数）：
 
   - `with_abc`：abc 进入 UE 导入列表（既有行为）。
-  - `without_abc`：abc **不**进入 UE 导入列表。abc 仍会参与输出目录扫描、与角色的配对以及
-    文件存在性校验，只是在组装前从导入列表中剔除；角色仍使用解算皮肤
-    （如 `SK_Ch006A_cloth`），解算目录中的 fbx 等其余文件照常导入。
-    用于「sim 只导出不带布料的 fbx、或即便导出了 abc 也要一并去掉」的镜头。
+  - `without_abc`：**不扫描**解算输出目录（`03_Workflow/Shots/Ep{集数}JS/abc/{文件名称}/`），
+    其中 `.abc` 与 `.fbx` 一条都不会产生。角色皮肤仍用解算皮肤且一律按 `_cloth`
+    （如 `SK_Ch006A_cloth`），Groom 绑定同样取 `_cloth`；道具 / 特效与场景的皮肤改回
+    **不带标记的普通皮肤**（道具 / 特效为 `SK_(名称)(_版本)`，场景为 `SK/SK_(名称)(_版本)`）。
+    该模式下这两种资产没有解算几何体可导入。
 
-  注意：非法取值**不会**报错，会静默回退为 `with_abc`
-  （`NLOHMANN_JSON_SERIALIZE_ENUM` 的 `from_json` 以第一个条目兜底）。
+  两种模式 abc 都不会交给 UE：`with_abc` 下 abc 仍参与输出目录扫描、与角色的配对以及
+  文件存在性校验，只是在组装前从导入列表中剔除。
+
+  注意：非法取值**不会**静默回退为 `with_abc`。`DOODLE_JSON_SERIALIZE_ENUM_STRICT` 的 `from_json`
+  对未映射取值一律抛 `out_of_range`（410），在本路由上被 `session_data::make_message` 的
+  `nlohmann::json::exception` 分支转成 **HTTP 400**，响应体为该异常文本。
+  键缺失时才走默认值 `with_abc`。
 enum:
   - with_abc
   - without_abc
