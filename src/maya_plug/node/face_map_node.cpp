@@ -140,29 +140,37 @@ MStatus doodle_face_map_node::compute(const MPlug& in_plug, MDataBlock& in_data_
   impl_t::accumulate(l_g, l_s, l_values);
 
   MStatus l_status{};
-  MArrayDataHandle l_out     = in_data_block.outputArrayValue(dna_out, &l_status);
-  maya_chick(l_status);
-  MArrayDataBuilder l_builder = l_out.builder(&l_status);
+  MArrayDataHandle l_out = in_data_block.outputArrayValue(dna_out, &l_status);
   maya_chick(l_status);
 
   std::array<double, face_map::k_input_count> l_clamped{};
-  bool l_any_change = !impl()->has_cache_;
   for (std::size_t l_i = 0; l_i < face_map::k_input_count; ++l_i) {
     l_clamped[l_i] = std::clamp(l_values[l_i], 0.0, 1.0);
-    if (impl()->changed(l_i, l_clamped[l_i])) {
-      l_any_change = true;
+  }
+
+  if (!impl()->has_cache_) {
+    MArrayDataBuilder l_builder = l_out.builder(&l_status);
+    maya_chick(l_status);
+    for (std::size_t l_i = 0; l_i < face_map::k_input_count; ++l_i) {
       MDataHandle l_element = l_builder.addElement(static_cast<unsigned int>(l_i), &l_status);
       maya_chick(l_status);
       l_element.setDouble(l_clamped[l_i]);
     }
-  }
-
-  if (l_any_change) {
     maya_chick(l_out.set(l_builder));
     impl()->last_value_ = l_clamped;
     impl()->has_cache_  = true;
+    return MS::kSuccess;
   }
-  maya_chick(l_out.setAllClean());
+
+  for (std::size_t l_i = 0; l_i < face_map::k_input_count; ++l_i) {
+    if (!impl()->changed(l_i, l_clamped[l_i])) continue;
+    maya_chick(l_out.jumpToArrayElement(static_cast<unsigned int>(l_i)));
+    MDataHandle l_element = l_out.inputValue(&l_status);
+    maya_chick(l_status);
+    l_element.setDouble(l_clamped[l_i]);
+  }
+
+  impl()->last_value_ = l_clamped;
   return MS::kSuccess;
 }
 
