@@ -3,6 +3,10 @@
 #   pwsh -File script\clone_ue.ps1                 # 从断点续跑，直到完成或重试耗尽
 #   pwsh -File script\clone_ue.ps1 -Status         # 只看当前进度
 #   pwsh -File script\clone_ue.ps1 -Reset          # 清空进度记录后重来
+#   pwsh -File script\clone_ue.ps1 -Checkout       # 历史补完后顺带检出工作区（默认不检出，见下）
+# 默认只补提交历史、不检出工作区：部分克隆下 checkout 要为每个缺失 blob 单独向远端要，
+# UE 是十几万个对象且没有进度输出，看着就像卡死。需要工作区时，历史到手后单独执行
+# `git checkout -f <分支>`，或配合 sparse-checkout 只取所需目录。
 # 先确认 UnrealEngine 目录可写：脚本会更新 .git 内的 FETCH_HEAD / refs / objects，
 # 权限不足时 git 会报 `cannot open .git/FETCH_HEAD: Permission denied`。
 # 需要的实际提交由「已完成窗口」状态文件驱动，中途失败直接用同一条命令重跑即可。
@@ -30,6 +34,11 @@ param(
     [int]$RetryWaitMaxSec = 600,
     # 只补提交历史，不下载文件内容（blob）；真正需要 blob 时再跑 git backfill
     [switch]$SkipBackfill,
+    # 兼容旧用法：等效于不加 -Checkout
+    [switch]$SkipCheckout,
+    # 历史补完后检出工作区。部分克隆下 checkout 要为每个缺失 blob 逐个向远端要，
+    # UE 是十几万个小请求、且没有任何进度输出，看着就像卡死，所以默认不检出
+    [switch]$Checkout,
     # 只打印计划，不执行任何 fetch
     [switch]$DryRun,
     # 打印进度与仓库状态后退出
@@ -264,6 +273,18 @@ function Get-GitText {
     return $r.Out.Trim()
 }
 
+# 池化版：越界读会抛，部分克隆下 .git/objects 里随时可能有别的进程写进新包，
+# 偶尔撞上一次不值得让整个窗口重来
+function Get-GitTextSoft {
+    param([string[]]$Arguments)
+    for ($i = 1; $i -le 3; $i++) {
+        $r = Invoke-Git -Arguments $Arguments -AllowFail
+        if ($r.Code -eq 0) { return $r.Out.Trim() }
+        if ($i -lt 3) { Start-Sleep -Seconds 1 }
+    }
+    return ""
+}
+
 function Test-Git {
     param([string[]]$Arguments)
     return (Invoke-Git -Arguments $Arguments -AllowFail).Code -eq 0
@@ -277,7 +298,7 @@ function Get-ShallowCount {
 
 function Get-CommitCount {
     param([string]$Rev)
-    $n = Get-GitText -Arguments @("rev-list", "--count", $Rev) -AllowFail
+    $n = Get-GitTextSoft @("rev-list", "--count", $Rev)
     if (-not $n) { return 0 }
     return [int]$n
 }
@@ -327,6 +348,20 @@ function Add-CompletedDepth {
     Add-Content -Path $DoneFile -Value $Depth -Encoding utf8
 }
 
+# 检出工作区：部分克隆下这一步要为每个缺失 blob 单独向远端要（UE 十几万个对象、无进度输出），
+# 只在显式给 -Checkout 时才做；失败只是脏工作区，历史不受影响，所以不当作错误
+function Invoke-Checkout {
+    Write-Log "检出 $Branch 到工作区：部分克隆会按需逐个拉 blob，没有进度输出，可能需要很久"
+    $r = Invoke-Git -Arguments @("checkout", "-f", $Branch) -TimeoutSec $FetchTimeoutSec -AllowFail
+    if ($r.Code -ne 0) {
+        $tail = ($r.Err -split "`r?`n" | Select-Object -Last 5) -join " | "
+        Write-Log "检出失败 (exit $($r.Code))：$tail；历史已完整，单独重跑: git checkout -f $Branch" "WARN"
+        return $false
+    }
+    Write-Log "检出完成"
+    return $true
+}
+
 # 幂等地确保仓库与上游配置存在（全新目录时等价于一次单分支浅克隆）
 function Initialize-Repo {
     if (-not (Test-Path (Join-Path $Repo ".git"))) {
@@ -367,7 +402,8 @@ function Initialize-Repo {
         }
         $null = Invoke-Git -Arguments @("config", "branch.$Branch.remote", "origin")
         $null = Invoke-Git -Arguments @("config", "branch.$Branch.merge", "refs/heads/$Branch")
-        $null = Invoke-Git -Arguments @("checkout", "-f", $Branch) -AllowFail
+        if ($DoCheckout) { $null = Invoke-Checkout }
+        else { Write-Log "未指定 -Checkout，跳过检出（工作区保持空目录）；历史补完后再单独检出" }
         # 只记已经真正到手的深度，后面 while 循环按 done.txt 续跑
         Add-CompletedDepth (Get-CommitCount $Branch)
         return
@@ -407,9 +443,12 @@ Initialize-State
 Write-Log "===== clone_ue 开始 ====="
 Initialize-Repo
 
+# 首拉分支也会用到；-SkipCheckout 是旧开关，保留别名，等价于不检出
+$DoCheckout = $Checkout -and -not $SkipCheckout
+
 if ($DryRun) {
     $cur = Get-CommitCount $Branch
-    Write-Log "[DryRun] 当前深度 $cur，shallow=$(Get-GitText -Arguments @('rev-parse', '--is-shallow-repository'))，下一次窗口 depth=$($cur + $WindowSize)"
+    Write-Log "[DryRun] 当前深度 $cur，shallow=$(Get-GitText -Arguments @('rev-parse', '--is-shallow-repository'))，下一次窗口 depth=$($cur + $WindowSize)，检出=$(if ($DoCheckout) { '开' } else { '关' })"
     Show-Status
     exit 0
 }
@@ -486,6 +525,11 @@ if (-not $SkipBackfill) {
     if ($r.Code -ne 0) {
         Write-Log "backfill 未完成 (exit $($r.Code))，可重跑本脚本或单独执行: git backfill --no-sparse；shallow 已消除，不影响历史完整性" "WARN"
     }
+}
+
+# 历史补完（以及需要时补齐 blob）之后再检出工作区，只有 -Checkout 才做
+if ($DoCheckout) {
+    $null = Invoke-Checkout
 }
 
 Write-Log "===== clone_ue 结束 ====="
