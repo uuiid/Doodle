@@ -351,6 +351,11 @@ function Add-CompletedDepth {
 # 检出工作区：部分克隆下这一步要为每个缺失 blob 单独向远端要（UE 十几万个对象、无进度输出），
 # 只在显式给 -Checkout 时才做；失败只是脏工作区，历史不受影响，所以不当作错误
 function Invoke-Checkout {
+    $sparse = Get-GitText -Arguments @("config", "--get", "core.sparseCheckout") -AllowFail
+    if ($sparse -eq "true") {
+        $patterns = @(Get-Content -Path (Join-Path $Repo ".git\info\sparse-checkout") -ErrorAction SilentlyContinue | Where-Object { $_ -and -not $_.StartsWith("#") })
+        Write-Log "检出 $Branch 到工作区，但仓库开了 sparse-checkout（规则：$($patterns -join ' ')），只会检出规则内的路径；要给整棵树先执行 git sparse-checkout disable" "WARN"
+    }
     Write-Log "检出 $Branch 到工作区：部分克隆会按需逐个拉 blob，没有进度输出，可能需要很久"
     $r = Invoke-Git -Arguments @("checkout", "-f", $Branch) -TimeoutSec $FetchTimeoutSec -AllowFail
     if ($r.Code -ne 0) {
