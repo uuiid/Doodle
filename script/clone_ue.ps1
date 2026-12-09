@@ -11,8 +11,12 @@
 
 [CmdletBinding()]
 param(
-    # 每个分块窗口取多少个提交；UE 单分支约 35 万提交，1 万一份大约 35 份
-    [int]$WindowSize = 10000,
+    # 每次请求多少个提交；UE 单分支约 35 万提交，2000 一份大约 175 次
+    # 必须足够小：--depth 是绝对值，且每个窗口的 pack 只能整包收下（断了就得从头再来），
+    # 1 万的窗口在弱网下单包上百 MB，往往撑不到传完；2000 个提交的 pack 只有十几 MB
+    [int]$WindowSize = 2000,
+    # 按住 Ctrl+C 也不会杀掉 git：让当前窗口把 pack 收完，否则这个窗口又白跑一次
+    [switch]$KeepGoingOnCtrlC,
     # 单次 git 命令的网络上限（秒）；超时即按失败处理、写断点退出
     [int]$FetchTimeoutSec = 7200,
     # 超时后先请求优雅退出，等这么久仍未退出才强杀
@@ -119,6 +123,95 @@ function Write-Log {
     }
 }
 
+# Windows 作业对象：脚本进程一退出（含窗口被关、Ctrl+C 打到 pwsh 本身）由内核连带杀掉 git，
+# 不用依赖父进程执行清理代码；做不出来（老系统 / 非 Windows）时返回 $null，退化成原来的行为
+function Register-KillOnClose {
+    param([System.Diagnostics.Process]$Process)
+    if ($env:OS -ne "Windows_NT") { return $null }
+    try {
+        if (-not ("CloneUeJob" -as [type])) {
+            Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class CloneUeJob {
+    [StructLayout(LayoutKind.Sequential)]
+    struct JOBOBJECT_BASIC_LIMIT_INFORMATION {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct IO_COUNTERS {
+        public ulong ReadOperationCount;
+        public ulong WriteOperationCount;
+        public ulong OtherOperationCount;
+        public ulong ReadTransferCount;
+        public ulong WriteTransferCount;
+        public ulong OtherTransferCount;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryUsed;
+        public UIntPtr PeakJobMemoryUsed;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION info, uint length);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+    public static IntPtr Create() {
+        IntPtr job = CreateJobObject(IntPtr.Zero, null);
+        if (job == IntPtr.Zero) { return IntPtr.Zero; }
+        var info = new JOBBASIC();
+        info.BasicLimitInformation.LimitFlags = 0x2000;
+        if (!SetInformationJobObject(job, 9, ref info, (uint)Marshal.SizeOf(info))) {
+            CloseHandle(job);
+            return IntPtr.Zero;
+        }
+        return job;
+    }
+    public static bool Assign(IntPtr job, IntPtr process) {
+        return AssignProcessToJobObject(job, process);
+    }
+    public static void Close(IntPtr job) {
+        if (job != IntPtr.Zero) { CloseHandle(job); }
+    }
+}
+"@
+        }
+        $job = [CloneUeJob]::Create()
+        if ($job -eq [IntPtr]::Zero) { return $null }
+        if (-not [CloneUeJob]::Assign($job, $Process.Handle)) {
+            [CloneUeJob]::Close($job)
+            return $null
+        }
+        return $job
+    }
+    catch {
+        return $null
+    }
+}
+
+function Remove-KillOnClose {
+    param($Job)
+    if ($Job -and $Job -ne [IntPtr]::Zero) {
+        try { [CloneUeJob]::Close($Job) } catch { }
+    }
+}
+
 # 所有 git 都经这里走：固定 UTF-8、禁用交互提示、可超时，返回输出与退出码
 function Invoke-Git {
     param(
@@ -142,6 +235,8 @@ function Invoke-Git {
     $p = [System.Diagnostics.Process]::Start($psi)
     $outTask = $p.StandardOutput.ReadToEndAsync()
     $errTask = $p.StandardError.ReadToEndAsync()
+    # 父进程一死（关终端、Ctrl+C 打到 pwsh）git 就成孤儿继续跑，下一次运行会因「有 git 在跑」直接退出
+    $job = Register-KillOnClose -Process $p
     $limitMs = if ($TimeoutSec -gt 0) { [int][Math]::Min([int64]$TimeoutSec * 1000, [int64][int]::MaxValue) } else { [int]::MaxValue }
     if (-not $p.WaitForExit($limitMs)) {
         Write-Log "git $($Arguments -join ' ') 超过 ${TimeoutSec}s，先尝试优雅终止" "WARN"
@@ -159,6 +254,7 @@ function Invoke-Git {
     if ($p.ExitCode -ne 0 -and -not $AllowFail) {
         throw ("git 失败 (exit {0}): git {1}`n{2}{3}" -f $p.ExitCode, ($Arguments -join " "), $out, $err)
     }
+    Remove-KillOnClose -Job $job
     return @{ Code = $p.ExitCode; Out = $out; Err = $err }
 }
 
@@ -250,17 +346,35 @@ function Initialize-Repo {
     $hasRef = Test-Git -Arguments @("rev-parse", "--verify", "--quiet", "refs/heads/$Branch")
     $hasRemoteRef = Test-Git -Arguments @("rev-parse", "--verify", "--quiet", "refs/remotes/origin/$Branch")
     if (-not $hasRef) {
-        Write-Log "首次拉取 $Branch 的 $WindowSize 个提交"
+        # 首次拉取也走「小窗口重复 fetch」：--depth 是绝对值，先拿 1 个提交再逐窗加厚，
+        # 每次请求的 pack 很小、断了只丢一个窗口；原来一次性 --depth=$WindowSize 是一个巨型 pack，断了就从头再来
+        Write-Log "首次拉取 $Branch：先取 tip，再按 $WindowSize 逐窗加深"
         $null = Invoke-Git -Arguments @(
-            "fetch", "--progress", "--no-tags", "--depth=$WindowSize",
+            "config", "remote.origin.promisor", "true"
+        ) -AllowFail
+        $null = Invoke-Git -Arguments @(
+            "config", "remote.origin.partialclonefilter", "blob:none"
+        ) -AllowFail
+        $r = Invoke-Git -Arguments @(
+            "fetch", "--progress", "--no-tags", "--depth=1", "--filter=blob:none",
             "origin", "+refs/heads/${Branch}:refs/remotes/origin/$Branch",
             "+refs/heads/${Branch}:refs/heads/$Branch"
-        ) -TimeoutSec $FetchTimeoutSec
+        ) -TimeoutSec $FetchTimeoutSec -AllowFail
+        if ($r.Code -ne 0) {
+            $tail = ($r.Err -split "`r?`n" | Select-Object -Last 5) -join " | "
+            Write-Log "首次拉取 tip 失败 (exit $($r.Code))：$tail。稍后用同一条命令重跑即可，已收下的对象不会丢" "ERROR"
+            exit 1
+        }
         $null = Invoke-Git -Arguments @("config", "branch.$Branch.remote", "origin")
         $null = Invoke-Git -Arguments @("config", "branch.$Branch.merge", "refs/heads/$Branch")
         $null = Invoke-Git -Arguments @("checkout", "-f", $Branch) -AllowFail
-        Add-CompletedDepth $WindowSize
+        # 只记已经真正到手的深度，后面 while 循环按 done.txt 续跑
+        Add-CompletedDepth (Get-CommitCount $Branch)
         return
+    }
+    $filter = Get-GitText -Arguments @("config", "--get", "remote.origin.partialclonefilter") -AllowFail
+    if ($filter -ne "blob:none") {
+        Write-Log "origin 的 partialclonefilter 为 '$filter'（期望 blob:none）；加深窗口不带 --filter，会连 blob 一起拉，建议用 -RemoteUrl 指向新目录重跑" "WARN"
     }
     if (-not $hasRemoteRef) {
         $null = Invoke-Git -Arguments @("update-ref", "refs/remotes/origin/$Branch", "refs/heads/$Branch")
@@ -270,11 +384,12 @@ function Initialize-Repo {
 # 一次窗口：在当前深度上加 WindowSize。--depth 是绝对值，所以要用 rev-list 算出的目标深度
 function Invoke-Window {
     param([int]$Target)
-    $depthArg = "--depth=$Target"
-    $r = Invoke-Git -Arguments @(
-        "fetch", "--progress", "--no-tags", $depthArg,
-        "origin", "+refs/heads/${Branch}:refs/remotes/origin/$Branch"
-    ) -TimeoutSec $FetchTimeoutSec -AllowFail
+    $r = Invoke-Git -Parameters @{
+        Arguments = @("fetch", "--progress", "--no-tags", "--filter=blob:none", "--depth=$Target",
+            "origin", "+refs/heads/${Branch}:refs/remotes/origin/$Branch")
+        TimeoutSec = $FetchTimeoutSec
+        AllowFail = $true
+    }
     if ($r.Code -ne 0) {
         $tail = ($r.Err -split "`r?`n" | Select-Object -Last 5) -join " | "
         Write-Log "窗口 depth=$Target 失败 (exit $($r.Code)): $tail" "WARN"
@@ -310,14 +425,22 @@ $null = Clear-StaleLocks
 $round = 0
 while ($true) {
     $shallow = Get-GitText -Arguments @("rev-parse", "--is-shallow-repository") -AllowFail
-    if ($shallow -ne "true") {
-        Write-Log "仓库已完整（非浅克隆）"
-        break
-    }
     $cur = Get-CommitCount $Branch
     if ($cur -eq 0) {
         Write-Log "无法计算 $Branch 深度，仓库状态异常" "ERROR"
         exit 3
+    }
+    # 深度没有按窗口增长（tip 已经被强制更新过，或上次 fetch 只留下一个断点）就把边界推平后重来，
+    # 否则下面「深度没增长」的判定会一醒来就触发，白等一轮
+    $done = @(Get-CompletedDepths)
+    if ($done.Count -gt 0 -and $cur -lt $done[-1] -and $shallow -eq "true") {
+        Write-Log "当前深度 $cur 小于最后完成的窗口 $($done[-1])（tip 被强制更新或上次窗口只落了一半），重置浅边界后重来" "WARN"
+        $null = Invoke-Git -Arguments @("fetch", "--depth=1", "--filter=blob:none", "origin", "+refs/heads/${Branch}:refs/remotes/origin/$Branch") -TimeoutSec $FetchTimeoutSec -AllowFail
+        $cur = Get-CommitCount $Branch
+    }
+    if ($shallow -ne "true") {
+        Write-Log "仓库已完整（非浅克隆）"
+        break
     }
     $target = $cur + $WindowSize
     $round++
@@ -337,7 +460,8 @@ while ($true) {
             }
             $wait = [Math]::Min($RetryWaitSec * [Math]::Pow(2, $try - 1), $RetryWaitMaxSec)
             Write-Log "第 $try 次失败，${wait}s 后重试" "WARN"
-            Start-Sleep -Seconds $wait
+            # 按住 Ctrl+C 也不中断当前窗口，让 git 把已经收下的 pack 写完；要停还是关窗口或杀进程
+            try { Start-Sleep -Seconds $wait } catch { Write-Log "收到 Ctrl+C，继续重试（-KeepGoingOnCtrlC 生效）" "WARN"; Start-Sleep -Seconds $wait }
         }
     }
     if (-not $ok) {
