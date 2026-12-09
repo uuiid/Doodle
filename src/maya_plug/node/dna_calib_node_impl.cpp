@@ -146,6 +146,27 @@ void dna_calib_node::impl_t::build_joint_output_map() {
   // 每个属性索引即 output row，编码方式: joint_index = row / 9, attribute_index = row % 9
   // （项目配置为 EulerAngles，每关节 9 个属性: tx,ty,tz,rx,ry,rz,sx,sy,sz）
   for (std::uint16_t lod = 0; lod < l_lod_count; ++lod) {
+    for (std::size_t l_row = 0; l_row < l_row_count; ++l_row) {
+      const auto l_j = static_cast<std::uint16_t>(l_row / 9);
+      const auto l_a = static_cast<std::uint16_t>(l_row % 9);
+      if (l_j >= l_joint_count) break;
+      auto& l_dec              = joint_decode_cache_[lod][l_row];
+      l_dec.joint_index_       = l_j;
+      l_dec.attribute_index_   = l_a;
+      switch (l_a) {
+        case 0: l_dec.neutral_value_ = dna_calib_dna_reader_->getNeutralJointTranslation(l_j).x; break;
+        case 1: l_dec.neutral_value_ = dna_calib_dna_reader_->getNeutralJointTranslation(l_j).y; break;
+        case 2: l_dec.neutral_value_ = dna_calib_dna_reader_->getNeutralJointTranslation(l_j).z; break;
+        case 3:
+        case 4:
+        case 5: l_dec.neutral_value_ = 0; break;
+        case 6:
+        case 7:
+        case 8: l_dec.neutral_value_ = 1; break;
+        default: break;
+      }
+    }
+
     auto l_var_attr_indices = dna_calib_dna_reader_->getJointVariableAttributeIndices(lod);
     for (std::size_t i = 0; i < l_var_attr_indices.size(); ++i) {
       const auto l_out_row   = l_var_attr_indices[i];

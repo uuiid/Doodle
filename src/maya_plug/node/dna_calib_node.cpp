@@ -269,40 +269,10 @@ MStatus dna_calib_node::compute(const MPlug& in_plug, MDataBlock& in_data_block)
     if (std::ranges::all_of(l_raw_j, [](auto& v) { return v == 0; }))
       display_error("RigLogic 输出的关节属性全为 0 计算失败");
 
-    display_info(
-        "dna_calib 调试: raw_j={} raw_bsw={} joint_map={} gui_count={}", l_raw_j.size(), l_raw_bsw.size(),
-        l_joint_map.size(), impl()->dna_calib_dna_reader_->getGUIControlCount()
-    );
-    MGlobal::displayError(conv::to_ms(fmt::format(
-        "DOODLE_DBG raw_j={} raw_bsw={} joint_map={} gui={} lod={}", l_raw_j.size(), l_raw_bsw.size(),
-        l_joint_map.size(), impl()->dna_calib_dna_reader_->getGUIControlCount(), impl()->rig_instance_ptr_->getLOD()
-    )));
-    static bool l_dumped = false;
-    if (!l_dumped) {
-      l_dumped = true;
-      std::string l_s;
-      for (auto i = 0; i < l_raw_j.size(); ++i) {
-        l_s += fmt::format("{} {} {}\n", i, l_joint_map[i].joint_index_, l_joint_map[i].attribute_index_);
-      }
-      if (auto* l_f = std::fopen("E:/Doodle/build/maya/_scan/joint_row_map.txt", "w")) {
-        std::fwrite(l_s.data(), 1, l_s.size(), l_f);
-        std::fclose(l_f);
-      }
-      auto l_var = impl()->dna_calib_dna_reader_->getJointVariableAttributeIndices(impl()->rig_instance_ptr_->getLOD());
-      MGlobal::displayError(conv::to_ms(fmt::format(
-          "DOODLE_VAR var_attr={} row_count={} joint_count={} lodcount={} raw={}", l_var.size(),
-          impl()->dna_calib_dna_reader_->getJointRowCount(), impl()->dna_calib_dna_reader_->getJointCount(),
-          impl()->dna_calib_dna_reader_->getLODCount(), l_raw_j.size()
-      )));
-      for (std::size_t l_i = 0; l_i < std::min<std::size_t>(8, l_var.size()); ++l_i) {
-        MGlobal::displayError(conv::to_ms(fmt::format("DOODLE_VAR[{}]={}", l_i, l_var[l_i])));
-      }
-    }
-
-    if (l_joint_map.size() != l_raw_j.size())
+    if (l_joint_map.size() < static_cast<std::size_t>(impl()->dna_calib_dna_reader_->getJointCount()) * 9)
       return display_error(
-                 "Joint Decode Cache 的大小 {} 与 RigInstance 输出的关节属性数量 {} 不匹配", l_joint_map.size(),
-                 l_raw_j.size()
+                 "Joint Decode Cache 的大小 {} 小于关节总数×9 {}, 无法统一索引", l_joint_map.size(),
+                 static_cast<std::size_t>(impl()->dna_calib_dna_reader_->getJointCount()) * 9
              ),
              MS::kFailure;
 
@@ -310,27 +280,34 @@ MStatus dna_calib_node::compute(const MPlug& in_plug, MDataBlock& in_data_block)
 
     const auto& l_to_mangle   = impl()->to_mangle_func_;
 
-    for (auto i = 0; i < l_raw_j.size(); ++i) {
-      switch (l_joint_map[i].attribute_index_) {
+    const auto l_joint_count = impl()->dna_calib_dna_reader_->getJointCount();
+    const auto l_total_rows  = static_cast<std::size_t>(l_joint_count) * 9;
+    for (std::size_t i = 0; i < l_total_rows && i < l_joint_map.size(); ++i) {
+      const auto& l_dec         = l_joint_map[i];
+      const std::int32_t l_attr = l_dec.attribute_index_;
+      const bool l_active       = i < l_raw_j.size();
+      const double l_val        = (l_active ? l_raw_j[i] : 0.0) + l_dec.neutral_value_;
+      switch (l_attr) {
         case 0:
         case 1:
         case 2:
-          l_out_j_t_bl.addElement(i, &l_status).set((l_raw_j[i] + l_joint_map[i].neutral_value_) * l_trans_scale);
+          l_out_j_t_bl.addElement(static_cast<unsigned int>(i), &l_status).set(l_val * l_trans_scale);
           DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-          break;  // tx, ty, tz
+          break;
         case 3:
         case 4:
         case 5: {
-          auto l_h = l_out_j_r_bl.addElement(i, &l_status);
+          auto l_h = l_out_j_r_bl.addElement(static_cast<unsigned int>(i), &l_status);
           DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-          l_h.setMAngle(l_to_mangle(l_raw_j[i] + l_joint_map[i].neutral_value_));
-        } break;  // rx, ry, rz
+          l_h.setMAngle(l_to_mangle(l_val));
+        } break;
         case 6:
         case 7:
         case 8:
-          l_out_j_s_bl.addElement(i, &l_status).set(l_raw_j[i] + l_joint_map[i].neutral_value_);
+          l_out_j_s_bl.addElement(static_cast<unsigned int>(i), &l_status).set(l_val);
           DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-          break;  // sx, sy, sz
+          break;
+        default: break;
       }
     }
     // // 显示 BlendShape 权重输出数据
