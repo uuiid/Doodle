@@ -17,9 +17,11 @@
 #include <doodle_lib/sqlite_orm/sqlite_database.h>
 #include <doodle_lib/sqlite_orm/sqlite_select_data.h>
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <range/v3/range/conversion.hpp>
+#include <range/v3/view/filter.hpp>
 #include <set>
 #include <spdlog/common.h>
 #include <spdlog/spdlog.h>
@@ -496,11 +498,18 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_project_entities_casting, put) {
   auto l_seq_links  = get_entity_link_by_entity_id(l_seq.uuid_id_);
 
   auto l_list       = in_handle->get_json().get<std::vector<entity_link>>();
+
+  std::set<uuid> l_update_out_ids{};
   for (auto&& i : l_list) {
     if (i.entity_out_id_.is_nil()) continue;
-    auto l_link = find_entity_link(l_shot_links, i.entity_out_id_);
-    if (l_link) {
-      l_entity_links_update.emplace_back(i.nb_occurences_, i.label_, l_link->id_);
+    if (!l_update_out_ids.emplace(i.entity_out_id_).second) continue;
+    auto l_it = std::find_if(
+        l_shot_links.begin(), l_shot_links.end(), [&i](const entity_link& in_link) {
+          return in_link.entity_out_id_ == i.entity_out_id_;
+        }
+    );
+    if (l_it != l_shot_links.end()) {
+      l_entity_links_update.emplace_back(i.nb_occurences_, i.label_, l_it->id_);
       l_delay_events.emplace_back([i, this]() {
         socket_io::broadcast(
             socket_io::entity_link_update_broadcast_t{
@@ -516,16 +525,8 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_project_entities_casting, put) {
   for (auto&& i : l_list) {
     if (i.entity_out_id_.is_nil()) continue;
     if (!l_insert_out_ids.emplace(i.entity_out_id_).second) continue;
-    auto l_seq_link = find_entity_link(l_seq_links, i.entity_out_id_);
-    if (!l_seq_link) {
-      l_entity_links_insert->emplace_back(
-          entity_link{
-              .entity_in_id_  = l_seq.uuid_id_,
-              .entity_out_id_ = i.entity_out_id_,
-              .nb_occurences_ = 1,
-              .label_         = i.label_
-          }
-      );
+    if (std::ranges::contains(l_shot_links, i.entity_out_id_, &entity_link::entity_out_id_)) continue;
+    if (!std::ranges::contains(l_seq_links, i.entity_out_id_, &entity_link::entity_out_id_)) {
       l_delay_events.emplace_back([id = i.entity_out_id_, this]() {
         socket_io::broadcast(socket_io::asset_update_broadcast_t{.asset_id_ = id, .project_id_ = project_id_});
       });
@@ -552,9 +553,30 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_project_entities_casting, put) {
   }
   l_ent->nb_entities_out_ = static_cast<std::int32_t>(l_insert_out_ids.size());
 
+  for (auto&& i : l_list) {
+    if (i.entity_out_id_.is_nil()) continue;
+    if (std::ranges::contains(l_seq_links, i.entity_out_id_, &entity_link::entity_out_id_)) continue;
+    if (std::ranges::any_of(*l_entity_links_insert, [&i, &l_seq](const entity_link& in_link) {
+          return in_link.entity_in_id_ == l_seq.uuid_id_ && in_link.entity_out_id_ == i.entity_out_id_;
+        })) {
+      continue;
+    }
+    l_entity_links_insert->emplace_back(
+        entity_link{
+            .entity_in_id_  = l_seq.uuid_id_,
+            .entity_out_id_ = i.entity_out_id_,
+            .nb_occurences_ = 1,
+            .label_         = i.label_
+        }
+    );
+  }
+
   using namespace orm;
   sql_modify_statement_vector_t l_sqls;
-  if (auto l_id_list = l_shot_links | ranges::views::transform(&entity_link::id_) | ranges::to_vector;
+  if (auto l_id_list = l_shot_links | ranges::views::filter([&l_update_out_ids](const entity_link& in_link) {
+                         return !l_update_out_ids.contains(in_link.entity_out_id_);
+                       }) |
+                         ranges::views::transform(&entity_link::id_) | ranges::to_vector;
       !l_id_list.empty()) {
     l_sqls.emplace_back(delete_from(l_sql).from<entity_link>().where(c(&entity_link::id_).in(l_id_list)));
     SPDLOG_LOGGER_WARN(
@@ -586,7 +608,8 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_project_entities_casting, put) {
     );
   }
   if (!l_entity_links_insert->empty()) {
-    l_sqls.emplace_back(insert(l_sql).into<entity_link>().set_range(*l_entity_links_insert));
+    auto l_ins = insert(l_sql).into<entity_link>().set_range(*l_entity_links_insert);
+    l_sqls.emplace_back(std::move(l_ins));
     SPDLOG_LOGGER_WARN(
         g_logger_ctrl().get_http(), "用户 {}({}) 新增实体链接 count {}", person_.person_.email_,
         person_.person_.get_full_name(), l_entity_links_insert->size()
