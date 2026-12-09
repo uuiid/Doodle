@@ -157,79 +157,230 @@ FACIAL_C_NeckB.scaleZ      ← output_join_scales[242]       # 26*9 + 8
 
 ## 7. 接线方式
 
-### 7.1 建立「DNA 关节序号 → 场景关节」映射
+### 7.1 我们的索引与官方 `Output_Joints` 的对应关系
 
-DNA 有 870 个关节，场景里 `FACIAL_*` 骨骼有 840 个，且顺序不同（DNA 前 24 个是 `spine_04`、`upperarm_l` 等身体骨骼，场景不驱动它们）。
+**两边的索引体系不同，不能直接用官方索引。**
 
-映射按**关节名字**匹配得到。RDF 文件（`definition.rdf`）里保存了 DNA 的关节名表，与 DNA 顺序一致：
+| 项目 | 官方 `MetaHumanDNACalib.Output_Joints` | 本节点 `output_join_*` |
+| --- | --- | --- |
+| 数组长度 | 7560（= 840 关节 × 9） | 各 2610（= 870 关节 × 3） |
+| 序号 0 对应 | `FACIAL_C_NeckB` | `spine_04`（身体骨骼，不接线） |
+| 有效关节范围 | 0 – 839 | 26 – 869 |
+| 排序依据 | 场景里 `FACIAL_*` 骨骼的排列 | DNA 文件里的关节顺序 |
 
-```python
-# definition.rdf 是一个二进制文件，关节表从 spine_04 的偏移处开始，
-# 每条记录 = 名字串 + 20 字节尾部数据（4 字节对齐）
+两者是**严格单调的一一映射**，主体为恒定偏移：
+
+```
+官方序号 = DNA 序号 - 26
 ```
 
-实际接线时更稳妥的做法是**从现有场景反推**：官方 `MetaHumanDNACalib` 已经把 840 个 `FACIAL_*` 关节接好了，先读出它的 `Output_Joints` 每个元素连到哪个关节，再与 DNA 关节名表对齐。
+实测有 **2 处断裂**，因为 DNA 里有 4 个关节在场景中不存在：
+
+| DNA 序号 | 官方序号 | 说明 |
+| --- | --- | --- |
+| 0 – 25 | —— | `spine_04`、`upperarm_l` 等身体骨骼，不映射 |
+| 51 → 54 | 25 → 26 | DNA 的 52、53 被跳过 |
+| 83 → 86 | 55 → 56 | DNA 的 84、85 被跳过 |
+| 其余 | 连续 | —— |
+
+合计跳过 30 个 DNA 关节（26 个身体骨骼 + 4 个中间跳过），剩 840 个与官方一致。
+
+> **结论**：接线后两边驱动的场景关节完全相同（实测 840/840 一致，中性姿态顶点差 `0.000000`），只是编号体系不同。**不要用官方索引去查我们的输出**，必须按下面的映射走。
+
+本仓库的完整映射表见 [附录 A](#附录-adna-关节名表870-个)，其中「场景序号」列就是官方 `Output_Joints` 的索引。
+
+### 7.2 建立「DNA 关节序号 → 场景关节」映射
+
+DNA 有 870 个关节，场景里 `FACIAL_*` 骨骼有 840 个。映射按**关节名字**匹配得到。
+
+最省事的做法是**查附录 A 的表**。若要在运行时生成，可从现有场景反推——官方 `MetaHumanDNACalib` 已经把 840 个 `FACIAL_*` 关节接好了：
 
 ```python
 official = "MetaHumanDNACalib"
 
-# 1) 读官方输出：每个关节取它对 translateX 的输出索引
+# 1) 读官方输出：取每个关节的 translateX 输出连到了哪些关节
 official_joint_names = []
 for k in range(0, 7560, 9):
     src = cmds.listConnections("%s.Output_Joints[%d]" % (official, k),
                                source=False, destination=True, plugs=True) or []
     official_joint_names.append(src[0].split(".")[0].split("|")[-1] if src else None)
 
-# 2) dna_names 为 DNA 关节名表（870 个，顺序与 DNA 一致）
+# 2) dna_names 为 DNA 关节名表（870 个，顺序与 DNA 一致，见附录 A 的「关节名」列）
 dna_to_scene = {}
 for dna_i, nm in enumerate(dna_names):
     if nm in official_joint_names:
         dna_to_scene[dna_i] = official_joint_names.index(nm)
 ```
 
-得到 `dna_to_scene` 后即可逐关节接线。
+得到 `dna_to_scene` 后即可逐关节接线。注意 `official_joint_names` 只存了短名（`|` 之后的部分），实际接线要用完整的 DAG 路径，见 7.4。
 
-### 7.2 先断开官方节点的连接
+### 7.3 先断开官方节点的连接
 
-场景里原有连接来自 `MetaHumanDNACalib.Output_Joints`，**必须先断开**，否则目标插头已有来源，`connectAttr` 会失败或冲突：
+场景里原有连接来自 `MetaHumanDNACalib.Output_Joints`，**必须先断开**，否则目标插头已有来源，`connectAttr` 会失败或冲突。
+
+要注意旋转类输出**不是直连关节**，而是经 `unitConversion` 中转：
+
+```
+Output_Joints[3] → unitConversion2640.input → (×π/180) → FACIAL_C_NeckB.rotateX
+```
+
+所以断开时要分辨两种连接：
 
 ```python
 for k in range(7560):
     dst = cmds.listConnections("%s.Output_Joints[%d]" % (official, k),
                                source=False, destination=True, plugs=True) or []
     for d in dst:
-        # 旋转类输出经 unitConversion 中转，要先找到它下游的真正关节插头
         if cmds.nodeType(d.split(".")[0]) == "unitConversion":
+            # 旋转中转：断它下游那个真正的关节插头
             conv = d.split(".")[0]
             joint_plug = cmds.listConnections(conv + ".output",
                                               source=False, destination=True, plugs=True)[0]
             cmds.disconnectAttr(conv + ".output", joint_plug)
         else:
+            # 平移/缩放：直接断
             src = cmds.listConnections(d, source=True, destination=False, plugs=True)[0]
             cmds.disconnectAttr(src, d)
 ```
 
-### 7.3 逐关节连接
+### 7.4 逐关节连接
+
+平移与缩放直接连关节的 `translate*` / `scale*`。
+
+**旋转要特殊处理**：官方是「度 → `unitConversion`（×π/180）→ 关节（弧度）」，而我们的 `output_join_rotations` 是 `angle` 类型、已经是正确单位，因此**必须绕过 `unitConversion`，直接连到它下游的关节插头**。若连到 `unitConversion.input` 就会被再乘一次 π/180，旋转缩小 57 倍。
 
 ```python
-for dna_j, scene_j in dna_to_scene.items():
-    base = dna_j * 9
-    joint = joint_paths[scene_j]          # 形如 "|rig|...|FACIAL_C_NeckB"
+for dna_j, official_idx in dna_to_scene.items():
+    base = dna_j * 9                      # 我们的索引 = DNA 关节序号 × 9 + 属性序号
+    joints = official_groups[official_idx]  # 该关节 9 个属性各自的插头
 
     for a, axis in ((0, "X"), (1, "Y"), (2, "Z")):
         cmds.connectAttr("%s.output_join_transforms[%d]" % (node, base + a),
-                         "%s.translate%s" % (joint, axis), force=True)
+                         joints[a], force=True)
     for a, axis in ((3, "X"), (4, "Y"), (5, "Z")):
         cmds.connectAttr("%s.output_join_rotations[%d]" % (node, base + a),
-                         "%s.rotate%s" % (joint, axis), force=True)
+                         joints[a], force=True)      # 已跳过 unitConversion 的关节插头
     for a, axis in ((6, "X"), (7, "Y"), (8, "Z")):
         cmds.connectAttr("%s.output_join_scales[%d]" % (node, base + a),
-                         "%s.scale%s" % (joint, axis), force=True)
+                         joints[a], force=True)
 ```
 
-### 7.4 混合变形（可选）
+其中 `joints[a]` 是该关节第 `a` 个属性真正要连的那个插头：
+
+- 属性 0/1/2、6/7/8（平移、缩放）→ 关节本身的 `translateX/Y/Z`、`scaleX/Y/Z`
+- 属性 3/4/5（旋转）→ `unitConversion.output` 的下游（即关节的 `rotateX/Y/Z`）
+
+接线完成后应得到 **7560 条连接**（840 关节 × 9 属性）。
+
+### 7.5 混合变形（可选）
 
 `output_blendshape_weights` 输出 782 个权重。若场景使用 `blendShape` 节点驱动表情，可连到对应的 `weight[0..781]`。不接也不影响关节驱动。
+
+### 7.6 完整接线函数
+
+把 7.1–7.4 合成一个可直接调用的函数。它在内部完成「读官方关节名 → 建映射 → 断开官方连接 → 逐关节接线」全过程：
+
+```python
+def connect_dna_calib(node, official="MetaHumanDNACalib", dna_names=None):
+    """把 dna_calib_node 的输出接到场景的 FACIAL_* 关节上。
+
+    node       : doodle_dna_calib_node 节点名
+    official   : 场景里原有的官方 MetaHumanDNACalib 节点名
+    dna_names  : DNA 关节名表（870 个，顺序与 DNA 一致），来自附录 A「关节名」列；
+                 传 None 时只用「官方序号 = DNA 序号 - 26」的近似规则，会漏掉 4 个跳过项
+    """
+    import maya.cmds as cmds
+
+    # --- 1) 读官方每个关节的 9 个下游插头，并记录短名 ---
+    groups = {}      # 官方关节序号 -> {属性序号: 该属性最终要连的插头}
+    names = {}       # 官方关节序号 -> 关节短名
+    n_conv = 0
+
+    for k in range(7560):
+        g, a = divmod(k, 9)
+        dst = cmds.listConnections("%s.Output_Joints[%d]" % (official, k),
+                                   source=False, destination=True, plugs=True) or []
+        if not dst:
+            continue
+        d = dst[0]
+        if cmds.nodeType(d.split(".")[0]) == "unitConversion":
+            conv = d.split(".")[0]
+            joint_plug = (cmds.listConnections(conv + ".output", source=False,
+                                               destination=True, plugs=True) or [None])[0]
+            if not joint_plug:
+                continue
+            groups.setdefault(g, {})[a] = joint_plug
+            if a == 3:
+                names[g] = joint_plug.split(".")[0].split("|")[-1]
+            n_conv += 1
+        else:
+            groups.setdefault(g, {})[a] = d
+            if a == 0:
+                names[g] = d.split(".")[0].split("|")[-1]
+
+    # --- 2) 建 DNA 关节序号 -> 官方关节序号 映射 ---
+    by_name = {}
+    for g, nm in names.items():
+        by_name.setdefault(nm, g)
+
+    dna_to_official = {}
+    if dna_names is not None:
+        for dna_j, nm in enumerate(dna_names):
+            if nm in by_name:
+                dna_to_official[dna_j] = by_name[nm]
+    else:
+        # 无名字表时的近似：官方序号 = DNA 序号 - 26
+        for dna_j in range(26, 26 + len(groups)):
+            if (dna_j - 26) in groups:
+                dna_to_official[dna_j] = dna_j - 26
+
+    # --- 3) 断开官方输出 ---
+    for k in range(7560):
+        for d in cmds.listConnections("%s.Output_Joints[%d]" % (official, k),
+                                      source=False, destination=True, plugs=True) or []:
+            if cmds.nodeType(d.split(".")[0]) == "unitConversion":
+                conv = d.split(".")[0]
+                for jp in cmds.listConnections(conv + ".output", source=False,
+                                               destination=True, plugs=True) or []:
+                    cmds.disconnectAttr(conv + ".output", jp)
+            else:
+                src = cmds.listConnections(d, source=True, destination=False, plugs=True) or []
+                if src:
+                    cmds.disconnectAttr(src[0], d)
+
+    # --- 4) 逐关节接线 ---
+    ATTRS = {0: "output_join_transforms", 1: "output_join_transforms", 2: "output_join_transforms",
+             3: "output_join_rotations",  4: "output_join_rotations",  5: "output_join_rotations",
+             6: "output_join_scales",     7: "output_join_scales",     8: "output_join_scales"}
+
+    n_ok = n_fail = 0
+    for dna_j, off_g in dna_to_official.items():
+        base = dna_j * 9
+        plugs = groups.get(off_g) or {}
+        for a in range(9):
+            jp = plugs.get(a)
+            if not jp:
+                continue
+            try:
+                cmds.connectAttr("%s.%s[%d]" % (node, ATTRS[a], base + a), jp, force=True)
+                n_ok += 1
+            except Exception:
+                n_fail += 1
+
+    return {"mapped_joints": len(dna_to_official), "connected": n_ok, "failed": n_fail}
+```
+
+调用：
+
+```python
+# dna_names 从附录 A 抄出（870 个关节名），或运行时从 RDF 解析
+result = connect_dna_calib(dc, dna_names=dna_names)
+print(result)   # {'mapped_joints': 840, 'connected': 7560, 'failed': 0}
+```
+
+**预期结果**：`mapped_joints=840`、`connected=7560`、`failed=0`。
+
+接线后必须做一次中性自检：把 `gui_control_list` / `g_ctrl` / `semantic` 全部置 0，网格应与场景原始姿态**完全一致**（实测顶点最大差 `0.000000`）。不一致说明映射错位。
 
 ---
 
