@@ -31,15 +31,9 @@ MStatus dna_calib_node::impl_t::open_dna_file() {
   dna_calib_dna_reader_ = dnac::makeScoped<dnac::DNACalibDNAReader>(binary_stream_reader_.get());
 
   switch (dna_calib_dna_reader_->getRotationUnit()) {
-    case dna::RotationUnit::degrees:
-      to_mangle_func_ = [](std::double_t v) { return MAngle{v, MAngle::kDegrees}; };
-      break;
-    case dna::RotationUnit::radians:
-      to_mangle_func_ = [](std::double_t v) { return MAngle{v, MAngle::kRadians}; };
-      break;
-    default:
-      to_mangle_func_ = [](std::double_t v) { return MAngle(v); };
-      break;
+    case dna::RotationUnit::degrees: rot_unit_ = MAngle::kDegrees; break;
+    case dna::RotationUnit::radians: rot_unit_ = MAngle::kRadians; break;
+    default: rot_unit_as_default_ = true; break;
   }
   switch (dna_calib_dna_reader_->getTranslationUnit()) {
     case dna::TranslationUnit::cm:
@@ -85,6 +79,19 @@ MStatus dna_calib_node::impl_t::create_rig_data(std::int16_t in_lod) {
     return display_error("RigInstance::setLOD({}) 失败: {}", in_lod, msg), MS::kFailure;
   }
   build_joint_output_map();
+
+  blend_shape_index_.clear();
+  {
+    auto l_idx   = dna_calib_dna_reader_->getBlendShapeChannelOutputIndices();
+    auto l_count = dna_calib_dna_reader_->getBlendShapeChannelCount();
+    if (l_idx.size() == l_count) {
+      blend_shape_index_.assign(l_idx.begin(), l_idx.end());
+    } else {
+      display_warning(
+          "BlendShape Channel Output Indices 的大小 {} 与 BlendShape Channel Count {} 不匹配", l_idx.size(), l_count
+      );
+    }
+  }
 
   return MS::kSuccess;
 }

@@ -168,20 +168,24 @@ MStatus dna_calib_node::apply_ctrl_mapping(MDataBlock& in_data_block) {
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
   }
 
-  constexpr auto l_sem_offset = 27;
+  constexpr auto l_sem_offset    = 27;
   constexpr auto l_channel_count = face_map::k_channel_count;
-  constexpr auto l_input_count = face_map::k_input_count;
+  constexpr auto l_input_count   = face_map::k_input_count;
+
+  std::array<double, l_input_count> l_sum{};
+
+  for (std::size_t l_c = 0; l_c < l_channel_count; ++l_c) {
+    const double l_val = l_c < l_sem_offset ? l_g[l_c] : l_s[l_c - l_sem_offset];
+    if (l_val == 0.0) continue;
+    const double* l_row = face_map::k_channel_coef.data() + l_c * l_input_count;
+    for (std::size_t l_in = 0; l_in < l_input_count; ++l_in) {
+      l_sum[l_in] += l_row[l_in] * l_val;
+    }
+  }
 
   auto l_gui_count = impl()->dna_calib_dna_reader_->getGUIControlCount();
   for (std::size_t l_in = 0; l_in < l_input_count && l_in < static_cast<std::size_t>(l_gui_count); ++l_in) {
-    double l_sum{};
-    for (std::size_t l_c = 0; l_c < l_channel_count; ++l_c) {
-      const double l_coef = face_map::k_channel_coef[l_c * l_input_count + l_in];
-      if (l_coef == 0.0) continue;
-      const double l_val = l_c < l_sem_offset ? l_g[l_c] : l_s[l_c - l_sem_offset];
-      l_sum += l_coef * l_val;
-    }
-    impl()->rig_instance_ptr_->setGUIControl(static_cast<std::uint16_t>(l_in), std::clamp(l_sum, 0.0, 1.0));
+    impl()->rig_instance_ptr_->setGUIControl(static_cast<std::uint16_t>(l_in), std::clamp(l_sum[l_in], 0.0, 1.0));
   }
   return MS::kSuccess;
 }
@@ -245,23 +249,7 @@ MStatus dna_calib_node::compute(const MPlug& in_plug, MDataBlock& in_data_block)
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
     auto l_out_bsw = in_data_block.outputArrayValue(output_blendshape_weights, &l_status);
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-    auto l_out_j_t_bl = l_out_j_t.builder(&l_status);
-    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-    auto l_out_j_r_bl = l_out_j_r.builder(&l_status);
-    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-    auto l_out_j_s_bl = l_out_j_s.builder(&l_status);
-    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-    auto l_out_bsw_bl = l_out_bsw.builder(&l_status);
-    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-    // 清空原有数据
-    // DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_j_t_bl.growArray(0));
-    // DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_j_r_bl.growArray(0));
-    // DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_j_s_bl.growArray(0));
-    // DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_bsw_bl.growArray(0));
 
-    // 关节输出数据 [tx, ty, tz, rx, ry, rz, sx, sy, sz] * joint_count
-    // todo: 查找文档后, 发现每个关节不是 9 个属性都会计算, 需要对属性进行筛选, 目前先假设每个关节都有完整的 9
-    // 个输出属性
     auto l_raw_j      = impl()->rig_instance_ptr_->getJointOutputs();
     auto l_raw_bsw    = impl()->rig_instance_ptr_->getBlendShapeOutputs();
     auto& l_joint_map = impl()->joint_decode_cache(impl()->rig_instance_ptr_->getLOD());
@@ -277,11 +265,21 @@ MStatus dna_calib_node::compute(const MPlug& in_plug, MDataBlock& in_data_block)
              MS::kFailure;
 
     const auto& l_trans_scale = impl()->trans_scale_;
-
-    const auto& l_to_mangle   = impl()->to_mangle_func_;
+    const auto l_rot_unit     = impl()->rot_unit_;
+    const auto l_rot_default  = impl()->rot_unit_as_default_;
 
     const auto l_joint_count = impl()->dna_calib_dna_reader_->getJointCount();
     const auto l_total_rows  = static_cast<std::size_t>(l_joint_count) * 9;
+
+    MArrayDataBuilder l_bt = l_out_j_t.builder(&l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    MArrayDataBuilder l_br = l_out_j_r.builder(&l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    MArrayDataBuilder l_bs = l_out_j_s.builder(&l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    MArrayDataBuilder l_bb = l_out_bsw.builder(&l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+
     for (std::size_t i = 0; i < l_total_rows && i < l_joint_map.size(); ++i) {
       const auto& l_dec         = l_joint_map[i];
       const std::int32_t l_attr = l_dec.attribute_index_;
@@ -291,58 +289,44 @@ MStatus dna_calib_node::compute(const MPlug& in_plug, MDataBlock& in_data_block)
         case 0:
         case 1:
         case 2:
-          l_out_j_t_bl.addElement(static_cast<unsigned int>(i), &l_status).set(l_val * l_trans_scale);
+          l_bt.addElement(static_cast<unsigned int>(i), &l_status).set(l_val * l_trans_scale);
           DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
           break;
         case 3:
         case 4:
         case 5: {
-          auto l_h = l_out_j_r_bl.addElement(static_cast<unsigned int>(i), &l_status);
+          auto l_h = l_br.addElement(static_cast<unsigned int>(i), &l_status);
           DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-          l_h.setMAngle(l_to_mangle(l_val));
+          l_h.setMAngle(l_rot_default ? MAngle(l_val) : MAngle(l_val, l_rot_unit));
         } break;
         case 6:
         case 7:
         case 8:
-          l_out_j_s_bl.addElement(static_cast<unsigned int>(i), &l_status).set(l_val);
+          l_bs.addElement(static_cast<unsigned int>(i), &l_status).set(l_val);
           DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
           break;
         default: break;
       }
     }
-    // // 显示 BlendShape 权重输出数据
-    // for (auto i = 0; i < l_raw_bsw.size(); i += 100)
-    //   display_info("BlendShape Outputs: {}", fmt::join(l_raw_bsw | std::views::drop(i) | std::views::take(100), ",
-    //   "));
 
     if (impl()->rig_instance_ptr_->getLOD() == 0) {
-      auto l_blend_shape_index = impl()->dna_calib_dna_reader_->getBlendShapeChannelOutputIndices();
-      auto l_blend_shape_count = impl()->dna_calib_dna_reader_->getBlendShapeChannelCount();
-      if (l_blend_shape_index.size() != l_blend_shape_count)
-        return display_error(
-                   "BlendShape Channel Output Indices 的大小 {} 与 BlendShape Channel Count {} 不匹配",
-                   l_blend_shape_index.size(), l_blend_shape_count
-               ),
-               MS::kFailure;
-      for (auto i = 0; i < l_blend_shape_index.size(); ++i) {
-        const auto& l_index = l_blend_shape_index[i];
+      for (const auto& l_index : impl()->blend_shape_index_) {
         if (l_index >= l_raw_bsw.size()) {
           display_warning(
-              "BlendShape Channel Output Index {} 超过了 RigInstance 输出的 BlendShape 权重数量 {}, 跳过剩余索引",
-              l_index, l_raw_bsw.size()
+              "BlendShape Channel Output Index {} 超过了 BlendShape 权重数量 {}, 跳过剩余索引", l_index,
+              l_raw_bsw.size()
           );
           break;
         }
-        // if (l_index == 124) display_info("BlendShape Channel Output Index {} value {}", l_index, l_raw_bsw[l_index]);
-        l_out_bsw_bl.addElement(l_index, &l_status).set(l_raw_bsw[l_index]);
+        l_bb.addElement(l_index, &l_status).set(l_raw_bsw[l_index]);
         DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
       }
     }
 
-    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_j_t.set(l_out_j_t_bl));
-    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_j_r.set(l_out_j_r_bl));
-    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_j_s.set(l_out_j_s_bl));
-    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_bsw.set(l_out_bsw_bl));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_j_t.set(l_bt));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_j_r.set(l_br));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_j_s.set(l_bs));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_bsw.set(l_bb));
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_j_t.setAllClean());
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_j_r.setAllClean());
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_out_j_s.setAllClean());

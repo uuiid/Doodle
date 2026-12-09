@@ -30,7 +30,8 @@ class dna_calib_node::impl_t {
   std::vector<std::uint16_t> arrt_to_gui_control_;
 
   std::double_t trans_scale_{1.0};
-  std::function<MAngle(std::double_t)> to_mangle_func_;
+  MAngle::Unit rot_unit_{MAngle::kInvalid};
+  bool rot_unit_as_default_{false};
 
   MStatus open_dna_file();
   MStatus create_rig_data(std::int16_t in_lod = 0);
@@ -70,5 +71,8 @@ class dna_calib_node::impl_t {
  private:
   std::vector<std::vector<JointDecodeEntry>> joint_decode_cache_;
   std::vector<std::vector<JointAttrOutputMap>> joint_attr_output_map_;
+
+ public:
+  std::vector<std::uint16_t> blend_shape_index_;
 };
 }  // namespace doodle::maya_plug
