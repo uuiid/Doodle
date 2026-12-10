@@ -549,7 +549,7 @@ gui = M · ctrl        M 的第 c 列 = 通道 c 为 1 时的 174 个 GUI 值
 | `face_map_sample_value` | `fmsv` | `double` | 该通道的取值（**不能为 0**） |
 | `face_map_sample_gui` | `fmsg` | `double` 数组 | 该通道单独取此值时的 174 个 GUI 值 |
 
-**样本语义是严格的单通道**：填入的 `gui` 必须是「只有这一条通道非零、其余全 0」时的结果。命令会按 `gui / value` 反解系数并校验落在 `[0, 1]` 内，越界直接报错。
+**样本语义是严格的单通道**：填入的 `gui` 必须是「只有这一条通道非零、其余全 0」时的结果。命令会按 `gui / value` 反解系数并校验落在 `[0, 1]` 内，越界直接报错。同一通道有多条样本时按最小二乘拟合，见 [maya_commands.md](maya_commands.md) 的「计算规则」。
 
 ```python
 base = node + ".face_map_samples[0]"
@@ -571,9 +571,10 @@ cmds.doodle_face_map_fit()
 命令做的事：
 
 1. 读 `face_map_samples` 的全部样本
-2. 逐条校验：值为 0 报错；`gui` 分量数 ≠ 174 报错；通道名不在表里报错；`gui / value` 超出 `[0, 1]` 报错
-3. 以编译期默认矩阵为基础，用样本覆盖对应列
-4. 写入 `face_map_coef[0..11657]`
+2. 逐条校验：值为 0 报错；`gui` 分量数 ≠ 174 报错；通道名不在表里报错
+3. 以编译期默认矩阵为基础，按通道分组做最小二乘 `coef = Σ(gui·value) / Σ(value²)`
+4. 校验结果落在 `[0, 1]` 内，越界报错
+5. 写入 `face_map_coef[0..11657]`
 
 写入后节点立即改用覆盖矩阵，无需重开场景。`face_map_coef` 会存进 `.ma`。
 

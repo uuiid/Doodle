@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -63,6 +64,12 @@ std::vector<double> fit_with_samples(const std::vector<fit_sample_t>& in_samples
       face_map::k_channel_coef.begin(), face_map::k_channel_coef.end()
   };
 
+  struct channel_sum_t {
+    double sum_gv_{0.0};
+    double sum_vv_{0.0};
+  };
+  std::map<std::size_t, std::vector<channel_sum_t>> l_groups{};
+
   for (const auto& l_s : in_samples) {
     if (std::abs(l_s.value_) < 1e-9) {
       display_error("样本 {} 的值为 0, 无法反解系数", l_s.channel_);
@@ -85,11 +92,30 @@ std::vector<double> fit_with_samples(const std::vector<fit_sample_t>& in_samples
     }
     const auto l_c = static_cast<std::size_t>(std::distance(face_map::k_channel_names.begin(), l_it));
 
+    auto& l_group = l_groups[l_c];
+    if (l_group.empty()) {
+      l_group.resize(face_map::k_input_count);
+    }
     for (std::size_t l_in = 0; l_in < face_map::k_input_count; ++l_in) {
-      const double l_v = l_s.gui_[l_in] / l_s.value_;
+      l_group[l_in].sum_gv_ += l_s.gui_[l_in] * l_s.value_;
+      l_group[l_in].sum_vv_ += l_s.value_ * l_s.value_;
+    }
+  }
+
+  for (const auto& [l_c, l_group] : l_groups) {
+    for (std::size_t l_in = 0; l_in < face_map::k_input_count; ++l_in) {
+      const auto& l_sum = l_group[l_in];
+      if (l_sum.sum_vv_ < 1e-18) {
+        display_error(
+            "通道 {} 第 {} 个分量的样本权重和为 0, 无法求解", face_map::k_channel_names[l_c], l_in
+        );
+        io_status = MS::kFailure;
+        return l_coef;
+      }
+      const double l_v = l_sum.sum_gv_ / l_sum.sum_vv_;
       if (l_v < -1e-9 || l_v > 1.0 + 1e-9) {
         display_error(
-            "样本 {} 第 {} 个 gui 分量 {} 反解为 {}, 超出 [0, 1]", l_s.channel_, l_in, l_s.gui_[l_in], l_v
+            "通道 {} 第 {} 个分量拟合结果为 {}, 超出 [0, 1]", face_map::k_channel_names[l_c], l_in, l_v
         );
         io_status = MS::kFailure;
         return l_coef;
