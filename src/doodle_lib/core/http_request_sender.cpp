@@ -17,15 +17,19 @@ namespace doodle::http {
 
 namespace {
 
+template <typename RequestT>
+void copy_headers(const http_request_t& in_request, RequestT& in_req) {
+  for (const auto& l_field : in_request.header_) in_req.insert(l_field.name(), l_field.value());
+}
+
 template <typename ClientT>
 boost::asio::awaitable<http_response_t> do_send(ClientT& in_client, const http_request_t& in_request) {
   http_response_t l_result{};
-  l_result.header_ = {};
 
   if (const auto l_fp = std::get_if<http_file_body_t>(&in_request.body_); l_fp != nullptr) {
     DOODLE_CHICK(!l_fp->path_.empty(), "发送文件请求时未给出文件路径");
     boost::beast::http::request<boost::beast::http::file_body> l_req{in_request.method_, in_request.target_, 11};
-    l_req.base() = in_request.header_;
+    copy_headers(in_request, l_req);
     boost::beast::error_code l_ec{};
     l_req.body().open(l_fp->path_.generic_string().c_str(), boost::beast::file_mode::scan, l_ec);
     DOODLE_CHICK(!l_ec, "打开发送文件失败: {} ({})", l_fp->path_.generic_string(), l_ec.message());
@@ -38,7 +42,7 @@ boost::asio::awaitable<http_response_t> do_send(ClientT& in_client, const http_r
   }
 
   boost::beast::http::request<boost::beast::http::string_body> l_req{in_request.method_, in_request.target_, 11};
-  l_req.base() = in_request.header_;
+  copy_headers(in_request, l_req);
   l_req.body() = in_request.body_as_string();
   l_req.prepare_payload();
 
