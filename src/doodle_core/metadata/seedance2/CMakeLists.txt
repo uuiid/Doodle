@@ -5,6 +5,7 @@ target_sources(
         task.h
         task_backend.h
         image_request.h
+        sand_request.h
         ai_generate_entity.h
         ai_category.h
         ai_episode.h

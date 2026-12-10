@@ -9,6 +9,7 @@ target_sources(
         transfer_station_client.h
         apipy_image_client.h
         kmt_image_client.h
+        sand_client.h
         url_sign.h
         PRIVATE
         work.cpp
@@ -19,5 +20,6 @@ target_sources(
         transfer_station_client.cpp
         apipy_image_client.cpp
         kmt_image_client.cpp
+        sand_client.cpp
         url_sign.cpp
 )

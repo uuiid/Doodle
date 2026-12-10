@@ -1,0 +1,290 @@
+#include "sand_client.h"
+
+#include <doodle_core/exception/exception.h>
+
+#include <doodle_lib/core/core_set.h>
+#include <doodle_lib/core/http/json_body.h>
+#include <doodle_lib/doodle_lib_fwd.h>
+#include <doodle_lib/logger/logger.h>
+
+#include <boost/system/system_error.hpp>
+
+#include <cstdint>
+#include <fmt/format.h>
+#include <regex>
+
+namespace doodle::http {
+
+namespace {
+
+constexpr std::string_view g_generations_path{"/v2/generations"};
+constexpr std::string_view g_parts_text{"text"};
+constexpr std::string_view g_parts_reference_image{"reference_image"};
+constexpr std::string_view g_only_resolution{"1080p"};
+constexpr std::string_view g_adaptive_aspect_ratio{"adaptive"};
+const std::regex g_aspect_ratio_regex{R"(^[1-9][0-9]{0,4}:[1-9][0-9]{0,4}$)"};
+constexpr std::chrono::seconds g_request_timeout{300};
+constexpr std::size_t g_max_reference_images{10};
+constexpr std::int32_t g_model_decided_duration{-1};
+
+struct model_pricing {
+  std::string_view name;
+  std::int64_t cost_points;
+  bool charge_on_failure;
+  bool charge_on_violation;
+};
+
+// 数据来源: https://platform.sand.ai/docs/model-pricing/
+// 计费口径与其它中转站相同: 按次一口价, 失败/取消不扣费。
+constexpr model_pricing g_model_pricings[] = {
+    {"magi-2", 0, false, false},
+};
+
+const model_pricing& find_pricing(std::string_view in_name) {
+  for (const auto& l_p : g_model_pricings)
+    if (l_p.name == in_name) return l_p;
+  throw_exception(
+      http_request_error{boost::beast::http::status::bad_request, fmt::format("模型 {} 未登记定价, 不允许提交", in_name)}
+  );
+}
+
+std::string normalize_aspect_ratio(std::string_view in_ratio) {
+  if (in_ratio.empty()) return std::string{g_adaptive_aspect_ratio};
+  DOODLE_CHICK_HTTP(
+      std::regex_match(in_ratio.begin(), in_ratio.end(), g_aspect_ratio_regex), bad_request,
+      "宽高比格式必须是 w:h 或 {}, 收到 {}", g_adaptive_aspect_ratio, in_ratio
+  );
+  return std::string{in_ratio};
+}
+
+std::string normalize_resolution(std::string_view in_resolution) {
+  if (in_resolution.empty()) return std::string{g_only_resolution};
+  DOODLE_CHICK_HTTP(
+      in_resolution == g_only_resolution, bad_request, "Sand 后端仅支持分辨率 {}, 收到 {}", g_only_resolution,
+      in_resolution
+  );
+  return std::string{in_resolution};
+}
+
+std::string model_of_task(const doodle::seedance2::task& in_task) {
+  const auto& l_req = in_task.data_request_;
+  if (!l_req.is_object() || !l_req.contains("model") || !l_req.at("model").is_string()) return {};
+  return l_req.at("model").get<std::string>();
+}
+
+}  // namespace
+
+void to_json(nlohmann::json& j, const sand_client::part_t& in_part) {
+  j["type"] = in_part.type_;
+  if (in_part.type_ == g_parts_text)
+    j["text"] = in_part.text_;
+  else if (in_part.type_ == g_parts_reference_image)
+    j["image"] = nlohmann::json{{"url", in_part.image_url_}};
+}
+
+sand_client::request_t::request_t(const doodle::seedance2::sand_request_t& in_req)
+    : model_(in_req.model_),
+      duration_(in_req.duration_ == 0 ? g_model_decided_duration : in_req.duration_),
+      aspect_ratio_(normalize_aspect_ratio(in_req.aspect_ratio_)),
+      resolution_(normalize_resolution(in_req.resolution_)),
+      enhance_prompt_(in_req.enhance_prompt_),
+      generate_audio_(in_req.generate_audio_),
+      seed_(in_req.seed_) {
+  parts_.emplace_back(part_t{.type_ = std::string{g_parts_text}, .text_ = in_req.prompt_});
+  for (const auto& l_url : in_req.reference_image_urls_)
+    parts_.emplace_back(part_t{.type_ = std::string{g_parts_reference_image}, .image_url_ = l_url});
+}
+
+void to_json(nlohmann::json& j, const sand_client::request_t& in_req) {
+  j["model"]         = in_req.model_;
+  j["parts"]         = in_req.parts_;
+  j["duration"]      = in_req.duration_;
+  j["aspectRatio"]   = in_req.aspect_ratio_;
+  if (!in_req.resolution_.empty()) j["resolution"] = in_req.resolution_;
+  j["enhancePrompt"] = in_req.enhance_prompt_;
+  j["generateAudio"] = in_req.generate_audio_;
+  if (in_req.seed_ >= 0) j["seed"] = in_req.seed_;
+}
+
+doodle::seedance2::task_status sand_client::parse_status(std::string_view in_status) {
+  if (in_status == "queued" || in_status == "processing") return doodle::seedance2::task_status::running;
+  if (in_status == "succeeded") return doodle::seedance2::task_status::succeeded;
+  if (in_status == "failed") return doodle::seedance2::task_status::failed;
+  if (in_status == "canceled") return doodle::seedance2::task_status::cancelled;
+  return doodle::seedance2::task_status::failed;
+}
+
+ai_client_base::request_info_t sand_client::collect_request_info(const nlohmann::json& in_request) const {
+  const auto l_req = in_request.get<doodle::seedance2::sand_request_t>();
+
+  DOODLE_CHICK_HTTP(
+      l_req.reference_image_urls_.size() <= g_max_reference_images, bad_request, "参考图最多 {} 张, 收到 {} 张",
+      g_max_reference_images, l_req.reference_image_urls_.size()
+  );
+
+  request_info_t l_info{};
+  l_info.model_       = l_req.model_;
+  l_info.resolution_  = normalize_resolution(l_req.resolution_);
+  l_info.text_prompt_ = l_req.prompt_;
+
+  DOODLE_CHICK_HTTP(!l_info.model_.empty(), bad_request, "缺少模型名称");
+  DOODLE_CHICK_HTTP(!l_info.text_prompt_.empty(), bad_request, "缺少提示词");
+  DOODLE_CHICK_HTTP(
+      l_req.duration_ == g_model_decided_duration || l_req.duration_ > 0, bad_request, "时长必须是正整数秒或 -1, 收到 {}",
+      l_req.duration_
+  );
+
+  find_pricing(l_info.model_);
+  normalize_aspect_ratio(l_req.aspect_ratio_);
+  return l_info;
+}
+
+boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::submit_task(
+    const doodle::seedance2::task& in_task
+) {
+  run_task_result_t l_result{};
+  l_result.status_ = doodle::seedance2::task_status::failed;
+
+  if (in_task.type_ == doodle::seedance2::task_type::inference) {
+    logger_->error("Sand 后端不支持推理任务");
+    l_result.data_response_ = nlohmann::json{{"error", "Sand 后端不支持推理任务"}};
+    co_return l_result;
+  }
+  if (in_task.type_ == doodle::seedance2::task_type::picture) {
+    logger_->error("Sand 后端不支持图片任务");
+    l_result.data_response_ = nlohmann::json{{"error", "Sand 后端不支持图片任务"}};
+    co_return l_result;
+  }
+
+  const auto l_req_body = in_task.data_request_.get<doodle::seedance2::sand_request_t>();
+  const request_t l_sand_req{l_req_body};
+  const nlohmann::json l_body = l_sand_req;
+
+  boost::beast::http::request<boost::beast::http::string_body> l_req{
+      boost::beast::http::verb::post, std::string{g_generations_path}, 11
+  };
+  l_req.body() = l_body.dump();
+  l_req.set(boost::beast::http::field::content_type, "application/json");
+  l_req.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
+  l_req.set(boost::beast::http::field::accept, "application/json");
+  l_req.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
+
+  auto l_client = make_own_client();
+  l_req.set(boost::beast::http::field::host, l_client->server_ip_);
+  l_req.set(boost::beast::http::field::connection, "keep-alive");
+  l_client->set_timeout(g_request_timeout);
+
+  boost::beast::http::response<http::basic_json_body> l_res{};
+  co_await l_client->read_and_write(l_req, l_res, boost::asio::use_awaitable);
+
+  l_result.data_response_ = l_res.body();
+  l_result.task_id_       = l_result.data_response_.get<response_t>().id_;
+
+  if (l_res.result() == boost::beast::http::status::too_many_requests ||
+      l_res.result() == boost::beast::http::status::internal_server_error ||
+      l_res.result() == boost::beast::http::status::service_unavailable ||
+      l_res.result() == boost::beast::http::status::bad_gateway ||
+      l_res.result() == boost::beast::http::status::gateway_timeout)
+    l_result.need_retry_ = true;
+
+  if (l_res.result() == boost::beast::http::status::accepted && !l_result.task_id_.empty()) {
+    l_result.status_ = doodle::seedance2::task_status::queued;
+  } else {
+    l_result.status_ = doodle::seedance2::task_status::failed;
+    SPDLOG_LOGGER_ERROR(logger_, "Sand 提交失败: HTTP {} body {}", l_res.result(), l_result.data_response_.dump());
+  }
+  co_return l_result;
+}
+
+boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::query_task(
+    const doodle::seedance2::task& in_task
+) {
+  run_task_result_t l_result{};
+  l_result.status_ = doodle::seedance2::task_status::failed;
+  if (in_task.task_id_.empty()) {
+    l_result.data_response_ = nlohmann::json{{"error", "task id 为空, 无法查询"}};
+    co_return l_result;
+  }
+
+  boost::beast::http::request<boost::beast::http::string_body> l_req{
+      boost::beast::http::verb::get, fmt::format("{}/{}", g_generations_path, in_task.task_id_), 11
+  };
+  l_req.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
+  l_req.set(boost::beast::http::field::accept, "application/json");
+  l_req.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
+
+  auto l_client = make_own_client();
+  l_req.set(boost::beast::http::field::host, l_client->server_ip_);
+  l_req.set(boost::beast::http::field::connection, "keep-alive");
+  l_client->set_timeout(g_request_timeout);
+
+  boost::beast::http::response<http::basic_json_body> l_res{};
+  co_await l_client->read_and_write(l_req, l_res, boost::asio::use_awaitable);
+  DOODLE_CHICK(
+      l_res.result() == boost::beast::http::status::ok, "sand query_task error: HTTP {} body {}", l_res.result(),
+      l_res.body().dump()
+  );
+
+  l_result.data_response_ = l_res.body();
+  l_result.task_id_       = in_task.task_id_;
+
+  const auto l_resp       = l_result.data_response_.get<generation_t>();
+  const auto& l_pricing   = find_pricing(model_of_task(in_task));
+
+  l_result.status_        = parse_status(l_resp.status_);
+  switch (l_result.status_) {
+    case doodle::seedance2::task_status::succeeded:
+      l_result.completion_tokens_ = l_pricing.cost_points;
+      break;
+    case doodle::seedance2::task_status::failed:
+      l_result.completion_tokens_ = l_pricing.charge_on_failure ? l_pricing.cost_points : 0;
+      break;
+    case doodle::seedance2::task_status::violation:
+      l_result.completion_tokens_ = l_pricing.charge_on_violation ? l_pricing.cost_points : 0;
+      break;
+    default:
+      l_result.completion_tokens_ = 0;
+      break;
+  }
+
+  if (l_result.status_ == doodle::seedance2::task_status::succeeded) {
+    if (l_resp.output_.video_url_.empty()) {
+      logger_->error("Sand 视频任务 {} 完成但响应里没有 videoUrl", in_task.task_id_);
+      l_result.status_            = doodle::seedance2::task_status::failed;
+      l_result.completion_tokens_ = 0;
+    } else {
+      l_result.result_files_.push_back(l_resp.output_.video_url_);
+    }
+  }
+
+  co_return l_result;
+}
+
+boost::asio::awaitable<void> sand_client::cancel_task(const std::string& in_task_id) {
+  throw_exception(doodle_error{"sand_client::cancel_task not supported"});
+  co_return;
+}
+
+boost::asio::awaitable<void> sand_client::download_result(run_task_result_t& in_data) {
+  for (auto& l_url : in_data.result_files_) {
+    auto l_file = co_await download_raw_file(l_url);
+    in_data.result_file_paths_.push_back(l_file);
+  }
+}
+
+std::shared_ptr<doodle::http::http_client_ssl> sand_client::make_own_client() const {
+  auto l_ctx = core_set::get_set().ctx_ptr;
+  DOODLE_CHICK(l_ctx != nullptr, "ssl context 未初始化(见 core_set::ctx_ptr), 无法创建 Sand 客户端");
+  return std::make_shared<doodle::http::http_client_ssl>(std::string{g_default_host}, *l_ctx);
+}
+
+std::size_t sand_client::default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const {
+  switch (in_task_type) {
+    case doodle::seedance2::task_type::video:
+      return doodle_config::g_max_task_completion_tokens;
+    default:
+      throw_exception(doodle_error{"Sand 后端只支持视频任务"});
+  }
+}
+
+}  // namespace doodle::http

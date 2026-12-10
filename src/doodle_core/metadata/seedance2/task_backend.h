@@ -12,6 +12,7 @@ enum class DOODLE_CORE_API task_backend {
   apipy_image,
   gemini_image,
   kmt_image,
+  sand,
 };
 DOODLE_JSON_SERIALIZE_ENUM_STRICT(
     task_backend,
@@ -19,7 +20,8 @@ DOODLE_JSON_SERIALIZE_ENUM_STRICT(
      {task_backend::transfer_station, "transfer_station"},
      {task_backend::apipy_image, "apipy_image"},
      {task_backend::gemini_image, "gemini_image"},
-     {task_backend::kmt_image, "kmt_image"}}
+     {task_backend::kmt_image, "kmt_image"},
+     {task_backend::sand, "sand"}}
 );
 
 }  // namespace doodle::seedance2

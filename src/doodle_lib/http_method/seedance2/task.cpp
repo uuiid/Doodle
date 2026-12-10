@@ -22,6 +22,8 @@
 #include <doodle_lib/http_client/ai_client_base.h>
 #include <doodle_lib/http_client/apipy_image_client.h>
 #include <doodle_lib/http_client/kmt_image_client.h>
+#include <doodle_lib/http_client/sand_client.h>
+
 #include <doodle_lib/http_client/seedance2_client.h>
 #include <doodle_lib/http_client/transfer_station_client.h>
 #include <doodle_lib/sqlite_orm/sqlite_database.h>
@@ -109,6 +111,7 @@ class client_factory {
     std::shared_ptr<transfer_station_client> transfer_station_{};
     std::shared_ptr<apipy_image_client> apipy_image_{};
     std::shared_ptr<kmt_image_client> kmt_image_{};
+    std::shared_ptr<sand_client> sand_{};
   };
   std::map<uuid, client_pair> clients_;
 
@@ -145,6 +148,15 @@ class client_factory {
         l_pair.kmt_image_->set_logger(g_logger_ctrl().get_http());
       }
       return l_pair.kmt_image_;
+    }
+
+    if (in_task.backend_ == sd2::task_backend::sand) {
+      if (!l_pair.sand_) {
+        l_pair.sand_ = std::make_shared<sand_client>(*core_set::get_set().ctx_ptr);
+        l_pair.sand_->set_token(in_studio.sand_key_);
+        l_pair.sand_->set_logger(g_logger_ctrl().get_http());
+      }
+      return l_pair.sand_;
     }
 
     // 默认 seedance2
@@ -353,6 +365,8 @@ std::shared_ptr<ai_client_base> make_inference_client(const ai_studio& in_studio
     l_client = std::make_shared<transfer_station_client>(*l_ctx);
   else if (in_backend == sd2::task_backend::apipy_image)
     l_client = std::make_shared<apipy_image_client>(*l_ctx);
+  else if (in_backend == sd2::task_backend::sand)
+    l_client = std::make_shared<sand_client>(*l_ctx);
   else
     l_client = std::make_shared<seedance2_client>(*l_ctx);
 
@@ -362,6 +376,8 @@ std::shared_ptr<ai_client_base> make_inference_client(const ai_studio& in_studio
         return in_studio.transfer_station_key_;
       case sd2::task_backend::apipy_image:
         return in_studio.apipy_key_;
+      case sd2::task_backend::sand:
+        return in_studio.sand_key_;
       default:
         return in_studio.seedance2_key_;
     }
