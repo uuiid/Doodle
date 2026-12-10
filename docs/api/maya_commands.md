@@ -123,3 +123,116 @@ string $result[] = `doodle_kitsu_supplement_info`;
 - 端口为 `0` 的段视为无效（未成功监听），该进程会被跳过并打印警告
   （`kitsu_supplement 进程 <pid> 尚未发布监听端口, 已跳过`）。
 - Windows API 失败以 wil 异常（`wil::ResultException`）上报，在命令边界处统一转成 Maya 错误。
+
+---
+
+## `doodle_face_map_fit`
+
+用节点上的「单通道样本」修正面部映射矩阵，覆盖编译期的默认系数。
+
+```python
+import maya.cmds as cmds
+cmds.select("doodle_dna_calib1")
+cmds.doodle_face_map_fit()
+```
+
+### 用途
+
+`doodle_dna_calib_node` 把 52 + 15 个控制器通道换算成 174 个 DNA GUI 值，系数矩阵默认编译在插件里，改一次就要重编译。
+
+本命令让绑定人员在不重新编译的前提下修正某几条通道：给出「这条通道单独取某个值时，期望的 174 个 GUI 值是什么」，命令反解出对应列并写进节点的 `face_map_coef` 属性。
+
+矩阵每列对应一条通道，因此**样本只影响它自己那一列**，其余通道完全不变。
+
+实现见 `src/maya_plug/command/face_map_fit_command.cpp`。
+
+### 参数
+
+不使用命令行标志，**只读当前选择**。
+
+命令语法声明了 `setObjectType(kSelectionList, 1)` 与 `useSelectionAsDefault(true)`，因此必须先在 Maya 里选中一个 `doodle_dna_calib_node` 再调用：
+
+```python
+cmds.select("doodle_dna_calib1")
+cmds.doodle_face_map_fit()
+```
+
+### 数据来源
+
+样本从节点的复合属性 `face_map_samples` 读取，每个元素三个子属性：
+
+| 子属性 | 短名 | 类型 | 含义 |
+| --- | --- | --- | --- |
+| `face_map_sample_channel` | `fmsch` | `string` | 通道名，必须与 `face_map_data.h` 的 `k_channel_names` 完全一致 |
+| `face_map_sample_value` | `fmsv` | `double` | 该通道的取值 |
+| `face_map_sample_gui` | `fmsg` | `double` 数组 | 该通道单独取此值时的 174 个 GUI 值 |
+
+样本的语义是**严格的单通道**：`gui` 必须是「只有这一条通道非零、其余全 0」时的结果。命令按 `gui / value` 反解系数。
+
+### 计算规则
+
+1. 以编译期默认矩阵 `k_channel_coef` 为初始值
+2. 逐条样本定位通道在 `k_channel_names` 里的下标 `c`
+3. 用 `gui[i] / value` 覆盖第 `c` 行的 174 个系数
+4. 全部样本处理完后，把 11658 个系数写入 `face_map_coef[0..11657]`
+
+节点在 `compute` 时若发现 `face_map_coef` 的元素数 ≥ 11658，改用该覆盖矩阵；否则使用编译期默认值。
+
+### 返回值
+
+无返回值。执行成功后在脚本编辑器的「输出窗口」看到一条信息：
+
+```
+已用 3 个样本拟合 doodle_dna_calib1 的映射矩阵
+```
+
+没有样本时**不报错**，只打印警告，矩阵保持原样：
+
+```
+节点上没有拟合样本, 未修改矩阵
+```
+
+### 失败
+
+| 条件 | 表现 |
+| --- | --- |
+| 没有选中任何对象 | 命令失败（`RuntimeError`），消息 `未选择 doodle_dna_calib_node` |
+| 选中的不是 `doodle_dna_calib_node` | 命令失败，消息 `节点 <名> 不是 doodle_dna_calib_node` |
+| 某个样本的 `value` 为 0 | 命令失败，消息 `样本 <通道> 的值为 0, 无法反解系数` |
+| 某个样本的 `gui` 元素数不等于 174 | 命令失败，消息 `样本 <通道> 的 gui 分量数为 N, 应为 174` |
+| 通道名不在映射表中 | 命令失败，消息 `样本通道 <通道> 不在映射表中` |
+| `gui[i] / value` 超出 `[0, 1]` | 命令失败，消息 `样本 <通道> 第 i 个 gui 分量 V 反解为 X, 超出 [0, 1]` |
+
+**失败时不会写入任何系数**，`face_map_coef` 保持调用前的状态。
+
+### 调用示例
+
+```python
+import maya.cmds as cmds
+
+node = "doodle_dna_calib1"
+base = node + ".face_map_samples[0]"
+
+cmds.setAttr(base + ".face_map_sample_channel", "ctrlMouth_M.lowerPress", type="string")
+cmds.setAttr(base + ".face_map_sample_value", 1.0)
+
+for i, v in enumerate(gui_values):
+    cmds.setAttr("%s.face_map_sample_gui[%d]" % (base, i), v)
+
+cmds.select(node)
+cmds.doodle_face_map_fit()
+```
+
+`gui_values` 必须是长度 174 的序列，且每个值都在 `[0, 1]` 内。
+
+### 备注
+
+- 多个样本可以一次写入（`face_map_samples[0]`、`[1]`、`[2]`…），命令一次处理全部
+- 同一条通道出现多次时，**后面的样本覆盖前面的**
+- 结果写入 `face_map_coef` 后会存进 `.ma`，重开场景依然有效
+- 恢复默认：对 `face_map_coef[0..11657]` 逐个 `removeMultiInstance(..., b=True)`，元素数不足 11658 时节点自动退回编译期矩阵
+- 样本属性本身不会被命令清除，可反复调用 `doodle_face_map_fit` 重新拟合
+
+### 相关文档
+
+节点属性、通道对照表、关节接线方式见 [maya_dna_calib_node.md](maya_dna_calib_node.md)。
