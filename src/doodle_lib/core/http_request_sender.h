@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <string>
+#include <variant>
 
 namespace doodle::http {
 
@@ -20,17 +21,17 @@ class DOODLELIB_API http_request_sender {
 };
 
 class DOODLELIB_API beast_request_sender final : public http_request_sender {
+  using client_ptr_t = std::variant<std::shared_ptr<http_client_ssl>, std::shared_ptr<http_client>>;
+
   std::string server_url_;
-  bool is_ssl_{false};
-  std::shared_ptr<http_client_ssl> ssl_client_{};
-  std::shared_ptr<http_client> plain_client_{};
+  client_ptr_t client_{};
 
  public:
   explicit beast_request_sender(std::string in_server_url);
 
   boost::asio::awaitable<http_response_t> send(const http_request_t& in_request) override;
 
-  [[nodiscard]] bool is_ssl() const { return is_ssl_; }
+  [[nodiscard]] bool is_ssl() const { return std::holds_alternative<std::shared_ptr<http_client_ssl>>(client_); }
   [[nodiscard]] const std::string& server_url() const { return server_url_; }
 };
 

@@ -52,25 +52,25 @@ boost::asio::awaitable<http_response_t> do_send(ClientT& in_client, const http_r
 
 }  // namespace
 
-beast_request_sender::beast_request_sender(std::string in_server_url)
-    : server_url_(std::move(in_server_url)), is_ssl_(server_url_.starts_with("https://")) {
-  if (is_ssl_) {
+beast_request_sender::beast_request_sender(std::string in_server_url) : server_url_(std::move(in_server_url)) {
+  if (server_url_.starts_with("https://")) {
     auto l_ctx = core_set::get_set().ctx_ptr;
     DOODLE_CHICK(l_ctx != nullptr, "ssl context 未初始化(见 core_set::ctx_ptr), 无法创建 https 请求发送器: {}", server_url_);
-    ssl_client_ = std::make_shared<http_client_ssl>(server_url_, *l_ctx);
+    client_ = std::make_shared<http_client_ssl>(server_url_, *l_ctx);
     return;
   }
-  plain_client_ = std::make_shared<http_client>(server_url_);
+  client_ = std::make_shared<http_client>(server_url_);
 }
 
 boost::asio::awaitable<http_response_t> beast_request_sender::send(const http_request_t& in_request) {
-  if (is_ssl_) {
-    ssl_client_->set_timeout(in_request.timeout_);
-    co_return co_await do_send(*ssl_client_, in_request);
+  if (auto* l_ssl = std::get_if<std::shared_ptr<http_client_ssl>>(&client_); l_ssl != nullptr) {
+    (*l_ssl)->set_timeout(in_request.timeout_);
+    co_return co_await do_send(**l_ssl, in_request);
   }
 
-  plain_client_->set_timeout(in_request.timeout_);
-  co_return co_await do_send(*plain_client_, in_request);
+  auto& l_plain = std::get<std::shared_ptr<http_client>>(client_);
+  l_plain->set_timeout(in_request.timeout_);
+  co_return co_await do_send(*l_plain, in_request);
 }
 
 }  // namespace doodle::http
