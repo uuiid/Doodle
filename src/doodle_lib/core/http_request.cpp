@@ -27,4 +27,9 @@ std::string http_response_t::header_value(boost::beast::http::field in_field) co
   return {};
 }
 
+std::string http_response_t::header_value(std::string_view in_name) const {
+  if (const auto l_it = header_.find(in_name); l_it != header_.end()) return std::string{l_it->value()};
+  return {};
+}
+
 }  // namespace doodle::http

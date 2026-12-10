@@ -8,6 +8,7 @@ add_executable(
         test_cte.cpp
         test_column_name.cpp
         test_sql_shape.cpp
+        test_http_sender.cpp
         ${PROJECT_SOURCE_DIR}/src/DoodleExe.manifest
         ${PROJECT_SOURCE_DIR}/src/icon.ico
         ${PROJECT_SOURCE_DIR}/src/win_exe.rc

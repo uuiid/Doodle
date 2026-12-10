@@ -46,6 +46,7 @@ struct DOODLELIB_API http_response_t {
   [[nodiscard]] bool ok() const;
   [[nodiscard]] std::string body_as_string() const;
   [[nodiscard]] std::string header_value(boost::beast::http::field in_field) const;
+  [[nodiscard]] std::string header_value(std::string_view in_name) const;
 };
 
 }  // namespace doodle::http
