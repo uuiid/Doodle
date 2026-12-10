@@ -14,7 +14,7 @@ esearch(pattern="content:<charge_on_violation task_status>", rawQuery=true, path
 ## 为什么需要它（以及它防的坑）
 
 Everything 的 `content:` 在**不限定路径**时会退化为实时全盘内容扫描。实测中这会把磁盘打满、
-让机器卡死——不是"慢"，是"不可用"。所以本工具把"范围"做成硬要求：
+让机器卡死——不是"慢"，是"不可用"。所以本工具总要有一个范围，但**不需要由调用方给**：
 
 | 情形 | 行为 |
 |---|---|
@@ -156,9 +156,9 @@ content_indexing_max_size_unit=3
 | 参数 | 类型 | 说明 |
 |---|---|---|
 | `pattern` | string（必填） | 文件名模式，或 `content=true` 时的内容关键字。Everything 语法透传 |
-| `path` | string | 搜索范围目录；缺省回退 Everything ini 范围 → 配置 scopes → 会话 workspace |
+| `path` | string | 搜索范围目录，**可选**；不传时回退 Everything ini 范围 → 配置 scopes → 会话 workspace |
 | `content` | boolean | 走内容检索（`content:`） |
-| `regex` | boolean | 正则（Everything `regex:`；**必须带 `path`**，否则全盘扫描） |
+| `regex` | boolean | 正则（Everything `regex:`；窄 `path` 能显著加快） |
 | `caseSensitive` | boolean | 区分大小写（`case:`） |
 | `ext` | string | 扩展名过滤，分号分隔（如 `cpp;h`） |
 | `foldersOnly` | boolean | 只返回目录（`/ad`） |

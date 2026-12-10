@@ -367,8 +367,7 @@ function clampTimeout(value) {
  * 解析出这次查询的范围；模型显式传的盘根必须拒绝。
  * 故意不解析模型写的查询串里的 `path:` —— 范围只由参数、配置与 ini 决定。
  *
- * 兜底链：ini/配置 scopes → 会话 workspace → 内置默认值。走完整条链总有范围，
- * 因此永远不会发出不带范围的查询。
+ * `path` 是可选参数：没传时按 ini/配置 scopes → 会话 workspace → 内置默认值取值。
  *
  * 盘根护栏只约束**模型显式传入**的 `path`：ini / 配置里的范围是用户自己圈定
  * 的索引范围，盘根在那一层就已经被过滤掉了。
@@ -589,10 +588,9 @@ export async function apply(ctx, config) {
       name: "esearch",
       description:
         "Search files with the Everything index (Windows). Fast whole-repository filename or content search, " +
-        "far cheaper than walking the filesystem. A path scope is REQUIRED: pass `path`, or the tool falls back " +
-        `to ${describeScopeSource(scopeOptions)} / the session workspace and refuses to run unscoped (an unscoped ` +
-        "content search scans entire volumes). Content search hits Everything's content index when available and " +
-        "otherwise falls back to a scope-limited on-demand scan. Returns absolute paths.",
+        "far cheaper than walking the filesystem. `path` is optional: omit it to search the Everything index " +
+        "scope. Content search hits Everything's content index when available and otherwise falls back to a " +
+        "scope-limited on-demand scan. Returns absolute paths.",
       parameters: {
         pattern: {
           type: "string",
@@ -604,14 +602,14 @@ export async function apply(ctx, config) {
         path: {
           type: "string",
           description:
-            "Directory to search under. Defaults to the Everything index scope, then the plugin's configured " +
-            "scopes, then the session workspace. Required in effect: a filesystem root (E:\\) is refused.",
+            "Directory to search under. Optional: omit it to search the Everything index scope. " +
+            "A filesystem root (E:\\) is refused.",
         },
         content: {
           type: "boolean",
           description:
             "Search file CONTENTS instead of filenames (Everything `content:`). Slower than a filename search; " +
-            "always scope it with a narrow `path`.",
+            "a narrow `path` keeps it fast.",
         },
         regex: {
           type: "boolean",

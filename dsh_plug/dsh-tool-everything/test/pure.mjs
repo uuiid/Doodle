@@ -223,8 +223,10 @@ check("装配注册 esearch 工具", full.registered.map((tool) => tool.name), [
 check("装配注册指引段", full.sections.map((section) => section.name), ["tool:esearch"]);
 check("默认段序 1390（先于 TOOL_GLOB=1400）", full.sections[0].order, 1390);
 check("esearch 可见时指引非空", full.sections[0].text({ scope: {} }).includes("Use the esearch tool"), true);
-check("读不到 ini 时描述走兜底范围", full.registered[0].description.includes("its fallback scopes"), true);
-check("描述说明范围是硬要求", full.registered[0].description.includes("A path scope is REQUIRED"), true);
+check("描述把 path 说成可选", full.registered[0].description.includes("`path` is optional"), true);
+check("描述不再要求必须给范围", full.registered[0].description.includes("REQUIRED"), false);
+check("path 参数说明为可选", full.registered[0].parameters.path.description.includes("Optional"), true);
+check("path 参数不再提回退链", full.registered[0].parameters.path.description.includes("then the plugin's configured"), false);
 
 const bare = stubCtx(["esearch"]);
 await apply(bare.ctx, { everythingIniPath: "C:\\nope\\Everything.ini" });
@@ -243,7 +245,7 @@ await apply(configured.ctx, {
   everythingIniPath: "C:\\nope\\Everything.ini",
   scopes: ["E:\\Doodle"],
 });
-check("配置 scopes 参与兜底", configured.registered[0].description.includes("its fallback scopes"), true);
+check("配置 scopes 在无 path 时可解析", resolveScope(undefined, ["E:\\Doodle"], {}), "E:\\Doodle");
 
 try {
   await apply(stubCtx(["esearch"]).ctx, { everythingIniPath: "C:\\nope\\Everything.ini", guidanceOrder: "top" });
