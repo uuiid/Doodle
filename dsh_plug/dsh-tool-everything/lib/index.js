@@ -5,15 +5,20 @@
  *
  * 1) **路径范围是硬要求**。Everything 的 `content:` 在不限定路径时会退化为
  *    实时全盘内容扫描，能把机器卡死。本工具因此：
- *      - 模型未给 `path` 时，回退到配置的 `scopes`，再回退到会话 workspace；
- *      - 三者都没有 → 直接报错，**绝不**发出不带范围的查询；
- *      - 范围解析为盘符根（`E:\`）或 UNC 根 → 直接拒绝。
- * 2) **范围只由参数/配置决定**，不会去解析模型写的查询字符串里的 `path:`；
+ *      - 模型未给 `path` 时，依次回退：Everything ini 里圈定的索引范围
+ *        （默认 `%APPDATA%\Everything\Everything.ini` 的 `content_indexing_include_only_folders`），
+ *        再回退配置的 `scopes`，再回退内置默认值 `E:\UnrealEngine` 与 `E:\Doodle`；
+ *        ini 读不到就当作没有，这一步永远不会让装配失败；
+ *      - 兜底链走完仍有范围，**绝不**发出不带范围的查询；
+ *      - 模型显式传的 `path` 若解析为盘符根（`E:\`）或 UNC 根 → 直接拒绝。
+ * 2) **范围只由参数/配置/ini 决定**，不会去解析模型写的查询字符串里的 `path:`；
  *    模型若自己写了 `path:`，则把它当作"已限定范围"直接透传（这是 Everything
  *    的原生语法，强行重写反而会破坏它的语义）。
  * 3) 传输优先 HTTP（`&json=1&path_column=1`，0.1s 级）；可选 `es.exe` 兜底。
  *    es.exe 走命名管道 IPC，在 DSH 沙箱下会被拒绝访问，所以只作兜底。
  * 4) 输出为**绝对路径**，便于直接接 read/grep/lsp。
+ * 5) 工具描述与系统提示词都**指向 esearch 优先**：README 记录的约定是文件检索先走这里，
+ *    而不是 glob/grep 或命令行遍历。
  *
  * 注意：本文件按 DSH 插件惯例不使用任何顶层 `node:` 静态导入（见
  * dsh-auto-continue-429 的说明），Node 内置模块在 apply() 内懒加载。
@@ -47,13 +52,42 @@ const MAX_TIMER_DELAY_MS = 2147483647;
 /** Everything 的 FILETIME 纪元（1601-01-01）到 Unix 纪元的毫秒差。 */
 const FILETIME_EPOCH_DELTA_MS = 11644473600000;
 
+/**
+ * Everything 配置文件的默认位置（1.5 为 `Everything.ini`，1.4 为 `Everything-1.4.ini`）。
+ * 顺序即优先级；可用配置 `everythingIniPath` 覆盖。
+ */
+const DEFAULT_INI_CANDIDATES = [
+  "%APPDATA%\\Everything\\Everything.ini",
+  "%APPDATA%\\Everything\\Everything-1.4.ini",
+];
+/**
+ * 从 ini 里读搜索范围的键。`content_indexing_include_only_folders` 是本机已用来
+ * 圈定 E:\Doodle 与 E:\UnrealEngine 的那个键（分号分隔），其余键作为兜底。
+ */
+const INI_SCOPE_KEYS = [
+  "content_indexing_include_only_folders",
+  "folder_indexes",
+  "folder_monitor_include_only_folders",
+];
+/**
+ * ini 缺失/读不到/没给出范围时使用的范围。它只作为范围兜底，
+ * 不会以盘符根的形式发出查询（盘根护栏仍然生效）。
+ */
+const DEFAULT_SCOPES = ["E:\\UnrealEngine", "E:\\Doodle"];
+const DEFAULT_MISS_SCOPE = DEFAULT_SCOPES[0];
+
 /** 插件配置。 */
 export const Config = z.object({
   /** Everything HTTP 服务地址，例如 `http://127.0.0.1:8099/`。 */
   endpoint: z.string().default(DEFAULT_ENDPOINT),
   /** `es.exe` 路径；配置后仅在 HTTP 传输失败时兜底（沙箱下可能被拒绝访问）。 */
   esPath: z.string().default(""),
-  /** 允许的搜索根目录；模型未给 `path` 时取第一项。 */
+  /**
+   * 搜索根目录的来源：Everything 的 ini 路径（支持 `%APPDATA%` 这类环境变量）。
+   * 留空时按 DEFAULT_INI_CANDIDATES 依次尝试；读到的范围优先于 `scopes`。
+   */
+  everythingIniPath: z.string().default(""),
+  /** 未能从 ini 读到范围时使用的搜索根目录。 */
   scopes: z.array(z.string()).default([]),
   /** 单次返回条数上限。 */
   maxResults: z.number().default(DEFAULT_MAX_RESULTS),
@@ -113,6 +147,106 @@ function filetimeToIso(value) {
   const ms = value / 10000 - FILETIME_EPOCH_DELTA_MS;
   const date = new Date(ms);
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+/** 展开 `%NAME%` 形式的环境变量；未知变量原样保留。 */
+function expandEnvironment(value, env) {
+  return value.replace(/%([^%]+)%/g, (whole, name) => {
+    const resolved = env[name] ?? env[name.toUpperCase()] ?? env[name.toLowerCase()];
+    return typeof resolved === "string" && resolved !== "" ? resolved : whole;
+  });
+}
+
+/**
+ * 把 ini 里的一个值拆成目录列表（Everything 用 `;` 分隔，也容忍逗号与成对引号）。
+ * 拆出来的每一项都去尾分隔符；空项丢弃。
+ */
+function splitScopeList(value) {
+  if (typeof value !== "string") return [];
+  return value
+    .split(/[;,]|\s*;\s*/)
+    .map((piece) => piece.trim().replace(/^"(.*)"$/, "$1").trim())
+    .filter((piece) => piece !== "")
+    .map((piece) => trimTrailingSeparators(piece));
+}
+
+/**
+ * 在 ini 文本里按顺序找 INI_SCOPE_KEYS 对应的值。
+ *
+ * Everything 的 ini 是「键=值」平铺格式（无节头），重复键以最后一次为准；
+ * 这里只做逐行解析，不做引号/转义处理以外的任何解释。
+ *
+ * @param iniText - ini 文件全文。
+ * @returns 首个非空的键值原文，没有则 undefined。
+ */
+function readIniScopeValue(iniText) {
+  if (typeof iniText !== "string" || iniText === "") return undefined;
+  const values = new Map();
+  for (const rawLine of iniText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line === "" || line.startsWith(";") || line.startsWith("#")) continue;
+    const separator = line.indexOf("=");
+    if (separator <= 0) continue;
+    values.set(line.slice(0, separator).trim().toLowerCase(), line.slice(separator + 1).trim());
+  }
+  for (const key of INI_SCOPE_KEYS) {
+    const value = values.get(key);
+    if (typeof value === "string" && value !== "") return value;
+  }
+  return undefined;
+}
+
+/**
+ * 纯函数形式：ini 文本 → 搜索范围列表。
+ * 拿不到任何目录时返回空数组，由调用方回退 DEFAULT_SCOPES。
+ */
+function scopesFromIniText(iniText) {
+  const value = readIniScopeValue(iniText);
+  if (value === undefined) return [];
+  return splitScopeList(value).filter((scope) => !isFilesystemRoot(scope));
+}
+
+/**
+ * 读 Everything 的 ini 并解析出搜索范围。
+ *
+ * 任何失败（路径不存在、无权限、编码问题）都只返回空 `scopes`，
+ * 由调用方回退默认值 —— 这是「读不到就用默认值」的唯一实现点。
+ */
+function loadScopesFromIni(options) {
+  const env = options.env ?? {};
+  const candidates =
+    typeof options.iniPath === "string" && options.iniPath.trim() !== ""
+      ? [options.iniPath]
+      : DEFAULT_INI_CANDIDATES;
+  for (const candidate of candidates) {
+    const resolved = expandEnvironment(candidate, env);
+    let text;
+    try {
+      text = options.readFile(resolved);
+    } catch {
+      continue;
+    }
+    const scopes = scopesFromIniText(text);
+    if (scopes.length > 0) return { scopes, source: resolved };
+  }
+  return { scopes: [], source: undefined };
+}
+
+/**
+ * 宿主侧包装：按 `everythingIniPath`（空则默认位置）读 ini 解析范围。
+ *
+ * @param iniPath - 显式指定的 ini 路径；空串表示按 DEFAULT_INI_CANDIDATES 依次尝试。
+ * @param readFile - 同步读文本的函数（宿主传 `readFileSync`，单测可注入假实现）。
+ */
+function readScopesFromEverythingIni(iniPath, readFile) {
+  return loadScopesFromIni({ iniPath, env: process.env, readFile });
+}
+
+/** 查询范围来源，供工具描述使用。 */
+function describeScopeSource(resolvedOptions) {
+  const source = resolvedOptions?.source;
+  if (typeof source === "string" && source !== "") return `the scope read from ${source}`;
+  return "its fallback scopes";
 }
 
 /** 把模型给的模式拆成词元，保留引号包裹的内容（Everything 用引号做转义/分组）。 */
@@ -230,8 +364,14 @@ function clampTimeout(value) {
 }
 
 /**
- * 解析出这次查询的范围；无可用范围或范围过宽时抛错（护栏）。
- * 故意不解析模型写的查询串里的 `path:` —— 范围只由参数与配置决定。
+ * 解析出这次查询的范围；模型显式传的盘根必须拒绝。
+ * 故意不解析模型写的查询串里的 `path:` —— 范围只由参数、配置与 ini 决定。
+ *
+ * 兜底链：ini/配置 scopes → 会话 workspace → 内置默认值。走完整条链总有范围，
+ * 因此永远不会发出不带范围的查询。
+ *
+ * 盘根护栏只约束**模型显式传入**的 `path`：ini / 配置里的范围是用户自己圈定
+ * 的索引范围，盘根在那一层就已经被过滤掉了。
  */
 function resolveScope(requestedPath, configuredScopes, exec) {
   const explicit = typeof requestedPath === "string" ? requestedPath.trim() : "";
@@ -240,22 +380,20 @@ function resolveScope(requestedPath, configuredScopes, exec) {
     if (isFilesystemRoot(normalized)) {
       throw new Error(
         `esearch refused: "${explicit}" is a filesystem root, which makes Everything scan the whole volume. ` +
-          "Pass a narrower directory (for example E:\\Doodle\\src).",
+          "Pass a narrower directory (for example E:\\Doodle\\src), or omit `path` to use the default scopes.",
       );
     }
     return normalized;
   }
   for (const candidate of configuredScopes) {
     if (typeof candidate === "string" && candidate.trim() !== "") {
-      return trimTrailingSeparators(candidate.trim());
+      const normalized = trimTrailingSeparators(candidate.trim());
+      if (!isFilesystemRoot(normalized)) return normalized;
     }
   }
   const cwd = sessionCwd(exec);
   if (cwd !== undefined) return trimTrailingSeparators(cwd);
-  throw new Error(
-    "esearch refused: no path scope. Without a scope an Everything content search scans entire volumes " +
-      "and can freeze the machine, so this tool never runs unscoped. Pass `path`, or configure `scopes` for this plugin.",
-  );
+  return DEFAULT_MISS_SCOPE;
 }
 
 /**
@@ -265,20 +403,29 @@ function resolveScope(requestedPath, configuredScopes, exec) {
  * 排在它们之前，所以文案必须显式说明"优先用 esearch"；未注册的工具名不会被提及，
  * 免得指引指向一个当前不可用的工具。
  *
+ * 「优先检索哪些目录」只说一次（在这里说），工具描述里不再重复。
+ *
  * @param hasGlob - 内置 `glob` 工具是否在可见工具集里。
  * @param hasGrep - 内置 `grep` 工具是否在可见工具集里。
+ * @param preferredScope - Everything 索引覆盖、应当优先检索的目录。
  * @returns 指引段文本（永不为空；是否渲染由调用方按 esearch 是否可见决定）。
  */
-function esearchGuidanceText(hasGlob, hasGrep) {
+function esearchGuidanceText(hasGlob, hasGrep, preferredScope) {
   const alternatives = [hasGlob ? "glob" : "", hasGrep ? "grep" : ""].filter(Boolean);
   const instead = alternatives.length === 0 ? "" : ` instead of ${alternatives.join(" or ")} or any shell search`;
   const fallback =
     alternatives.length === 0
       ? ""
       : ` Use ${alternatives.join("/")} only when esearch reports no matches or Everything is unreachable.`;
+  const preferred =
+    typeof preferredScope === "string" && preferredScope !== "" && !isFilesystemRoot(preferredScope)
+      ? ` Content under ${preferredScope} is in the Everything content index, so search it with esearch before ` +
+        "any other means; other directories are filename-indexed only."
+      : "";
   return (
     `Use the esearch tool${instead} for filename and content search: it queries the Windows Everything index ` +
-    "and returns in about a tenth of a second, without walking the filesystem. Always pass a `path` scope." +
+    "and returns in about a tenth of a second, without walking the filesystem." +
+    preferred +
     fallback
   );
 }
@@ -389,13 +536,31 @@ async function search(client, query, scope, limit, signal) {
  * @param ctx - 插件上下文（依赖 `tools` 服务）。
  * @param config - 已解析的插件配置。
  */
-export function apply(ctx, config) {
+export async function apply(ctx, config) {
   const resolved = config ?? {};
+  const { readFileSync } = await import("node:fs");
   const client = {
     endpoint: typeof resolved.endpoint === "string" && resolved.endpoint !== "" ? resolved.endpoint : DEFAULT_ENDPOINT,
     esPath: typeof resolved.esPath === "string" ? resolved.esPath : "",
   };
+
+  // 范围来源优先级：Everything ini 里圈定的索引范围 → 配置 scopes → 内置默认值。
+  // ini 只是想跟上用户的 Everything 设置，任何失败都静默回退，绝不让插件装配失败。
+  // 每次查询/每次渲染指引都会重读：用户在 Everything 里改了索引范围无需重启宿主。
   const configuredScopes = Array.isArray(resolved.scopes) ? resolved.scopes : [];
+  const usableConfiguredScopes = configuredScopes
+    .filter((scope) => typeof scope === "string" && scope.trim() !== "")
+    .map((scope) => trimTrailingSeparators(scope.trim()))
+    .filter((scope) => !isFilesystemRoot(scope));
+  const iniPath = typeof resolved.everythingIniPath === "string" ? resolved.everythingIniPath : "";
+  /** 解析一次范围（读 ini），结果带上命中来源，供工具描述使用。 */
+  const resolveScopes = () => {
+    const fromIni = readScopesFromEverythingIni(iniPath, (file) => readFileSync(file, "utf8"));
+    if (fromIni.scopes.length > 0) return fromIni;
+    return { ...fromIni, scopes: usableConfiguredScopes.length > 0 ? usableConfiguredScopes : DEFAULT_SCOPES };
+  };
+  const scopeOptions = resolveScopes();
+
   const defaultMaxResults = clampMaxResults(resolved.maxResults ?? DEFAULT_MAX_RESULTS);
   const timeoutMs = clampTimeout(resolved.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const guidanceOrder = resolved.guidanceOrder ?? DEFAULT_GUIDANCE_ORDER;
@@ -412,7 +577,11 @@ export function apply(ctx, config) {
     text: ({ scope }) =>
       ctx.tools.get("esearch", scope) === undefined
         ? ""
-        : esearchGuidanceText(ctx.tools.get("glob", scope) !== undefined, ctx.tools.get("grep", scope) !== undefined),
+        : esearchGuidanceText(
+            ctx.tools.get("glob", scope) !== undefined,
+            ctx.tools.get("grep", scope) !== undefined,
+            (scopeOptions.scopes.length > 0 ? scopeOptions.scopes : DEFAULT_SCOPES)[0],
+          ),
   });
 
   ctx.tools.register(
@@ -421,9 +590,9 @@ export function apply(ctx, config) {
       description:
         "Search files with the Everything index (Windows). Fast whole-repository filename or content search, " +
         "far cheaper than walking the filesystem. A path scope is REQUIRED: pass `path`, or the tool falls back " +
-        "to its configured scope / the session workspace and refuses to run unscoped (an unscoped content search " +
-        "scans entire volumes). Content search hits Everything's content index when available and otherwise " +
-        "falls back to a scope-limited on-demand scan. Returns absolute paths.",
+        `to ${describeScopeSource(scopeOptions)} / the session workspace and refuses to run unscoped (an unscoped ` +
+        "content search scans entire volumes). Content search hits Everything's content index when available and " +
+        "otherwise falls back to a scope-limited on-demand scan. Returns absolute paths.",
       parameters: {
         pattern: {
           type: "string",
@@ -435,8 +604,8 @@ export function apply(ctx, config) {
         path: {
           type: "string",
           description:
-            "Directory to search under. Defaults to the plugin's configured scope, then the session workspace. " +
-            "Required in effect: a filesystem root (E:\\) is refused.",
+            "Directory to search under. Defaults to the Everything index scope, then the plugin's configured " +
+            "scopes, then the session workspace. Required in effect: a filesystem root (E:\\) is refused.",
         },
         content: {
           type: "boolean",
@@ -528,7 +697,7 @@ export function apply(ctx, config) {
         const rawQuery = args.rawQuery === true;
         const needScope = !(rawQuery && patternHasScope(args.pattern));
         const scope = needScope
-          ? resolveScope(args.path, configuredScopes, exec)
+          ? resolveScope(args.path, resolveScopes().scopes, exec)
           : undefined;
         const limit = clampMaxResults(args.maxResults ?? defaultMaxResults);
         const query = buildQuery(

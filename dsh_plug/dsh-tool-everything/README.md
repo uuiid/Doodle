@@ -18,13 +18,39 @@ Everything 的 `content:` 在**不限定路径**时会退化为实时全盘内�
 
 | 情形 | 行为 |
 |---|---|
-| 未给 `path`，配置了 `scopes` | 用第一个 scope |
-| 未给 `path`，未配置 `scopes` | 用会话 workspace（`process.cwd()`） |
-| 三者都没有 | **报错拒绝**，绝不发出无范围查询 |
-| `path` 是盘符根（`E:\`）或 UNC 根 | **报错拒绝**（等同全盘） |
+| 未给 `path`，Everything ini 里有索引范围 | 用 ini 圈定的目录（见下文"范围从哪来"）|
+| 未给 `path`，ini 读不到范围，配置了 `scopes` | 用第一个可用的 scope |
+| 未给 `path`，ini 与 `scopes` 都没有，有会话 workspace | 用会话 workspace（`process.cwd()`）|
+| 以上都没有 | 用内置默认范围 `E:\UnrealEngine` 与 `E:\Doodle` 的第一个 |
+| 模型显式给了 `path`，且是盘符根（`E:\`）或 UNC 根 | **报错拒绝**（等同全盘）|
 
-范围只由参数与配置决定；模型若自己在 `pattern` 里写了 `path:`（Everything 原生语法），
+范围只由参数、配置与 ini 决定；模型若自己在 `pattern` 里写了 `path:`（Everything 原生语法），
 则视为"已限定范围"直接透传，不再叠加。
+
+### 范围从哪来
+
+范围的第一来源是 **Everything 自己的配置文件**，这样插件不必再维护一份与 Everything 重复的目录清单：
+
+```
+%APPDATA%\Everything\Everything.ini        # Everything 1.5
+%APPDATA%\Everything\Everything-1.4.ini    # Everything 1.4
+```
+
+按顺序尝试，取第一个存在且能解析出范围的文件。实际读的键（按顺序取第一个非空值）：
+
+| 键 | 说明 |
+|---|---|
+| `content_indexing_include_only_folders` | **首选**：内容索引限定目录，分号分隔（本机为 `E:\Doodle;E:\UnrealEngine`）|
+| `folder_indexes` | 文件夹索引（非 NTFS 卷）配置，兜底 |
+| `folder_monitor_include_only_folders` | 文件夹监视限定目录，兜底 |
+
+解析规则：`;`（也容忍 `,`）分隔，去引号与尾分隔符，**盘符根会被丢弃**（不会退化成全盘查询）。
+
+**读不到就用默认值**——文件不存在、无权限、没有上述键、或解析结果为空，都静默回退到下一来源，
+最终落到内置的 `E:\UnrealEngine` 与 `E:\Doodle`。读取发生在每次查询与每次渲染系统提示词时，
+所以用户在 Everything 里改了索引范围**不需要重启宿主**。
+
+用 `everythingIniPath` 可以指定别的 ini（支持 `%APPDATA%` 这类环境变量）。
 
 ## 安装
 
@@ -33,7 +59,7 @@ Everything 的 `content:` 在**不限定路径**时会退化为实时全盘内�
 dsh plugin --profile web add 'file:E:\Doodle\dsh-tool-everything'
 ```
 
-插件自带 `cordis.patch.yml`，其中已包含一份默认配置（`scopes: [E:\Doodle\src]`）；
+插件自带 `cordis.patch.yml`，默认不写死任何目录（搜索范围从 Everything 的 ini 读，见上文）；
 安装时 DSH 会校验并把该 patch 写入 profile 的 patch 层。
 
 **工具在宿主进程重启后才会进入模型可见的工具集**——装完需要重启 dsh（Web 端即重启宿主）。
@@ -51,12 +77,16 @@ dsh plugin --profile web add 'file:E:\Doodle\dsh-tool-everything'
   config:
     endpoint: http://127.0.0.1:8099/   # Everything HTTP 服务
     esPath: E:\Doodle\lib\es.exe       # 可选：HTTP 失败时兜底（沙箱下可能被拒）
-    scopes:                            # 模型未给 path 时的默认范围
-      - E:\Doodle\src
+    everythingIniPath: %APPDATA%\Everything\Everything.ini  # 范围来源；留空即默认位置
+    scopes:                            # 仅当 ini 读不到范围时才用
+      - E:\UnrealEngine
+      - E:\Doodle
     maxResults: 50                     # 单次返回上限（硬上限 500）
     timeoutMs: 30000                   # 单次查询预算
     guidanceOrder: 1390                # 系统提示词里本工具指引段的排序值
 ```
+
+`scopes` 留空（默认）时，ini 也读不到就落到内置默认值 `E:\UnrealEngine` 与 `E:\Doodle`。
 
 ### 让模型优先用 esearch（优先级）
 
@@ -66,11 +96,11 @@ DSH 里“工具优先级”是三个互相独立的旋钮，本插件负责其�
 |---|---|---|
 | 系统提示词**指引段**的排序 | 插件内 `guidanceOrder` | 默认 `1390`：排在 `TOOL_EDIT`(1300) 之后、`TOOL_GLOB`(1400)/`TOOL_GREP`(1500) 之前 |
 | **工具清单**（发给模型的 schema 列表）里的顺序 | 宿主 profile 的 `system-prompt` 条目 `toolOrder` | 未设置 → 按工具名字典序；`esearch` 天然排在 `glob`/`grep` 之前 |
-| 指引文本本身的说服力 | 插件内（固定文案） | “用 esearch 而不是 glob/grep/命令行检索，每次都要给 `path`” |
+| 指引文本本身的说服力 | 插件内（固定文案） | “用 esearch 而不是 glob/grep/命令行检索”，并点名 Everything 已做内容索引的目录 |
 
 插件注册一段名为 `tool:esearch` 的提示词指引（与内置 `tool:glob` / `tool:grep` 完全同机制，
 `ctx.systemPrompt.section()`），并且**只在 `esearch` 真的注册进可见工具集时才渲染**；
-文案会根据 `glob`/`grep` 是否存在自动调整要对比的工具名。
+文案会根据 `glob`/`grep` 是否存在自动调整要对比的工具名，并点出当前范围（默认取 ini 里的第一个目录）要求优先检索。
 
 **把检索指引顶到所有工具指引之前**——`guidanceOrder` 设 `999`（`TOOL_BASH` 是 1000）：
 
@@ -126,7 +156,7 @@ content_indexing_max_size_unit=3
 | 参数 | 类型 | 说明 |
 |---|---|---|
 | `pattern` | string（必填） | 文件名模式，或 `content=true` 时的内容关键字。Everything 语法透传 |
-| `path` | string | 搜索范围目录；缺省回退配置 scopes → 会话 workspace |
+| `path` | string | 搜索范围目录；缺省回退 Everything ini 范围 → 配置 scopes → 会话 workspace |
 | `content` | boolean | 走内容检索（`content:`） |
 | `regex` | boolean | 正则（Everything `regex:`；**必须带 `path`**，否则全盘扫描） |
 | `caseSensitive` | boolean | 区分大小写（`case:`） |
