@@ -32,7 +32,7 @@
 控制器（ctrl*）
     │
     ▼
-doodle_face_map_node       把 50 个控制器通道换算成 174 个 DNA GUI 控制值
+doodle_face_map_node       把 67 个控制器通道换算成 174 个 DNA GUI 控制值
     │  dna_out[0..173]
     ▼
 doodle_dna_calib_node      RigLogic 解算 → 840 个 FACIAL 关节的位移/旋转/缩放
@@ -40,6 +40,8 @@ doodle_dna_calib_node      RigLogic 解算 → 840 个 FACIAL 关节的位移/�
     ▼
 FACIAL_* 关节 → skinCluster → 网格
 ```
+
+也可以用 `dna_calib_node` 自己的 `g_ctrl`（52 个）+ `semantic`（15 个）直接接控制器，跳过 `face_map_node`，接线更少。
 
 `doodle_face_map_node` 的说明见 [maya_face_map_node.md](maya_face_map_node.md)。
 
@@ -91,8 +93,8 @@ cmds.setAttr(node + ".dna_file_path", r"D:/dna/Ch2000A/head_06.dna", type="strin
 | --- | --- | --- | --- | --- |
 | `dna_file_path` | `dna_p` | `string` | 输入 | DNA 文件路径，只读一次 |
 | `gui_control_list` | `gui_cl` | `double` 数组 | 输入 | DNA GUI 控制值，174 个 |
-| `g_ctrl` | `gct` | `double` 数组 | 输入 | 简单绑定控制器分量，27 个 |
-| `semantic` | `sem` | `double` 数组 | 输入 | 语义通道（音素 + 情绪），23 个 |
+| `g_ctrl` | `gct` | `double` 数组 | 输入 | 简单绑定控制器分量，**52** 个 |
+| `semantic` | `sem` | `double` 数组 | 输入 | 音素通道，**15** 个 |
 | `output_join_transforms` | `out_jt` | `double` 数组 | 输出 | 关节平移，7560 个 |
 | `output_join_rotations` | `out_jr` | `angle` 数组 | 输出 | 关节旋转，7560 个 |
 | `output_join_scales` | `out_js` | `double` 数组 | 输出 | 关节缩放，7560 个 |
@@ -109,13 +111,86 @@ cmds.setAttr(node + ".dna_file_path", r"D:/dna/Ch2000A/head_06.dna", type="strin
 
 **接 `doodle_face_map_node` 时用直接模式**：把 `face_map_node.dna_out[0..173]` 连到 `gui_control_list[0..173]`。
 
-`g_ctrl`/`semantic` 两个属性保留给不接 `face_map_node`、想直接给通道值的场景。通道对照表与 `doodle_face_map_node` 完全相同，见 [maya_face_map_node.md](maya_face_map_node.md) 第 5 节。
+`g_ctrl`/`semantic` 这两个属性用于**不接 `doodle_face_map_node`、直接把控制器接进本节点**的场景，通道定义见 5.2–5.3。
 
-### 5.2 输入数组不需要预先设置大小
+> **接线前先核对目标场景里是否存在同名属性。** 通道表里的控制器名来自 G（简单绑定源）。目标场景（如 `Ch001F_rig_zsf_ma`）若缺少某个属性，该通道静默失效——不会报错，但对应表情不会动。已知缺失见 5.6。
+
+### 5.2 `g_ctrl` 通道对照表（52 个，索引 0–51）
+
+索引即数组下标，顺序固定。误差列为该通道用 DNA 基拟合时的相对误差（越小越好）；`—` 表示该通道在 G 中零位移、不可映射，系数全 0。
+
+| 索引 | 控制器 | 属性 | 拟合误差 | 索引 | 控制器 | 属性 | 拟合误差 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | `ctrlBrow_L` | `outerUpDown` | 0.687 | 26 | `ctrlEye_R` | `iris` | 0.764 |
+| 1 | `ctrlBrow_L` | `squeeze` | 0.737 | 27 | `ctrlEye_R` | `pupil` | 0.850 |
+| 2 | `ctrlBrow_L` | `translateX` | 0.714 | 28 | `ctrlEye_R` | `squint` | 0.720 |
+| 3 | `ctrlBrow_L` | `translateY` | 0.578 | 29 | `ctrlEye_R` | `translateX` | 0.165 |
+| 4 | `ctrlBrow_R` | `outerUpDown` | 0.700 | 30 | `ctrlEye_R` | `translateY` | 0.354 |
+| 5 | `ctrlBrow_R` | `squeeze` | 0.733 | 31 | `ctrlMouthCorner_L` | `translateX` | 0.404 |
+| 6 | `ctrlBrow_R` | `translateX` | 0.725 | 32 | `ctrlMouthCorner_L` | `translateY` | 0.354 |
+| 7 | `ctrlBrow_R` | `translateY` | 0.588 | 33 | `ctrlMouthCorner_R` | `translateX` | 0.404 |
+| 8 | `ctrlCheek_L` | `translateX` | 0.531 | 34 | `ctrlMouthCorner_R` | `translateY` | 0.349 |
+| 9 | `ctrlCheek_L` | `translateY` | 0.445 | 35 | `ctrlMouth_M` | `jawForward` | 0.686 |
+| 10 | `ctrlCheek_R` | `translateX` | 0.528 | 36 | `ctrlMouth_M` | `jawSide` | 0.534 |
+| 11 | `ctrlCheek_R` | `translateY` | 0.464 | 37 | `ctrlMouth_M` | `lipSide` | 0.322 |
+| 12 | `ctrlEmotions_M` | `angry` | 0.523 | 38 | `ctrlMouth_M` | `lowerPress` | 0.569 |
+| 13 | `ctrlEmotions_M` | `contempt` | 0.395 | 39 | `ctrlMouth_M` | `lowerPucker` | 0.479 |
+| 14 | `ctrlEmotions_M` | `disgust` | 0.480 | 40 | `ctrlMouth_M` | `lowerRoll` | 0.468 |
+| 15 | `ctrlEmotions_M` | `fear` | 0.230 | 41 | `ctrlMouth_M` | `lowerSqueeze` | 0.518 |
+| 16 | `ctrlEmotions_M` | `happy` | 0.374 | 42 | `ctrlMouth_M` | `upperPress` | 0.570 |
+| 17 | `ctrlEmotions_M` | `sad` | 0.475 | 43 | `ctrlMouth_M` | `upperPucker` | 0.496 |
+| 18 | `ctrlEmotions_M` | `surprise` | 0.214 | 44 | `ctrlMouth_M` | `upperRoll` | 0.500 |
+| 19 | `ctrlEye_L` | `blink` | 0.493 | 45 | `ctrlMouth_M` | `upperSqueeze` | 0.605 |
+| 20 | `ctrlEye_L` | `iris` | 0.773 | 46 | `ctrlMouth_M` | `translateX` | 0.405 |
+| 21 | `ctrlEye_L` | `pupil` | 0.837 | 47 | `ctrlMouth_M` | `translateY` | 0.368 |
+| 22 | `ctrlEye_L` | `squint` | 0.733 | 48 | `ctrlNose_L` | `translateX` | 0.958 |
+| 23 | `ctrlEye_L` | `translateX` | 0.228 | 49 | `ctrlNose_L` | `translateY` | 0.578 |
+| 24 | `ctrlEye_L` | `translateY` | 0.345 | 50 | `ctrlNose_R` | `translateX` | 0.946 |
+| 25 | `ctrlEye_R` | `blink` | 0.501 | 51 | `ctrlNose_R` | `translateY` | 0.564 |
+
+### 5.3 `semantic` 通道对照表（15 个，索引 0–14）
+
+| 索引 | 控制器 | 属性 | 拟合误差 | 索引 | 控制器 | 属性 | 拟合误差 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | `ctrlPhonemes_M` | `aaa` | 0.063 | 8 | `ctrlPhonemes_M` | `ohh` | 0.290 |
+| 1 | `ctrlPhonemes_M` | `ahh` | 0.204 | 9 | `ctrlPhonemes_M` | `rrr` | 0.222 |
+| 2 | `ctrlPhonemes_M` | `eh` | 0.040 | 10 | `ctrlPhonemes_M` | `ssh` | 0.044 |
+| 3 | `ctrlPhonemes_M` | `fff` | 0.135 | 11 | `ctrlPhonemes_M` | `sss` | 0.058 |
+| 4 | `ctrlPhonemes_M` | `iee` | 0.372 | 12 | `ctrlPhonemes_M` | `tth` | 0.248 |
+| 5 | `ctrlPhonemes_M` | `jaw` | — | 13 | `ctrlPhonemes_M` | `uuu` | 0.076 |
+| 6 | `ctrlPhonemes_M` | `lip` | — | 14 | `ctrlPhonemes_M` | `www` | 0.085 |
+| 7 | `ctrlPhonemes_M` | `mbp` | 0.255 |  |  |  |  |
+
+### 5.4 不可映射的通道
+
+以下通道在 G（简单绑定源）里没有形变，无法生成系数，连接后不产生效果：
+
+| 通道 | 原因 |
+| --- | --- |
+| `ctrlPhonemes_M.jaw` | G 中置 1 时网格零位移，属于驱动参数而非形变源 |
+| `ctrlPhonemes_M.lip` | 同上 |
+
+### 5.5 输入数组不需要预先设置大小
 
 `gui_control_list`、`g_ctrl`、`semantic` 都**不要求预先 `setAttr` 建满**。未连接的元素按 `0` 参与计算。
 
 输出数组由节点在计算时生成，长度固定。
+
+### 5.6 目标场景缺属性时的表现
+
+通道表基于 G 的 `ctrlBox` 层级生成。接到另一个场景时，同名控制器可能缺属性，导致该通道**静默失效**（`connectAttr` 找不到目标属性）。实测 `Ch001F_rig_zsf_ma` 上：
+
+| 通道 | 目标场景状况 | 影响 |
+| --- | --- | --- |
+| `ctrlEye_L/R.iris` | 无该属性 | 虹膜控制失效 |
+| `ctrlEye_L/R.pupil` | 无该属性 | 瞳孔控制失效 |
+| `ctrlPhonemes_M.jaw` | 无该属性，且 G 中零位移 | 无影响 |
+| `ctrlPhonemes_M.lip` | 无该属性，且 G 中零位移 | 无影响 |
+
+接完线后建议统计实际连上的数量：67 个通道里，`Ch001F_rig_zsf_ma` 能连上 61 个。
+
+> 反过来，目标场景可能有本映射**不认识**的控制器（如旧的 `ctrlPhonemes_M.gk` / `lntd` / `schwa`）。它们不在 67 个通道内，接了也不会被驱动。
+
 
 ---
 
@@ -395,7 +470,7 @@ fm = cmds.createNode("doodle_face_map_node", name="doodle_face_map1")
 dc = cmds.createNode("doodle_dna_calib_node", name="doodle_dna_calib1")
 cmds.setAttr(dc + ".dna_file_path", r"D:/dna/Ch2000A/head_06.dna", type="string")
 
-# 1) 控制器 → face_map_node（27 + 23 个输入，见 maya_face_map_node.md 第 5 节）
+# 1) 控制器 → face_map_node（52 + 15 个输入，见 5.2–5.3 通道表）
 for i, (ctrl, attr) in enumerate(g_ctrl_sources):
     cmds.connectAttr("%s.%s" % (ctrl, attr), "%s.g_ctrl[%d]" % (fm, i), force=True)
 for i, (ctrl, attr) in enumerate(semantic_sources):
@@ -430,7 +505,7 @@ cmds.connectAttr("%s.output_join_transforms[0]" % dc, "someNode.someAttr")
 | 项目 | 说明 |
 | --- | --- |
 | 解算结果 | 与官方一致。中性姿态在四个网格（头 / 牙 / 左眼 / 右眼）上的顶点最大差为 `0.000000` |
-| 输入通道 | 官方 251 个 FACS 语义输入；本节点 174 个 DNA GUI 控制值 |
+| 输入通道 | 官方 251 个 FACS 语义输入；本节点 174 个 DNA GUI 控制值，或 67 个控制器通道（52 + 15）经系数矩阵映射 |
 | FACS 面板 | 依赖官方节点，本节点不支持 |
 | 关节顺序 | 与 DNA 一致（870 个），需要按名字映射到场景的 840 个 `FACIAL_*` 关节 |
 
