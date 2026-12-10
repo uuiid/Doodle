@@ -23,6 +23,8 @@ target_sources(
         app_service.h
         http_client_core.h
         http_client_proxy.h
+        http_request.h
+        http_request_sender.h
         co_queue.h
         cancellation_signals.h
 
@@ -43,6 +45,8 @@ target_sources(
         app_service.cpp
         http_client_core.cpp
         http_client_proxy.cpp
+        http_request.cpp
+        http_request_sender.cpp
         co_queue.cpp
         global_function.cpp
         cancellation_signals.cpp

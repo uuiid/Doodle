@@ -1,0 +1,51 @@
+#pragma once
+
+#include <doodle_core/configure/static_value.h>
+#include <doodle_core/doodle_core_fwd.h>
+
+#include <doodle_lib/doodle_lib_fwd.h>
+
+#include <boost/beast/http.hpp>
+
+#include <chrono>
+#include <cstdint>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace doodle::http {
+
+struct DOODLELIB_API http_file_body_t {
+  FSys::path path_{};
+
+  friend bool operator==(const http_file_body_t& in_left, const http_file_body_t& in_right) {
+    return in_left.path_ == in_right.path_;
+  }
+};
+
+using http_body_variant_t = std::variant<std::string, nlohmann::json, http_file_body_t>;
+
+struct DOODLELIB_API http_request_t {
+  boost::beast::http::verb method_{boost::beast::http::verb::get};
+  std::string target_{};
+  http_body_variant_t body_{std::string{}};
+  boost::beast::http::request_header<boost::beast::http::fields> header_{};
+  std::chrono::seconds timeout_{doodle_config::g_timeout};
+
+  [[nodiscard]] std::string body_as_string() const;
+  [[nodiscard]] bool has_body() const;
+};
+
+struct DOODLELIB_API http_response_t {
+  boost::beast::http::status result_{boost::beast::http::status::ok};
+  http_body_variant_t body_{std::string{}};
+  boost::beast::http::response_header<boost::beast::http::fields> header_{};
+  std::string error_{};
+
+  [[nodiscard]] bool ok() const;
+  [[nodiscard]] std::string body_as_string() const;
+  [[nodiscard]] std::string header_value(boost::beast::http::field in_field) const;
+};
+
+}  // namespace doodle::http
