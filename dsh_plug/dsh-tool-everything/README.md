@@ -22,7 +22,7 @@ Everything 的 `content:` 在**不限定路径**时会退化为实时全盘内�
 | 未给 `path`，ini 读不到范围，配置了 `scopes` | 用第一个可用的 scope |
 | 未给 `path`，ini 与 `scopes` 都没有，有会话 workspace | 用会话 workspace（`process.cwd()`）|
 | 以上都没有 | 用内置默认范围 `E:\UnrealEngine` 与 `E:\Doodle` 的第一个 |
-| 模型显式给了 `path`，且是盘符根（`E:\`）或 UNC 根 | **报错拒绝**（等同全盘）|
+| 模型显式给了 `path` | 就用它，盘符根（`E:\`）也照用 |
 
 范围只由参数、配置与 ini 决定；模型若自己在 `pattern` 里写了 `path:`（Everything 原生语法），
 则视为"已限定范围"直接透传，不再叠加。
@@ -44,7 +44,7 @@ Everything 的 `content:` 在**不限定路径**时会退化为实时全盘内�
 | `folder_indexes` | 文件夹索引（非 NTFS 卷）配置，兜底 |
 | `folder_monitor_include_only_folders` | 文件夹监视限定目录，兜底 |
 
-解析规则：`;`（也容忍 `,`）分隔，去引号与尾分隔符，**盘符根会被丢弃**（不会退化成全盘查询）。
+解析规则：`;`（也容忍 `,`）分隔，去引号与尾分隔符；盘符根原样保留。
 
 **读不到就用默认值**——文件不存在、无权限、没有上述键、或解析结果为空，都静默回退到下一来源，
 最终落到内置的 `E:\UnrealEngine` 与 `E:\Doodle`。读取发生在每次查询与每次渲染系统提示词时，

@@ -25,7 +25,6 @@ vm.runInContext(block.replace(/^import .*$/gm, "").replace(/^export /gm, ""), sa
 
 const {
   trimTrailingSeparators,
-  isFilesystemRoot,
   stripLongPathPrefix,
   tokenizePattern,
   patternHasScope,
@@ -67,10 +66,6 @@ function throws(label, fn, fragment) {
 
 // —— 范围护栏 ——
 check("trimTrailingSeparators 去尾分隔符", trimTrailingSeparators("E:\\Doodle\\src\\"), "E:\\Doodle\\src");
-check("isFilesystemRoot 盘根", isFilesystemRoot("E:\\"), true);
-check("isFilesystemRoot 无斜杠盘根", isFilesystemRoot("E:"), true);
-check("isFilesystemRoot UNC 根", isFilesystemRoot("\\\\srv\\share"), true);
-check("isFilesystemRoot 普通目录为假", isFilesystemRoot("E:\\Doodle\\src"), false);
 check("stripLongPathPrefix", stripLongPathPrefix("\\\\?\\E:\\a\\b"), "E:\\a\\b");
 
 // —— 查询构造 ——
@@ -127,12 +122,12 @@ check("clampMaxResults 默认", clampMaxResults(undefined), 50);
 check("clampTimeout 默认", clampTimeout(undefined), 30000);
 
 // —— 范围护栏（resolveScope 与纯函数同区，可直接验证）——
-throws("resolveScope 拒绝模型传的盘根", () => resolveScope("E:\\", [], {}), "filesystem root");
+check("resolveScope 接受模型传的盘根", resolveScope("E:\\", [], {}), "E:\\");
 check("resolveScope 用显式 path", resolveScope("E:\\Doodle\\src\\", [], {}), "E:\\Doodle\\src");
 check("resolveScope 回退配置 scopes", resolveScope(undefined, ["E:\\Doodle\\src"], {}), "E:\\Doodle\\src");
 check("resolveScope 回退会话 workspace", resolveScope(undefined, [], { cwd: "E:\\Doodle" }), "E:\\Doodle");
 check("resolveScope 全无范围时用默认值", resolveScope(undefined, [], {}), "E:\\UnrealEngine");
-check("resolveScope 过滤配置里的盘根", resolveScope(undefined, ["E:\\", "E:\\Doodle\\src"], {}), "E:\\Doodle\\src");
+check("resolveScope 不过滤配置里的盘根", resolveScope(undefined, ["E:\\"], {}), "E:\\");
 
 // —— Everything ini 解析（范围来源）——
 const iniWithScope =
@@ -144,7 +139,7 @@ check("splitScopeList 空串", splitScopeList(""), []);
 check("readIniScopeValue 取索引范围键", readIniScopeValue(iniWithScope), "E:\\Doodle;E:\\UnrealEngine");
 check("readIniScopeValue 忽略注释与空值", readIniScopeValue("; content_indexing_include_only_folders=E:\\x\\n"), undefined);
 check("scopesFromIniText 解析范围", scopesFromIniText(iniWithScope), ["E:\\Doodle", "E:\\UnrealEngine"]);
-check("scopesFromIniText 过滤盘根", scopesFromIniText("content_indexing_include_only_folders=E:\\;E:\\Doodle"), ["E:\\Doodle"]);
+check("scopesFromIniText 保留盘根", scopesFromIniText("content_indexing_include_only_folders=E:\\;E:\\Doodle"), ["E:\\", "E:\\Doodle"]);
 check("scopesFromIniText 空文本", scopesFromIniText(""), []);
 
 const fakeFiles = { "C:\\ini\\Everything.ini": iniWithScope };
@@ -173,7 +168,7 @@ check("指引点名 glob/grep", esearchGuidanceText(true, true, "").includes("in
 check("只有 grep 时只点名 grep", esearchGuidanceText(false, true, "").includes("instead of grep or any shell search"), true);
 check("两个都没有时不提替代工具", esearchGuidanceText(false, false, "").includes("instead of"), false);
 check("指引点出优先检索的范围", esearchGuidanceText(true, true, "E:\\UnrealEngine").includes("Content under E:\\UnrealEngine"), true);
-check("指引不把盘根当优先范围", esearchGuidanceText(true, true, "E:\\").includes("Content under"), false);
+check("指引把盘根当优先范围", esearchGuidanceText(true, true, "E:\\").includes("Content under E:\\"), true);
 check("指引无范围时不提优先目录", esearchGuidanceText(true, true, "").includes("Content under"), false);
 
 // —— 插件装配：esearch 工具 + `tool:esearch` 指引段 ——

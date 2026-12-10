@@ -101,18 +101,12 @@ export const Config = z.object({
 
 //#region 纯工具函数（可单测）
 
-/** 去掉末尾路径分隔符（保留盘符根的 `E:\` 与 UNC 根）。 */
+/** 去掉末尾路径分隔符（盘符根的 `E:\` 与 UNC 根保留原样）。 */
 function trimTrailingSeparators(value) {
   const trimmed = value.replace(/[\\/]+$/, "");
-  return trimmed === "" ? value : trimmed;
-}
-
-/** 是否盘符根（`E:\`）或 UNC 根（`\\server\share`）。这类范围等同全盘，必须拒绝。 */
-function isFilesystemRoot(value) {
-  const normalized = value.replace(/\//g, "\\");
-  if (/^[A-Za-z]:\\?$/.test(normalized)) return true;
-  if (/^\\\\[^\\]+\\[^\\]+\\?$/.test(normalized)) return true;
-  return false;
+  if (trimmed === "" || trimmed === value) return value;
+  if (/^[A-Za-z]:$/.test(trimmed)) return value;
+  return trimmed;
 }
 
 /** 去掉 Windows 长路径前缀，统一为普通绝对路径。 */
@@ -203,7 +197,7 @@ function readIniScopeValue(iniText) {
 function scopesFromIniText(iniText) {
   const value = readIniScopeValue(iniText);
   if (value === undefined) return [];
-  return splitScopeList(value).filter((scope) => !isFilesystemRoot(scope));
+  return splitScopeList(value);
 }
 
 /**
@@ -364,30 +358,17 @@ function clampTimeout(value) {
 }
 
 /**
- * 解析出这次查询的范围；模型显式传的盘根必须拒绝。
+ * 解析出这次查询的范围。
  * 故意不解析模型写的查询串里的 `path:` —— 范围只由参数、配置与 ini 决定。
  *
  * `path` 是可选参数：没传时按 ini/配置 scopes → 会话 workspace → 内置默认值取值。
- *
- * 盘根护栏只约束**模型显式传入**的 `path`：ini / 配置里的范围是用户自己圈定
- * 的索引范围，盘根在那一层就已经被过滤掉了。
  */
 function resolveScope(requestedPath, configuredScopes, exec) {
   const explicit = typeof requestedPath === "string" ? requestedPath.trim() : "";
-  if (explicit !== "") {
-    const normalized = trimTrailingSeparators(explicit);
-    if (isFilesystemRoot(normalized)) {
-      throw new Error(
-        `esearch refused: "${explicit}" is a filesystem root, which makes Everything scan the whole volume. ` +
-          "Pass a narrower directory (for example E:\\Doodle\\src), or omit `path` to use the default scopes.",
-      );
-    }
-    return normalized;
-  }
+  if (explicit !== "") return trimTrailingSeparators(explicit);
   for (const candidate of configuredScopes) {
     if (typeof candidate === "string" && candidate.trim() !== "") {
-      const normalized = trimTrailingSeparators(candidate.trim());
-      if (!isFilesystemRoot(normalized)) return normalized;
+      return trimTrailingSeparators(candidate.trim());
     }
   }
   const cwd = sessionCwd(exec);
@@ -417,7 +398,7 @@ function esearchGuidanceText(hasGlob, hasGrep, preferredScope) {
       ? ""
       : ` Use ${alternatives.join("/")} only when esearch reports no matches or Everything is unreachable.`;
   const preferred =
-    typeof preferredScope === "string" && preferredScope !== "" && !isFilesystemRoot(preferredScope)
+    typeof preferredScope === "string" && preferredScope !== ""
       ? ` Content under ${preferredScope} is in the Everything content index, so search it with esearch before ` +
         "any other means; other directories are filename-indexed only."
       : "";
@@ -549,8 +530,7 @@ export async function apply(ctx, config) {
   const configuredScopes = Array.isArray(resolved.scopes) ? resolved.scopes : [];
   const usableConfiguredScopes = configuredScopes
     .filter((scope) => typeof scope === "string" && scope.trim() !== "")
-    .map((scope) => trimTrailingSeparators(scope.trim()))
-    .filter((scope) => !isFilesystemRoot(scope));
+    .map((scope) => trimTrailingSeparators(scope.trim()));
   const iniPath = typeof resolved.everythingIniPath === "string" ? resolved.everythingIniPath : "";
   /** 解析一次范围（读 ini），结果带上命中来源，供工具描述使用。 */
   const resolveScopes = () => {
@@ -601,9 +581,7 @@ export async function apply(ctx, config) {
         },
         path: {
           type: "string",
-          description:
-            "Directory to search under. Optional: omit it to search the Everything index scope. " +
-            "A filesystem root (E:\\) is refused.",
+          description: "Directory to search under. Optional: omit it to search the Everything index scope.",
         },
         content: {
           type: "boolean",
