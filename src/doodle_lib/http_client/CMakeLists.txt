@@ -6,6 +6,7 @@ target_sources(
         dingding_client.h
         seedance2_client.h
         ai_client_base.h
+        ai_client_factory.h
         transfer_station_client.h
         apipy_image_client.h
         kmt_image_client.h
@@ -17,6 +18,7 @@ target_sources(
         dingding_client.cpp
         seedance2_client.cpp
         ai_client_base.cpp
+        ai_client_factory.cpp
         transfer_station_client.cpp
         apipy_image_client.cpp
         kmt_image_client.cpp

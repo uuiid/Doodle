@@ -121,5 +121,6 @@ using udp_client_ptr = std::shared_ptr<udp_client>;
 
 namespace http {
 class http_work;
+class ai_client_factory;
 }  // namespace http
 }  // namespace doodle

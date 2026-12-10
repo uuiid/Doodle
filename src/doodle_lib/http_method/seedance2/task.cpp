@@ -105,76 +105,6 @@ void create_preview_picture(const FSys::path& in_file_path, const uuid& in_id) {
   FSys::rename(in_file_path, l_file_picture);
 }
 
-class client_factory {
-  struct client_pair {
-    std::shared_ptr<seedance2_client> seedance2_{};
-    std::shared_ptr<transfer_station_client> transfer_station_{};
-    std::shared_ptr<apipy_image_client> apipy_image_{};
-    std::shared_ptr<kmt_image_client> kmt_image_{};
-    std::shared_ptr<sand_client> sand_{};
-  };
-  std::map<uuid, client_pair> clients_;
-
- public:
-  std::shared_ptr<ai_client_base> get_client(const sd2::task& in_task, const ai_studio& in_studio) {
-    auto& l_pair = clients_[in_studio.uuid_id_];
-
-    if (in_task.backend_ == sd2::task_backend::transfer_station) {
-      if (!l_pair.transfer_station_) {
-        l_pair.transfer_station_ = std::make_shared<transfer_station_client>(*core_set::get_set().ctx_ptr);
-        l_pair.transfer_station_->set_token(in_studio.transfer_station_key_);
-        l_pair.transfer_station_->set_logger(g_logger_ctrl().get_http());
-        l_pair.transfer_station_->set_url_sign_secret(get_url_sign_secret());
-      }
-      return l_pair.transfer_station_;
-    }
-
-    if (in_task.backend_ == sd2::task_backend::apipy_image) {
-      if (!l_pair.apipy_image_) {
-        l_pair.apipy_image_ = std::make_shared<apipy_image_client>(*core_set::get_set().ctx_ptr);
-        l_pair.apipy_image_->set_token(in_studio.apipy_key_);
-        l_pair.apipy_image_->set_logger(g_logger_ctrl().get_http());
-        // 参考图不走公网签名 URL: 本后端把参考图读成本地字节后作为文件负担上传, 上游看不到 URL。
-        // 所以这里**不**调 set_url_sign_secret —— 与另外两个后端相反, 见 apipy_image_client.h 的
-        // 「参考图 URL 的契约」。
-      }
-      return l_pair.apipy_image_;
-    }
-
-    if (in_task.backend_ == sd2::task_backend::kmt_image) {
-      if (!l_pair.kmt_image_) {
-        l_pair.kmt_image_ = std::make_shared<kmt_image_client>(*core_set::get_set().ctx_ptr);
-        l_pair.kmt_image_->set_token(in_studio.kmt_key_);
-        l_pair.kmt_image_->set_logger(g_logger_ctrl().get_http());
-      }
-      return l_pair.kmt_image_;
-    }
-
-    if (in_task.backend_ == sd2::task_backend::sand) {
-      if (!l_pair.sand_) {
-        l_pair.sand_ = std::make_shared<sand_client>(*core_set::get_set().ctx_ptr);
-        l_pair.sand_->set_token(in_studio.sand_key_);
-        l_pair.sand_->set_logger(g_logger_ctrl().get_http());
-      }
-      return l_pair.sand_;
-    }
-
-    // 默认 seedance2
-    if (!l_pair.seedance2_) {
-      l_pair.seedance2_ = std::make_shared<seedance2_client>(*core_set::get_set().ctx_ptr);
-      l_pair.seedance2_->set_token(in_studio.seedance2_key_);
-      l_pair.seedance2_->set_logger(g_logger_ctrl().get_http());
-      l_pair.seedance2_->set_url_sign_secret(get_url_sign_secret());
-    }
-    return l_pair.seedance2_;
-  }
-
-  /// 公网素材 URL 的签名密钥(主服务器才有注册表密钥; 拿不到就不签名)
-  static std::string get_url_sign_secret() {
-    return core_set::get_set().kitsu_ctx_ ? g_kitsu_ctx().secret_ : std::string{};
-  }
-};
-
 class seedance2_task_run_manager {
   struct task_info {
     explicit task_info(const sd2::task& in_task, const ai_studio& in_ai_studio)
@@ -316,11 +246,10 @@ class seedance2_task_run_manager {
     while ((co_await boost::asio::this_coro::cancellation_state).cancelled() == boost::asio::cancellation_type::none) {
       auto l_tasks = get_task();
       if (l_tasks.empty()) co_return;
-      client_factory l_client_factory{};
       for (auto&& l_task_info : l_tasks) {
         // 选后端、建客户端只能在这里做: 它需要 ai_studio 里的 key, 而基类只拿得到 task。
         // 之后的一切(提交还是查询、要不要下载)由 run_task 自己按 task.status_ 判断。
-        auto l_client = l_client_factory.get_client(l_task_info.task_, l_task_info.ai_studio_);
+        auto l_client = core_set::get_set().ai_client_factory_->get_client(l_task_info.task_, l_task_info.ai_studio_);
         co_await run_once(l_task_info.task_, l_client);
       }
 
@@ -383,7 +312,7 @@ std::shared_ptr<ai_client_base> make_inference_client(const ai_studio& in_studio
     }
   }());
   l_client->set_logger(g_logger_ctrl().get_http());
-  l_client->set_url_sign_secret(client_factory::get_url_sign_secret());
+  l_client->set_url_sign_secret(core_set::get_set().ai_client_factory_->get_url_sign_secret());
   return l_client;
 }
 
@@ -498,8 +427,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task, post) {
 
   // 用对应后端的客户端解析请求, 提取模型 / 分辨率 / 提示词
   auto l_studio              = l_sql.get_by_uuid<ai_studio>(l_task->ai_studio_id_);
-  client_factory l_client_factory{};
-  auto l_client              = l_client_factory.get_client(*l_task, l_studio);
+  auto l_client              = core_set::get_set().ai_client_factory_->get_client(*l_task, l_studio);
   auto l_info                = l_client->collect_request_info(l_task->data_request_);
   l_task->text_prompt_       = std::move(l_info.text_prompt_);
   l_task->model_name_        = l_info.model_;
@@ -566,8 +494,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task_instance, put) {
   // preparing 状态尚未提交到外部, 直接置为 cancelled 并归还 token
   if (l_task.status_ != sd2::task_status::preparing) {
     auto l_studio = l_sql.get_by_uuid<ai_studio>(person_.get_ai_studio_id());
-    client_factory l_client_factory{};
-    auto l_client = l_client_factory.get_client(l_task, l_studio);
+    auto l_client = core_set::get_set().ai_client_factory_->get_client(l_task, l_studio);
 
     DOODLE_CHICK_HTTP(!l_task.task_id_.empty(), internal_server_error, "task id 为空, 无法查询");
     auto l_res = co_await l_client->query_task(l_task);

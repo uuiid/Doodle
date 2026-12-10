@@ -76,6 +76,7 @@ class DOODLELIB_API core_set : public boost::noncopyable {
   std::shared_ptr<exe_runner> exe_runner_{};
   std::shared_ptr<maya_ctx> maya_ctx_{};
   std::shared_ptr<ue_ctx> ue_ctx_{};
+  std::shared_ptr<http::ai_client_factory> ai_client_factory_{};
   email::seed_email seed_email_{"", 0, "", ""};
   // onnxruntime env
   std::shared_ptr<void> ort_env_ptr_;
