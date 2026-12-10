@@ -12,6 +12,7 @@ add_library(doodle_maya_lib
 
 add_subdirectory(configure configure_${Maya_Version})
 add_subdirectory(abc abc_${Maya_Version})
+add_subdirectory(command command_${Maya_Version})
 add_subdirectory(data data_${Maya_Version})
 add_subdirectory(exception exception_${Maya_Version})
 add_subdirectory(fmt fmt_${Maya_Version})

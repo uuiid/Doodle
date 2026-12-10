@@ -15,6 +15,7 @@
 #include <maya/MArrayDataBuilder.h>
 #include <maya/MArrayDataHandle.h>
 #include <maya/MFnDependencyNode.h>
+#include <maya/MFnCompoundAttribute.h>
 #include <maya/MFnNumericAttribute.h>
 #include <maya/MGlobal.h>
 #include <maya/MFnTypedAttribute.h>
@@ -29,6 +30,12 @@ MObject dna_calib_node::gui_control_list{};
 MObject dna_calib_node::g_ctrl{};
 MObject dna_calib_node::semantic{};
 MObject dna_calib_node::use_face_map{};
+MObject dna_calib_node::face_map_samples{};
+MObject dna_calib_node::face_map_sample{};
+MObject dna_calib_node::face_map_sample_channel{};
+MObject dna_calib_node::face_map_sample_value{};
+MObject dna_calib_node::face_map_sample_gui{};
+MObject dna_calib_node::face_map_coef{};
 MObject dna_calib_node::output_join_transforms{};
 MObject dna_calib_node::output_join_rotations{};
 MObject dna_calib_node::output_join_scales{};
@@ -92,6 +99,55 @@ MStatus dna_calib_node::initialize() {
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_numeric_attr.setWritable(true));
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_numeric_attr.setReadable(true));
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(addAttribute(use_face_map));
+  }
+  {
+    MFnCompoundAttribute l_comp{};
+    face_map_samples = l_comp.create("face_map_samples", "fms", &l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_comp.setStorable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_comp.setWritable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_comp.setReadable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_comp.setArray(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_comp.setUsesArrayDataBuilder(true));
+
+    MFnNumericAttribute l_num{};
+    face_map_sample_channel = MFnTypedAttribute{}.create(
+        "face_map_sample_channel", "fmsch", MFnData::kString, &l_status
+    );
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(addAttribute(face_map_sample_channel));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_comp.addChild(face_map_sample_channel));
+
+    face_map_sample_value = l_num.create("face_map_sample_value", "fmsv", MFnNumericData::kDouble, 1.0, &l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_num.setStorable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_num.setWritable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_num.setReadable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(addAttribute(face_map_sample_value));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_comp.addChild(face_map_sample_value));
+
+    face_map_sample_gui = l_num.create("face_map_sample_gui", "fmsg", MFnNumericData::kDouble, 0.0, &l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_num.setStorable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_num.setWritable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_num.setReadable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_num.setArray(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_num.setUsesArrayDataBuilder(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(addAttribute(face_map_sample_gui));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_comp.addChild(face_map_sample_gui));
+
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(addAttribute(face_map_samples));
+  }
+  {
+    MFnNumericAttribute l_num{};
+    face_map_coef = l_num.create("face_map_coef", "fmc", MFnNumericData::kDouble, 0.0, &l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_num.setStorable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_num.setWritable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_num.setReadable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_num.setArray(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_num.setUsesArrayDataBuilder(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(addAttribute(face_map_coef));
   }
   {
     MFnNumericAttribute l_numeric_attr{};
@@ -185,12 +241,28 @@ MStatus dna_calib_node::apply_ctrl_mapping(MDataBlock& in_data_block) {
 
   std::array<double, l_input_count> l_sum{};
 
+  MArrayDataHandle l_coef_handle = in_data_block.inputArrayValue(face_map_coef, &l_status);
+  DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+  const bool l_has_override =
+      l_coef_handle.elementCount() >= static_cast<unsigned int>(l_channel_count * l_input_count);
+
   for (std::size_t l_c = 0; l_c < l_channel_count; ++l_c) {
     const double l_val = l_c < l_sem_offset ? l_g[l_c] : l_s[l_c - l_sem_offset];
     if (l_val == 0.0) continue;
-    const double* l_row = face_map::k_channel_coef.data() + l_c * l_input_count;
-    for (std::size_t l_in = 0; l_in < l_input_count; ++l_in) {
-      l_sum[l_in] += l_row[l_in] * l_val;
+    if (l_has_override) {
+      for (std::size_t l_in = 0; l_in < l_input_count; ++l_in) {
+        const auto l_elem = static_cast<unsigned int>(l_c * l_input_count + l_in);
+        if (l_coef_handle.elementIndex(&l_status) != l_elem) {
+          DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_coef_handle.jumpToArrayElement(l_elem));
+        }
+        l_sum[l_in] += l_coef_handle.inputValue(&l_status).asDouble() * l_val;
+        DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+      }
+    } else {
+      const double* l_row = face_map::k_channel_coef.data() + l_c * l_input_count;
+      for (std::size_t l_in = 0; l_in < l_input_count; ++l_in) {
+        l_sum[l_in] += l_row[l_in] * l_val;
+      }
     }
   }
 

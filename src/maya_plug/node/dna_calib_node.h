@@ -35,6 +35,14 @@ class dna_calib_node : public MPxNode {
   static MObject semantic;
   // 输入源切换: true 用 g_ctrl + semantic 映射, false 用 gui_control_list
   static MObject use_face_map;
+  // 拟合样本: 复合属性, 存放 (通道名, 值, gui 向量) 的单通道样本
+  static MObject face_map_samples;
+  static MObject face_map_sample;
+  static MObject face_map_sample_channel;
+  static MObject face_map_sample_value;
+  static MObject face_map_sample_gui;
+  // 拟合结果: 覆盖编译期默认矩阵, 空则用默认值
+  static MObject face_map_coef;
   // 骨骼输出
   static MObject output_join_transforms;
   static MObject output_join_rotations;

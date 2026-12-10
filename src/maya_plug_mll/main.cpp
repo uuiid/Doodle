@@ -1,4 +1,5 @@
 #include <maya_plug/data/maya_register_main.h>
+#include <maya_plug/command/face_map_fit_command.h>
 #include <maya_plug/maya_comm/add_entt.h>
 #include <maya_plug/maya_comm/chick_export_fbx.h>
 #include <maya_plug/maya_comm/clear_scene_comm.h>
@@ -49,6 +50,9 @@ MStatus initializePlugin(MObject obj) {
   CHECK_MSTATUS(status);
 
   status = maya_reg->register_node<doodle::maya_plug::dna_calib_node>(k_plugin);
+  CHECK_MSTATUS(status);
+
+  status = maya_reg->register_command<::doodle::maya_plug::face_map_fit_comm>(k_plugin);
   CHECK_MSTATUS(status);
 
   status = maya_reg->register_command<::doodle::maya_plug::face_capture_import>(k_plugin);
