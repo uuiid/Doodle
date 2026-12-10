@@ -28,6 +28,7 @@ MObject dna_calib_node::dna_file_path{};
 MObject dna_calib_node::gui_control_list{};
 MObject dna_calib_node::g_ctrl{};
 MObject dna_calib_node::semantic{};
+MObject dna_calib_node::use_face_map{};
 MObject dna_calib_node::output_join_transforms{};
 MObject dna_calib_node::output_join_rotations{};
 MObject dna_calib_node::output_join_scales{};
@@ -85,6 +86,15 @@ MStatus dna_calib_node::initialize() {
   }
   {
     MFnNumericAttribute l_numeric_attr{};
+    use_face_map = l_numeric_attr.create("use_face_map", "ufm", MFnNumericData::kBoolean, 1, &l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_numeric_attr.setStorable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_numeric_attr.setWritable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_numeric_attr.setReadable(true));
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(addAttribute(use_face_map));
+  }
+  {
+    MFnNumericAttribute l_numeric_attr{};
     output_join_transforms =
         l_numeric_attr.create("output_join_transforms", "out_jt", MFnNumericData::kDouble, 0, &l_status);
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
@@ -138,6 +148,7 @@ MStatus dna_calib_node::initialize() {
   DOODLE_ATTRAFF(gui_control_list);
   DOODLE_ATTRAFF(g_ctrl);
   DOODLE_ATTRAFF(semantic);
+  DOODLE_ATTRAFF(use_face_map);
 #undef DOODLE_ATTRAFF
   return l_status;
 }
@@ -207,11 +218,14 @@ MStatus dna_calib_node::compute(const MPlug& in_plug, MDataBlock& in_data_block)
       DOODLE_CHECK_MSTATUS_AND_RETURN_IT(impl()->create_rig_data(0));
     }
     MStatus l_status{};
-    // 确保 gui_control_list 的数据被正确读取到内存中, 以便在 rig 计算中使用
-    auto l_gui_control = in_data_block.inputArrayValue(gui_control_list, &l_status);
+    const bool l_use_face_map = in_data_block.inputValue(use_face_map, &l_status).asBool();
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-    auto l_gui_control_count = impl()->dna_calib_dna_reader_->getGUIControlCount();
-    if (l_gui_control.elementCount() > 0) {
+    if (l_use_face_map) {
+      DOODLE_CHECK_MSTATUS_AND_RETURN_IT(apply_ctrl_mapping(in_data_block));
+    } else {
+      auto l_gui_control       = in_data_block.inputArrayValue(gui_control_list, &l_status);
+      DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+      auto l_gui_control_count = impl()->dna_calib_dna_reader_->getGUIControlCount();
       for (auto i = 0; i < l_gui_control.elementCount(); ++i, l_gui_control.next()) {
         auto l_gui_control_plug = l_gui_control.inputValue(&l_status);
         DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
@@ -227,8 +241,6 @@ MStatus dna_calib_node::compute(const MPlug& in_plug, MDataBlock& in_data_block)
         }
         impl()->rig_instance_ptr_->setGUIControl(l_index, l_gui_control_value);
       }
-    } else {
-      DOODLE_CHECK_MSTATUS_AND_RETURN_IT(apply_ctrl_mapping(in_data_block));
     }
     // {
     //   auto l_gui_control_info = impl()->rig_instance_ptr_->getGUIControlValues();

@@ -33,6 +33,8 @@ class dna_calib_node : public MPxNode {
   static MObject g_ctrl;
   // 语义通道输入
   static MObject semantic;
+  // 输入源切换: true 用 g_ctrl + semantic 映射, false 用 gui_control_list
+  static MObject use_face_map;
   // 骨骼输出
   static MObject output_join_transforms;
   static MObject output_join_rotations;
