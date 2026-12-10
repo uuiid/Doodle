@@ -26,7 +26,7 @@ void copy_headers(const http_request_t& in_request, RequestT& in_req) {
 
 template <typename ClientT, typename RequestT>
 boost::asio::awaitable<http_response_t> do_send(
-    ClientT& in_client, RequestT& in_req, http_response_body_type in_response_body_type
+    ClientT& in_client, RequestT in_req, http_response_body_type in_response_body_type
 ) {
   http_response_t l_result{};
   switch (in_response_body_type) {
@@ -62,14 +62,14 @@ boost::asio::awaitable<http_response_t> do_send(ClientT& in_client, const http_r
     boost::beast::error_code l_ec{};
     l_req.body().open(l_fp->path_.generic_string().c_str(), boost::beast::file_mode::scan, l_ec);
     DOODLE_CHICK(!l_ec, "打开发送文件失败: {} ({})", l_fp->path_.generic_string(), l_ec.message());
-    co_return co_await do_send(in_client, l_req, in_request.response_body_type_);
+    return do_send(in_client, std::move(l_req), in_request.response_body_type_);
   }
 
   boost::beast::http::request<boost::beast::http::string_body> l_req{in_request.method_, in_request.target_, 11};
   copy_headers(in_request, l_req);
   l_req.body() = in_request.body_as_string();
   l_req.prepare_payload();
-  co_return co_await do_send(in_client, l_req, in_request.response_body_type_);
+  return do_send(in_client, std::move(l_req), in_request.response_body_type_);
 }
 
 }  // namespace
@@ -87,12 +87,12 @@ beast_request_sender::beast_request_sender(std::string in_server_url) : server_u
 boost::asio::awaitable<http_response_t> beast_request_sender::send(const http_request_t& in_request) {
   if (auto* l_ssl = std::get_if<std::shared_ptr<http_client_ssl>>(&client_); l_ssl != nullptr) {
     (*l_ssl)->set_timeout(in_request.timeout_);
-    co_return co_await do_send(**l_ssl, in_request);
+    return do_send(**l_ssl, in_request);
   }
 
   auto& l_plain = std::get<std::shared_ptr<http_client>>(client_);
   l_plain->set_timeout(in_request.timeout_);
-  co_return co_await do_send(*l_plain, in_request);
+  return do_send(*l_plain, in_request);
 }
 
 }  // namespace doodle::http
