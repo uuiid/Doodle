@@ -143,7 +143,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
   l_https_request.method_  = boost::beast::http::verb::get;
   l_https_request.target_  = "/";
   l_https_request.header_.set(boost::beast::http::field::host, "example.com");
-  l_https_request.timeout_ = std::chrono::seconds{15};
+  l_https_request.timeout_ = std::chrono::seconds{20};
 
   const auto l_https_res   = co_await [&]() -> boost::asio::awaitable<http_response_t> {
     beast_request_sender l_sender{"https://example.com"};
@@ -151,7 +151,47 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
   }();
 
   l_result["https_network"] = run_case([&] {
-    DOODLE_CHICK(l_https_res.error_.empty(), "https 请求失败(可能无外网): {}", l_https_res.error_);
+    DOODLE_CHICK(l_https_res.error_.empty(), "https 请求失败: {}", l_https_res.error_);
+    DOODLE_CHICK(l_https_res.ok(), "https 请求状态码异常: {}", l_https_res.result_);
+    DOODLE_CHICK(!l_https_res.header_value(boost::beast::http::field::content_type).empty(), "https 响应缺少 content-type");
+  });
+
+  http_request_t l_sand_request{};
+  l_sand_request.method_  = boost::beast::http::verb::get;
+  l_sand_request.target_  = "/docs/model-pricing/";
+  l_sand_request.header_.set(boost::beast::http::field::host, "platform.sand.ai");
+  l_sand_request.timeout_ = std::chrono::seconds{20};
+
+  const auto l_sand_res   = co_await [&]() -> boost::asio::awaitable<http_response_t> {
+    beast_request_sender l_sender{"https://platform.sand.ai"};
+    co_return co_await l_sender.send(l_sand_request);
+  }();
+
+  l_result["https_sand_docs"] = run_case([&] {
+    DOODLE_CHICK(l_sand_res.error_.empty(), "sand 文档请求失败: {}", l_sand_res.error_);
+    DOODLE_CHICK(l_sand_res.ok(), "sand 文档请求状态码异常: {}", l_sand_res.result_);
+    DOODLE_CHICK(l_sand_res.body_as_string().find("magi-2") != std::string::npos, "sand 文档页未包含目标内容");
+  });
+
+  http_request_t l_ark_request{};
+  l_ark_request.method_  = boost::beast::http::verb::get;
+  l_ark_request.target_  = "/api/v3/contents/generations/tasks/invalid-test-id";
+  l_ark_request.header_.set(boost::beast::http::field::host, "ark.cn-beijing.volces.com");
+  l_ark_request.header_.set(boost::beast::http::field::authorization, "Bearer test-invalid-key");
+  l_ark_request.timeout_ = std::chrono::seconds{20};
+
+  const auto l_ark_res   = co_await [&]() -> boost::asio::awaitable<http_response_t> {
+    beast_request_sender l_sender{"https://ark.cn-beijing.volces.com"};
+    co_return co_await l_sender.send(l_ark_request);
+  }();
+
+  l_result["https_ark_auth_error"] = run_case([&] {
+    DOODLE_CHICK(l_ark_res.error_.empty(), "ark 请求失败: {}", l_ark_res.error_);
+    DOODLE_CHICK(
+        l_ark_res.result_ == boost::beast::http::status::unauthorized ||
+            l_ark_res.result_ == boost::beast::http::status::bad_request,
+        "ark 用无效 key 请求未返回 401/400: {}", l_ark_res.result_
+    );
   });
 
   co_return std::make_unique<http_body_json_t>(std::move(l_result));
