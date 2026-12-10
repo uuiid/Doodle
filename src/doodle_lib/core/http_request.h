@@ -2,6 +2,7 @@
 
 #include <doodle_core/configure/static_value.h>
 #include <doodle_core/doodle_core_fwd.h>
+#include <doodle_core/lib_warp/json_warp.h>
 
 #include <doodle_lib/doodle_lib_fwd.h>
 
@@ -26,11 +27,25 @@ struct DOODLELIB_API http_file_body_t {
 
 using http_body_variant_t = std::variant<std::string, nlohmann::json, http_file_body_t>;
 
+enum class http_response_body_type {
+  string,
+  json,
+  file,
+};
+DOODLE_JSON_SERIALIZE_ENUM_STRICT(
+    http_response_body_type, {
+                                 {http_response_body_type::string, "string"},
+                                 {http_response_body_type::json, "json"},
+                                 {http_response_body_type::file, "file"},
+                             }
+)
+
 struct DOODLELIB_API http_request_t {
   boost::beast::http::verb method_{boost::beast::http::verb::get};
   std::string target_{};
   http_body_variant_t body_{std::string{}};
   boost::beast::http::request_header<boost::beast::http::fields> header_{};
+  http_response_body_type response_body_type_{http_response_body_type::json};
   std::chrono::seconds timeout_{doodle_config::g_timeout};
 
   [[nodiscard]] std::string body_as_string() const;

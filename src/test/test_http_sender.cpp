@@ -77,12 +77,15 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
     DOODLE_CHICK(l_inner.pass_, "缺少 ssl context 时构造 https sender 未按预期失败: {}", l_inner.detail_);
   });
 
-  const auto l_send_and_catch =
-      [](std::string_view in_server_url, std::string_view in_host, std::string_view in_target, std::string_view in_auth
-      ) -> boost::asio::awaitable<std::variant<std::string, http_response_t>> {
+  const auto l_send_and_catch = [](
+                                    std::string_view in_server_url, std::string_view in_host,
+                                    std::string_view in_target, std::string_view in_auth,
+                                    http_response_body_type in_response_body_type
+                                ) -> boost::asio::awaitable<std::variant<std::string, http_response_t>> {
     http_request_t l_request{};
-    l_request.method_ = boost::beast::http::verb::get;
-    l_request.target_ = std::string{in_target};
+    l_request.method_             = boost::beast::http::verb::get;
+    l_request.target_             = std::string{in_target};
+    l_request.response_body_type_ = in_response_body_type;
     l_request.header_.set(boost::beast::http::field::host, std::string{in_host});
     if (!in_auth.empty()) l_request.header_.set(boost::beast::http::field::authorization, std::string{in_auth});
     l_request.timeout_ = std::chrono::seconds{20};
@@ -95,17 +98,31 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
     }
   };
 
-  const auto l_sand_result = co_await l_send_and_catch(k_sand_ssl_url, k_sand_host, k_sand_docs_target, {});
-  l_result["https_sand_docs_html"] = run_case([&] {
-    const auto* l_error = std::get_if<std::string>(&l_sand_result);
-    DOODLE_CHICK(l_error != nullptr, "sand 文档页返回 HTML, 未按预期抛异常");
+  const auto l_sand_result = co_await l_send_and_catch(
+      k_sand_ssl_url, k_sand_host, k_sand_docs_target, {}, http_response_body_type::string
+  );
+  l_result["https_sand_docs_string"] = run_case([&] {
+    const auto* l_res = std::get_if<http_response_t>(&l_sand_result);
+    DOODLE_CHICK(l_res != nullptr, "sand 文档页用 string 接收时不应抛异常: {}", std::get<std::string>(l_sand_result));
+    DOODLE_CHICK(l_res->ok(), "sand 文档页状态码异常: {}", l_res->result_);
+    const auto* l_text = std::get_if<std::string>(&l_res->body_);
+    DOODLE_CHICK(l_text != nullptr, "sand 文档页响应体不是 string");
+    DOODLE_CHICK(l_text->find("magi-2") != std::string::npos, "sand 文档页未包含目标内容");
+  });
+
+  const auto l_sand_json_result = co_await l_send_and_catch(
+      k_sand_ssl_url, k_sand_host, k_sand_docs_target, {}, http_response_body_type::json
+  );
+  l_result["https_sand_docs_json"] = run_case([&] {
+    const auto* l_error = std::get_if<std::string>(&l_sand_json_result);
+    DOODLE_CHICK(l_error != nullptr, "sand 文档页用 json 接收时应抛异常");
     DOODLE_CHICK(
         l_error->find("unexpected body") != std::string::npos, "sand 文档页异常不是 JSON 解析失败: {}", *l_error
     );
   });
 
   const auto l_ark_result = co_await l_send_and_catch(
-      k_ark_ssl_url, k_ark_host, k_ark_invalid_task_target, "Bearer test-invalid-key"
+      k_ark_ssl_url, k_ark_host, k_ark_invalid_task_target, "Bearer test-invalid-key", http_response_body_type::json
   );
   l_result["https_ark_invalid_key_json"] = run_case([&] {
     const auto* l_res = std::get_if<http_response_t>(&l_ark_result);
