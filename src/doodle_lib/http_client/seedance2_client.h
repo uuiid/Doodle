@@ -5,6 +5,7 @@
 #pragma once
 
 #include <doodle_core/metadata/seedance2/task.h>
+#include <doodle_core/metadata/seedance2/video_request.h>
 
 #include "ai_client_base.h"
 #include <nlohmann/json_fwd.hpp>

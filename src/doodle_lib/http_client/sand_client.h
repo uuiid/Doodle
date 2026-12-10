@@ -1,7 +1,7 @@
 #pragma once
 
-#include <doodle_core/metadata/seedance2/sand_request.h>
 #include <doodle_core/metadata/seedance2/task.h>
+#include <doodle_core/metadata/seedance2/video_request.h>
 
 #include "ai_client_base.h"
 #include <cstdint>
@@ -17,7 +17,11 @@ class DOODLELIB_API sand_client final : public ai_client_base {
 
  public:
   struct part_t {
-    std::string type_;
+    enum class part_type {
+      text,
+      image,
+    };
+    part_type type_;
     std::string text_;
     std::string image_url_;
 
@@ -34,7 +38,7 @@ class DOODLELIB_API sand_client final : public ai_client_base {
     std::int64_t seed_{-1};
     std::vector<part_t> parts_;
 
-    explicit request_t(const doodle::seedance2::sand_request_t& in_req);
+    explicit request_t(const doodle::seedance2::video_request_t& in_req);
 
     friend void to_json(nlohmann::json& j, const request_t& in_req);
   };

@@ -497,7 +497,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task, post) {
   // file_extension_ 不再写死, 改为任务成功后按真实结果文件设置
 
   // 用对应后端的客户端解析请求, 提取模型 / 分辨率 / 提示词
-  auto l_studio          = l_sql.get_by_uuid<ai_studio>(l_task->ai_studio_id_);
+  auto l_studio              = l_sql.get_by_uuid<ai_studio>(l_task->ai_studio_id_);
   client_factory l_client_factory{};
   auto l_client              = l_client_factory.get_client(*l_task, l_studio);
   auto l_info                = l_client->collect_request_info(l_task->data_request_);

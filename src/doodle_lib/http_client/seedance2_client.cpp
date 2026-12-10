@@ -20,6 +20,20 @@ namespace doodle::http {
 namespace {
 constexpr std::string_view g_generations_path{"/api/v3/contents/generations/tasks"};
 constexpr std::string_view g_responses_path{"/api/v3/responses"};
+constexpr std::string_view k_pictures{"/api/seedance2/pictures/"};
+constexpr std::string_view k_pictures_8n_1{"/api/seedance2/pictures_8n_1/"};
+
+constexpr std::size_t k_max_text_items{1};
+constexpr std::size_t k_max_first_frame{1};
+constexpr std::size_t k_max_last_frame{1};
+constexpr std::size_t k_max_reference_image{30};
+constexpr std::size_t k_max_reference_video{10};
+constexpr std::size_t k_max_reference_audio{10};
+constexpr std::int32_t k_min_duration{4};
+constexpr std::int32_t k_max_duration{30};
+
+constexpr std::string_view k_supported_resolutions[]{"480p", "720p", "1080p", "4k"};
+constexpr std::string_view k_supported_ratios[]{"16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"};
 }  // namespace
 
 // ─── 工具方法 ────────────────────────────────────────────────────────────────
@@ -48,6 +62,56 @@ ai_client_base::request_info_t seedance2_client::collect_request_info(const nloh
     for (const auto& l_value : in_request.at("content"))
       if (l_value.contains("type") && l_value.at("type").get<std::string>() == "text" && l_value.contains("text"))
         l_info.text_prompt_ += l_value.at("text").get<std::string>() + "\n";
+
+  if (!in_request.contains("content")) return l_info;
+  const auto l_req = in_request.get<doodle::seedance2::video_request_t>();
+
+  const auto l_first_frames = l_req.image_urls(doodle::seedance2::video_image_role::first_frame);
+  const auto l_last_frames  = l_req.image_urls(doodle::seedance2::video_image_role::last_frame);
+  const auto l_references   = l_req.image_urls(doodle::seedance2::video_image_role::reference);
+  DOODLE_CHICK_HTTP(
+      l_first_frames.size() <= k_max_first_frame && l_last_frames.size() <= k_max_last_frame, bad_request,
+      "首帧最多 {} 张、尾帧最多 {} 张, 收到 {} 张首帧、{} 张尾帧", k_max_first_frame, k_max_last_frame,
+      l_first_frames.size(), l_last_frames.size()
+  );
+  DOODLE_CHICK_HTTP(
+      l_references.size() <= k_max_reference_image, bad_request, "参考图最多 {} 张, 收到 {} 张", k_max_reference_image,
+      l_references.size()
+  );
+  DOODLE_CHICK_HTTP(
+      l_first_frames.empty() || l_references.empty(), bad_request,
+      "首帧生视频与全模态参考生视频互斥, 不可同时传入首帧与参考图"
+  );
+  DOODLE_CHICK_HTTP(
+      l_last_frames.empty() || !l_first_frames.empty(), bad_request, "传入尾帧时必须同时传入首帧"
+  );
+  DOODLE_CHICK_HTTP(
+      l_req.count(doodle::seedance2::video_content_type::video) <= k_max_reference_video, bad_request,
+      "参考视频最多 {} 个, 收到 {}", k_max_reference_video,
+      l_req.count(doodle::seedance2::video_content_type::video)
+  );
+  DOODLE_CHICK_HTTP(
+      l_req.count(doodle::seedance2::video_content_type::audio) <= k_max_reference_audio, bad_request,
+      "参考音频最多 {} 段, 收到 {}", k_max_reference_audio,
+      l_req.count(doodle::seedance2::video_content_type::audio)
+  );
+  DOODLE_CHICK_HTTP(
+      l_req.text_items().size() <= k_max_text_items, bad_request, "文本项最多 {} 条, 收到 {}", k_max_text_items,
+      l_req.text_items().size()
+  );
+  DOODLE_CHICK_HTTP(
+      l_req.resolution_.empty() || std::ranges::find(k_supported_resolutions, l_req.resolution_) !=
+                                       std::end(k_supported_resolutions),
+      bad_request, "分辨率只支持 480p / 720p / 1080p / 4k, 收到 {}", l_req.resolution_
+  );
+  DOODLE_CHICK_HTTP(
+      l_req.ratio_.empty() || std::ranges::find(k_supported_ratios, l_req.ratio_) != std::end(k_supported_ratios),
+      bad_request, "宽高比只支持 16:9 / 4:3 / 1:1 / 3:4 / 9:16 / 21:9 / adaptive, 收到 {}", l_req.ratio_
+  );
+  DOODLE_CHICK_HTTP(
+      l_req.duration_ >= k_min_duration && l_req.duration_ <= k_max_duration, bad_request,
+      "时长必须在 [{}, {}] 秒内, 收到 {}", k_min_duration, k_max_duration, l_req.duration_
+  );
   return l_info;
 }
 
@@ -57,17 +121,19 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::subm
   auto l_ip      = co_await get_ip_str();
 
   auto l_request = in_task.data_request_;
-  if (l_request.value("model", std::string{}).starts_with("doubao-seedance-2-5"))
-    for_each_media_url(l_request, [](nlohmann::json& in_url) {
-      if (!in_url.is_string()) return;
-      auto l_value = in_url.get<std::string>();
-      constexpr std::string_view k_pictures{"/api/seedance2/pictures/"};
-      constexpr std::string_view k_pictures_8n_1{"/api/seedance2/pictures_8n_1/"};
+  auto l_video_request = l_request.get<doodle::seedance2::video_request_t>();
+  if (l_video_request.model_.starts_with("doubao-seedance-2-5")) {
+    for (auto& l_content : l_video_request.content_) {
+      if (l_content.type_ != doodle::seedance2::video_content_type::video) continue;
+      auto& l_url           = l_content.url_;
+      const auto l_is_video = l_url.ends_with(".mp4") || l_url.ends_with(".mov") || l_url.ends_with(".avi");
+      if (!l_is_video || !l_url.starts_with(k_pictures)) continue;
       const auto l_path =
-          std::string_view{l_value}.substr(l_value.size() < k_pictures.size() ? l_value.size() : k_pictures.size());
-      const auto l_is_video = l_value.ends_with(".mp4") || l_value.ends_with(".mov") || l_value.ends_with(".avi");
-      if (l_value.starts_with(k_pictures) && l_is_video) in_url = fmt::format("{}{}", k_pictures_8n_1, l_path);
-    });
+          std::string_view{l_url}.substr(l_url.size() < k_pictures.size() ? l_url.size() : k_pictures.size());
+      l_url = fmt::format("{}{}", k_pictures_8n_1, l_path);
+    }
+    l_request = l_video_request;
+  }
 
   auto l_req = add_ip_to_req(
       l_request, l_ip, url_sign_secret_,

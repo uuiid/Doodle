@@ -18,8 +18,6 @@ namespace doodle::http {
 namespace {
 
 constexpr std::string_view g_generations_path{"/v2/generations"};
-constexpr std::string_view g_parts_text{"text"};
-constexpr std::string_view g_parts_reference_image{"reference_image"};
 constexpr std::string_view g_only_resolution{"1080p"};
 constexpr std::string_view g_adaptive_aspect_ratio{"adaptive"};
 const std::regex g_aspect_ratio_regex{R"(^[1-9][0-9]{0,4}:[1-9][0-9]{0,4}$)"};
@@ -75,24 +73,34 @@ std::string model_of_task(const doodle::seedance2::task& in_task) {
 }  // namespace
 
 void to_json(nlohmann::json& j, const sand_client::part_t& in_part) {
-  j["type"] = in_part.type_;
-  if (in_part.type_ == g_parts_text)
-    j["text"] = in_part.text_;
-  else if (in_part.type_ == g_parts_reference_image)
-    j["image"] = nlohmann::json{{"url", in_part.image_url_}};
+  switch (in_part.type_) {
+    case sand_client::part_t::part_type::text:
+      j["type"] = "text";
+      j["text"] = in_part.text_;
+      break;
+    case sand_client::part_t::part_type::image:
+      j["type"]  = "reference_image";
+      j["image"] = nlohmann::json{{"url", in_part.image_url_}};
+      break;
+  }
 }
 
-sand_client::request_t::request_t(const doodle::seedance2::sand_request_t& in_req)
+sand_client::request_t::request_t(const doodle::seedance2::video_request_t& in_req)
     : model_(in_req.model_),
       duration_(in_req.duration_ == 0 ? g_model_decided_duration : in_req.duration_),
-      aspect_ratio_(normalize_aspect_ratio(in_req.aspect_ratio_)),
+      aspect_ratio_(normalize_aspect_ratio(in_req.ratio_)),
       resolution_(normalize_resolution(in_req.resolution_)),
-      enhance_prompt_(in_req.enhance_prompt_),
-      generate_audio_(in_req.generate_audio_),
-      seed_(in_req.seed_) {
-  parts_.emplace_back(part_t{.type_ = std::string{g_parts_text}, .text_ = in_req.prompt_});
-  for (const auto& l_url : in_req.reference_image_urls_)
-    parts_.emplace_back(part_t{.type_ = std::string{g_parts_reference_image}, .image_url_ = l_url});
+      generate_audio_(in_req.generate_audio_) {
+  const auto l_prompts = in_req.text_items();
+  std::string l_prompt{};
+  for (const auto& l_text : l_prompts) {
+    if (!l_prompt.empty()) l_prompt += "\n";
+    l_prompt += l_text;
+  }
+  parts_.emplace_back(part_t{.type_ = part_t::part_type::text, .text_ = std::move(l_prompt)});
+
+  for (const auto& l_url : in_req.image_urls(doodle::seedance2::video_image_role::reference))
+    parts_.emplace_back(part_t{.type_ = part_t::part_type::image, .image_url_ = l_url});
 }
 
 void to_json(nlohmann::json& j, const sand_client::request_t& in_req) {
@@ -115,17 +123,28 @@ doodle::seedance2::task_status sand_client::parse_status(std::string_view in_sta
 }
 
 ai_client_base::request_info_t sand_client::collect_request_info(const nlohmann::json& in_request) const {
-  const auto l_req = in_request.get<doodle::seedance2::sand_request_t>();
+  const auto l_req = in_request.get<doodle::seedance2::video_request_t>();
 
+  const auto l_reference_images = l_req.image_urls(doodle::seedance2::video_image_role::reference);
   DOODLE_CHICK_HTTP(
-      l_req.reference_image_urls_.size() <= g_max_reference_images, bad_request, "参考图最多 {} 张, 收到 {} 张",
-      g_max_reference_images, l_req.reference_image_urls_.size()
+      l_reference_images.size() <= g_max_reference_images, bad_request, "参考图最多 {} 张, 收到 {} 张",
+      g_max_reference_images, l_reference_images.size()
+  );
+  DOODLE_CHICK_HTTP(
+      l_req.count(doodle::seedance2::video_content_type::video) == 0, bad_request, "Sand 后端不支持参考视频"
+  );
+  DOODLE_CHICK_HTTP(
+      l_req.count(doodle::seedance2::video_content_type::audio) == 0, bad_request, "Sand 后端不支持参考音频"
   );
 
+  const auto l_prompts = l_req.text_items();
   request_info_t l_info{};
-  l_info.model_       = l_req.model_;
-  l_info.resolution_  = normalize_resolution(l_req.resolution_);
-  l_info.text_prompt_ = l_req.prompt_;
+  l_info.model_      = l_req.model_;
+  l_info.resolution_ = normalize_resolution(l_req.resolution_);
+  for (const auto& l_text : l_prompts) {
+    if (!l_info.text_prompt_.empty()) l_info.text_prompt_ += "\n";
+    l_info.text_prompt_ += l_text;
+  }
 
   DOODLE_CHICK_HTTP(!l_info.model_.empty(), bad_request, "缺少模型名称");
   DOODLE_CHICK_HTTP(!l_info.text_prompt_.empty(), bad_request, "缺少提示词");
@@ -135,7 +154,7 @@ ai_client_base::request_info_t sand_client::collect_request_info(const nlohmann:
   );
 
   find_pricing(l_info.model_);
-  normalize_aspect_ratio(l_req.aspect_ratio_);
+  normalize_aspect_ratio(l_req.ratio_);
   return l_info;
 }
 
@@ -156,7 +175,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::submit_ta
     co_return l_result;
   }
 
-  const auto l_req_body = in_task.data_request_.get<doodle::seedance2::sand_request_t>();
+  const auto l_req_body         = in_task.data_request_.get<doodle::seedance2::video_request_t>();
   const request_t l_sand_req{l_req_body};
   const nlohmann::json l_body = l_sand_req;
 
