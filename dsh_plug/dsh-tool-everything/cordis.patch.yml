@@ -1,8 +1,7 @@
 # dsh-tool-everything bundle patch
 #
 # 把 esearch 工具挂进 DSH 工具注册表。config 全部可选：
-#   endpoint           Everything HTTP 服务地址（默认 http://127.0.0.1:8099/）
-#   esPath             es.exe 路径；配置后仅在 HTTP 传输失败时兜底
+#   endpoint           Everything HTTP 服务地址（默认 http://127.0.0.1:8099/）；HTTP 不可用时直接报错
 #   everythingIniPath  Everything 的 ini 路径（支持 %APPDATA% 等环境变量）；留空时依次尝试
 #                      %APPDATA%\Everything\Everything.ini 与 Everything-1.4.ini。
 #                      ini 里 content_indexing_include_only_folders 等键给出的目录即搜索范围。

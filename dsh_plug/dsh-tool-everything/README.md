@@ -75,8 +75,7 @@ dsh plugin --profile web add 'file:E:\Doodle\dsh-tool-everything'
 - id: tool-everything
   name: dsh-tool-everything
   config:
-    endpoint: http://127.0.0.1:8099/   # Everything HTTP 服务
-    esPath: E:\Doodle\lib\es.exe       # 可选：HTTP 失败时兜底（沙箱下可能被拒）
+    endpoint: http://127.0.0.1:8099/   # Everything HTTP 服务；连不上直接报错
     everythingIniPath: %APPDATA%\Everything\Everything.ini  # 范围来源；留空即默认位置
     scopes:                            # 仅当 ini 读不到范围时才用
       - E:\UnrealEngine
@@ -125,13 +124,10 @@ DSH 里“工具优先级”是三个互相独立的旋钮，本插件负责其�
 `<unlisted-tools>` 是必填的占位符（其余工具按字典序插在该位置）；列了未注册的工具名会让
 提示词装配直接报错，所以只在确定该 profile 装了本插件时启用。
 
-### 传输选择
+### 传输
 
-1. **HTTP（默认）**：`GET {endpoint}?search=<query>&json=1&path_column=1&count=N`。
-   0.1s 级，返回绝对路径；不需要额外进程，也不受命名管道限制。
-2. **es.exe（可选兜底）**：仅当 HTTP 失败且配置了 `esPath` 时使用。es.exe 通过命名管道与
-   Everything 通信，在受限沙箱下会"拒绝访问"，且在 DSH 里用 `spawn` 起子进程也可能被限制——
-   所以它只是第二选择。
+只走 HTTP：`GET {endpoint}?search=<query>&json=1&path_column=1&count=N`。
+0.1s 级，返回绝对路径。**HTTP 服务连不上就直接报错**，没有 `es.exe` 之类的兜底通道。
 
 ### 前置条件
 
@@ -183,6 +179,6 @@ node test/pure.mjs
 ## 已知限制
 
 - 仅 Windows（依赖 Everything）。
-- 内容索引未覆盖的旧文件走按需磁盘扫描——因此**务必**限定 `path`。
-- `es.exe` 兜底在受限沙箱下不可用（命名管道受限）。
+- 内容索引未覆盖的旧文件走按需磁盘扫描——窄 `path` 能显著加快。
+- 必须能连上 Everything 的 HTTP 服务，否则工具直接报错。
 - 首次内容索引期间会占用较多内存与 IO（见上文"前置条件"）。

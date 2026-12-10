@@ -14,8 +14,8 @@
  * 2) **范围只由参数/配置/ini 决定**，不会去解析模型写的查询字符串里的 `path:`；
  *    模型若自己写了 `path:`，则把它当作"已限定范围"直接透传（这是 Everything
  *    的原生语法，强行重写反而会破坏它的语义）。
- * 3) 传输优先 HTTP（`&json=1&path_column=1`，0.1s 级）；可选 `es.exe` 兜底。
- *    es.exe 走命名管道 IPC，在 DSH 沙箱下会被拒绝访问，所以只作兜底。
+ * 3) 传输只走 HTTP（`&json=1&path_column=1`，0.1s 级）。HTTP 不可用时直接报错，
+ *    不再有 `es.exe` 兜底。
  * 4) 输出为**绝对路径**，便于直接接 read/grep/lsp。
  * 5) 工具描述与系统提示词都**指向 esearch 优先**：README 记录的约定是文件检索先走这里，
  *    而不是 glob/grep 或命令行遍历。
@@ -80,8 +80,6 @@ const DEFAULT_MISS_SCOPE = DEFAULT_SCOPES[0];
 export const Config = z.object({
   /** Everything HTTP 服务地址，例如 `http://127.0.0.1:8099/`。 */
   endpoint: z.string().default(DEFAULT_ENDPOINT),
-  /** `es.exe` 路径；配置后仅在 HTTP 传输失败时兜底（沙箱下可能被拒绝访问）。 */
-  esPath: z.string().default(""),
   /**
    * 搜索根目录的来源：Everything 的 ini 路径（支持 `%APPDATA%` 这类环境变量）。
    * 留空时按 DEFAULT_INI_CANDIDATES 依次尝试；读到的范围优先于 `scopes`。
@@ -412,7 +410,7 @@ function esearchGuidanceText(hasGlob, hasGrep, preferredScope) {
 
 //#endregion
 
-//#region 传输：HTTP 与 es.exe 兜底
+//#region 传输：Everything HTTP
 
 /** 用 Everything HTTP 接口查询，返回归一化结果。 */
 async function queryHttp(client, query, limit, signal) {
@@ -438,72 +436,20 @@ async function queryHttp(client, query, limit, signal) {
   return normalizeResults(payload, limit);
 }
 
-/**
- * 用 es.exe 查询（可选兜底）。es.exe 通过命名管道与 Everything 通信，
- * 在受限沙箱下会“拒绝访问”，因此这里只作为 HTTP 失败后的第二选择。
- * 内容搜索必须用 `-path` 选项限定范围 —— 写成查询串里的 `path:` 会静默返回 0 条。
- */
-async function queryEsExecutable(client, query, limit, scope, signal) {
-  const { spawn } = await import("node:child_process");
-  const args = [];
-  if (scope !== undefined && !patternHasScope(query)) {
-    // 从查询里剥掉工具自己加上的 path: 词元，改用 -path 选项（es.exe 的正确用法）。
-    args.push("-path", scope);
-  }
-  args.push("-json", "-path-column", "-size", "-dm", "-n", String(limit), query.replace(/\s*path:[^\s]*/g, "").trim());
-
-  const child = spawn(client.esPath, args, { windowsHide: true, signal });
-  let stdout = "";
-  let stderr = "";
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  child.stdout.on("data", (chunk) => {
-    stdout += chunk;
-  });
-  child.stderr.on("data", (chunk) => {
-    stderr += chunk;
-  });
-  const exitCode = await new Promise((resolve, reject) => {
-    child.on("error", reject);
-    child.on("close", resolve);
-  });
-  if (exitCode !== 0 && stdout.trim() === "") {
-    throw new Error(`es.exe exited with code ${exitCode}: ${stderr.trim().slice(0, 200)}`);
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(stdout);
-  } catch {
-    throw new Error(`es.exe returned non-JSON output: ${stdout.trim().slice(0, 200)}`);
-  }
-  const rows = Array.isArray(parsed) ? parsed : (parsed?.results ?? []);
-  return normalizeResults({ totalResults: rows.length, results: rows }, limit);
-}
-
 //#endregion
 
 //#region 工具实现
 
-/** 执行一次检索并归一化结果；HTTP 失败且配置了 es.exe 时兜底。 */
-async function search(client, query, scope, limit, signal) {
+/** 执行一次检索并归一化结果；HTTP 不可用时直接报错。 */
+async function search(client, query, limit, signal) {
   try {
     return { ...(await queryHttp(client, query, limit, signal)), transport: "http" };
   } catch (httpError) {
     if (signal.aborted) throw httpError;
-    if (client.esPath === "") {
-      throw new Error(
-        `Everything HTTP transport failed (${errorText(httpError)}). ` +
-          "Check that Everything is running and its HTTP server is enabled, or configure `esPath` for the es.exe fallback.",
-      );
-    }
-    try {
-      const result = await queryEsExecutable(client, query, limit, scope, signal);
-      return { ...result, transport: "es.exe" };
-    } catch (esError) {
-      throw new Error(
-        `both Everything transports failed: HTTP -> ${errorText(httpError)}; es.exe -> ${errorText(esError)}`,
-      );
-    }
+    throw new Error(
+      `Everything HTTP transport failed (${errorText(httpError)}). ` +
+        `Check that Everything is running and its HTTP server is enabled at ${client.endpoint}.`,
+    );
   }
 }
 
@@ -521,7 +467,6 @@ export async function apply(ctx, config) {
   const { readFileSync } = await import("node:fs");
   const client = {
     endpoint: typeof resolved.endpoint === "string" && resolved.endpoint !== "" ? resolved.endpoint : DEFAULT_ENDPOINT,
-    esPath: typeof resolved.esPath === "string" ? resolved.esPath : "",
   };
 
   // 范围来源优先级：Everything ini 里圈定的索引范围 → 配置 scopes → 内置默认值。
@@ -691,7 +636,7 @@ export async function apply(ctx, config) {
         const signal = AbortSignal.any(
           exec.signal === undefined ? [AbortSignal.timeout(timeoutMs)] : [exec.signal, AbortSignal.timeout(timeoutMs)],
         );
-        const result = await search(client, query, scope, limit, signal);
+        const result = await search(client, query, limit, signal);
         return {
           query,
           scope: scope ?? "(query-scoped)",
