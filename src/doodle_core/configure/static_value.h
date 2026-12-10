@@ -78,5 +78,12 @@ constexpr std::int64_t g_ark_inference_default_max_output_tokens{4096};
 // 推理任务的预扣上限; 真正计费按响应里的 total_tokens(输入占大头), 差额会退补。
 // 推理任务通常是服务端同步结算(插入即终态), 这个值主要用于「按标准提交路径」时的配额检查。
 constexpr std::int64_t g_ark_inference_default_consumed_tokens{50'000};
+
+// ─── 计价换算 ────────────────────────────────────────────────────────────────
+// 上游按美元计价(如 Sand magi-2 为 0.08 USD/s), 本项目按 token 结算。
+// 基准: 每百万 token 77 元人民币; 1 USD = 7 CNY。
+constexpr std::int64_t g_tokens_per_million{1'000'000};
+constexpr std::int64_t g_cny_per_million_tokens{77};
+constexpr std::int64_t g_cny_per_usd{7};
 }  // namespace doodle_config
 }  // namespace doodle

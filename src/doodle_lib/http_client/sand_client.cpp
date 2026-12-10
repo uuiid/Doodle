@@ -9,6 +9,8 @@
 
 #include <boost/system/system_error.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <fmt/format.h>
 #include <regex>
@@ -27,16 +29,28 @@ constexpr std::int32_t g_model_decided_duration{-1};
 
 struct model_pricing {
   std::string_view name;
-  std::int64_t cost_points;
+  double usd_per_second;
   bool charge_on_failure;
   bool charge_on_violation;
 };
 
-// 数据来源: https://platform.sand.ai/docs/model-pricing/
-// 计费口径与其它中转站相同: 按次一口价, 失败/取消不扣费。
+// 价格来源: https://platform.sand.ai/docs/model-pricing/ (Real-time API pricing)。
+// 本项目按 token 结算: tokens = usd_per_second * seconds / g_cny_per_usd
+//                          * g_tokens_per_million / g_cny_per_million_tokens。
 constexpr model_pricing g_model_pricings[] = {
-    {"magi-2", 0, false, false},
+    {"magi-2", 0.08, false, false},
 };
+
+constexpr model_pricing g_sand_default_pricing{g_model_pricings[0]};
+constexpr std::int32_t k_max_billed_duration{30};
+
+std::int64_t tokens_of_seconds(const model_pricing& in_pricing, std::int32_t in_seconds) {
+  const auto l_usd = in_pricing.usd_per_second * static_cast<double>(in_seconds);
+  const auto l_cny = l_usd * static_cast<double>(doodle_config::g_cny_per_usd);
+  const auto l_tokens = l_cny / static_cast<double>(doodle_config::g_cny_per_million_tokens) *
+                        static_cast<double>(doodle_config::g_tokens_per_million);
+  return static_cast<std::int64_t>(std::llround(l_tokens));
+}
 
 const model_pricing& find_pricing(std::string_view in_name) {
   for (const auto& l_p : g_model_pricings)
@@ -247,19 +261,25 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::query_tas
   l_result.data_response_ = l_res.body();
   l_result.task_id_       = in_task.task_id_;
 
-  const auto l_resp       = l_result.data_response_.get<generation_t>();
-  const auto& l_pricing   = find_pricing(model_of_task(in_task));
+  const auto l_resp     = l_result.data_response_.get<generation_t>();
+  const auto& l_pricing = find_pricing(model_of_task(in_task));
 
-  l_result.status_        = parse_status(l_resp.status_);
+  const auto l_seconds  = l_resp.output_.duration_ > 0
+                              ? l_resp.output_.duration_
+                              : static_cast<std::int32_t>(std::ceil(l_resp.output_.media_duration_));
+  if (l_result.status_ == doodle::seedance2::task_status::succeeded && l_seconds <= 0)
+    logger_->warn("Sand 视频任务 {} 完成但响应里没有时长, 按 0 token 结算", in_task.task_id_);
+
+  l_result.status_ = parse_status(l_resp.status_);
   switch (l_result.status_) {
     case doodle::seedance2::task_status::succeeded:
-      l_result.completion_tokens_ = l_pricing.cost_points;
+      l_result.completion_tokens_ = tokens_of_seconds(l_pricing, l_seconds);
       break;
     case doodle::seedance2::task_status::failed:
-      l_result.completion_tokens_ = l_pricing.charge_on_failure ? l_pricing.cost_points : 0;
+      l_result.completion_tokens_ = l_pricing.charge_on_failure ? tokens_of_seconds(l_pricing, l_seconds) : 0;
       break;
     case doodle::seedance2::task_status::violation:
-      l_result.completion_tokens_ = l_pricing.charge_on_violation ? l_pricing.cost_points : 0;
+      l_result.completion_tokens_ = l_pricing.charge_on_violation ? tokens_of_seconds(l_pricing, l_seconds) : 0;
       break;
     default:
       l_result.completion_tokens_ = 0;
@@ -300,7 +320,7 @@ std::shared_ptr<doodle::http::http_client_ssl> sand_client::make_own_client() co
 std::size_t sand_client::default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const {
   switch (in_task_type) {
     case doodle::seedance2::task_type::video:
-      return doodle_config::g_max_task_completion_tokens;
+      return static_cast<std::size_t>(tokens_of_seconds(g_sand_default_pricing, k_max_billed_duration));
     default:
       throw_exception(doodle_error{"Sand 后端只支持视频任务"});
   }
