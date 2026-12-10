@@ -2,7 +2,7 @@
 
 本文件说明 `doodle_dna_calib_node` 的创建、接线与使用方式。
 
-它属于 Maya 节点，不是 HTTP 接口，因此不并入 [openapi.yaml](openapi.yaml) 的 `paths:`，与 [maya_commands.md](maya_commands.md)、[maya_face_map_node.md](maya_face_map_node.md) 同为独立文档。
+它属于 Maya 节点，不是 HTTP 接口，因此不并入 [openapi.yaml](openapi.yaml) 的 `paths:`，与 [maya_commands.md](maya_commands.md) 同为独立文档。
 
 ---
 
@@ -24,26 +24,19 @@
 
 ---
 
-## 2. 与 `doodle_face_map_node` 的关系
-
-两者串联使用，不是替代关系：
+## 2. 完整链路
 
 ```
 控制器（ctrl*）
-    │
+    │  g_ctrl[0..51] + semantic[0..14]
     ▼
-doodle_face_map_node       把 67 个控制器通道换算成 174 个 DNA GUI 控制值
-    │  dna_out[0..173]
-    ▼
-doodle_dna_calib_node      RigLogic 解算 → 840 个 FACIAL 关节的位移/旋转/缩放
+doodle_dna_calib_node      系数矩阵换算成 174 个 DNA GUI 值，再经 RigLogic 解算
     │  output_join_transforms / rotations / scales
     ▼
 FACIAL_* 关节 → skinCluster → 网格
 ```
 
-也可以用 `dna_calib_node` 自己的 `g_ctrl`（52 个）+ `semantic`（15 个）直接接控制器，跳过 `face_map_node`，接线更少。
-
-`doodle_face_map_node` 的说明见 [maya_face_map_node.md](maya_face_map_node.md)。
+系数矩阵默认编译在插件里（见 5.2–5.3 通道表），运行期可通过 `doodle_face_map_fit` 命令用样本覆盖，见第 12 节。
 
 ---
 
@@ -87,7 +80,7 @@ cmds.setAttr(node + ".dna_file_path", r"D:/dna/Ch2000A/head_06.dna", type="strin
 
 ## 5. 属性
 
-节点共 8 个业务属性：
+节点共 11 个业务属性：
 
 | 属性 | 短名 | 类型 | 方向 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -95,6 +88,9 @@ cmds.setAttr(node + ".dna_file_path", r"D:/dna/Ch2000A/head_06.dna", type="strin
 | `gui_control_list` | `gui_cl` | `double` 数组 | 输入 | DNA GUI 控制值，174 个 |
 | `g_ctrl` | `gct` | `double` 数组 | 输入 | 简单绑定控制器分量，**52** 个 |
 | `semantic` | `sem` | `double` 数组 | 输入 | 音素通道，**15** 个 |
+| `use_face_map` | `ufm` | `bool` | 输入 | `true` 走映射模式，`false` 直读 `gui_control_list` |
+| `face_map_samples` | `fms` | 复合数组 | 输入 | 拟合样本，见第 12 节 |
+| `face_map_coef` | `fmc` | `double` 数组 | 输入 | 覆盖用的系数矩阵，11658 个；空则用编译期默认值 |
 | `output_join_transforms` | `out_jt` | `double` 数组 | 输出 | 关节平移，7560 个 |
 | `output_join_rotations` | `out_jr` | `angle` 数组 | 输出 | 关节旋转，7560 个 |
 | `output_join_scales` | `out_js` | `double` 数组 | 输出 | 关节缩放，7560 个 |
@@ -102,16 +98,18 @@ cmds.setAttr(node + ".dna_file_path", r"D:/dna/Ch2000A/head_06.dna", type="strin
 
 ### 5.1 两种输入模式
 
-`gui_control_list` 与 `g_ctrl`/`semantic` 是**互斥**的两条输入通路：
+`gui_control_list` 与 `g_ctrl`/`semantic` 是**互斥**的两条输入通路，由布尔属性 `use_face_map` 显式切换：
 
-| 模式 | 触发的条件 | 输入值来源 |
+| 模式 | `use_face_map` | 输入值来源 |
 | --- | --- | --- |
-| 直接模式 | `gui_control_list` 至少有一个元素 | 直接把该数组的值当作 DNA GUI 控制值 |
-| 映射模式 | `gui_control_list` 为空 | 用 `g_ctrl` + `semantic` 经系数矩阵换算成 174 个 GUI 值 |
+| 映射模式（默认） | `true` | 用 `g_ctrl` + `semantic` 经系数矩阵换算成 174 个 GUI 值 |
+| 直接模式 | `false` | 直接把 `gui_control_list` 的值当作 DNA GUI 控制值 |
 
-**接 `doodle_face_map_node` 时用直接模式**：把 `face_map_node.dna_out[0..173]` 连到 `gui_control_list[0..173]`。
+```python
+cmds.setAttr(node + ".use_face_map", False)   # 切到直接模式
+```
 
-`g_ctrl`/`semantic` 这两个属性用于**不接 `doodle_face_map_node`、直接把控制器接进本节点**的场景，通道定义见 5.2–5.3。
+**接控制器时用映射模式**（默认值，无需设置），通道定义见 5.2–5.3。直接模式留给外部已算出 174 个 GUI 值的场景。
 
 > **接线前先核对目标场景里是否存在同名属性。** 通道表里的控制器名来自 G（简单绑定源）。目标场景（如 `Ch001F_rig_zsf_ma`）若缺少某个属性，该通道静默失效——不会报错，但对应表情不会动。已知缺失见 5.6。
 
@@ -466,22 +464,16 @@ import maya.cmds as cmds
 
 cmds.loadPlugin("doodle_maya_2024.mll", quiet=True)
 
-fm = cmds.createNode("doodle_face_map_node", name="doodle_face_map1")
 dc = cmds.createNode("doodle_dna_calib_node", name="doodle_dna_calib1")
 cmds.setAttr(dc + ".dna_file_path", r"D:/dna/Ch2000A/head_06.dna", type="string")
 
-# 1) 控制器 → face_map_node（52 + 15 个输入，见 5.2–5.3 通道表）
+# 1) 控制器 → dna_calib_node（52 + 15 个输入，见 5.2–5.3 通道表）
 for i, (ctrl, attr) in enumerate(g_ctrl_sources):
-    cmds.connectAttr("%s.%s" % (ctrl, attr), "%s.g_ctrl[%d]" % (fm, i), force=True)
+    cmds.connectAttr("%s.%s" % (ctrl, attr), "%s.g_ctrl[%d]" % (dc, i), force=True)
 for i, (ctrl, attr) in enumerate(semantic_sources):
-    cmds.connectAttr("%s.%s" % (ctrl, attr), "%s.semantic[%d]" % (fm, i), force=True)
+    cmds.connectAttr("%s.%s" % (ctrl, attr), "%s.semantic[%d]" % (dc, i), force=True)
 
-# 2) face_map_node → dna_calib_node（174 个）
-for k in range(174):
-    cmds.connectAttr("%s.dna_out[%d]" % (fm, k),
-                     "%s.gui_control_list[%d]" % (dc, k), force=True)
-
-# 3) dna_calib_node → 关节（见第 7 节）
+# 2) dna_calib_node → 关节（见第 7 节）
 ```
 
 ---
@@ -530,6 +522,77 @@ cmds.connectAttr("%s.output_join_transforms[0]" % dc, "someNode.someAttr")
 
 **关节数值对但方向不对**
 旋转输出是 `angle` 类型，直接连关节即可。若中途经过了 `unitConversion`，会被二次换算（`π/180`）导致旋转缩小 57 倍。
+
+---
+
+## 12. 用样本修正映射矩阵
+
+系数矩阵默认编译在插件里。若某条通道的实际效果不满意，可以用「单通道样本」覆盖掉对应的那一列，不需要重新编译。
+
+### 12.1 原理
+
+矩阵每列对应一个通道：
+
+```
+gui = M · ctrl        M 的第 c 列 = 通道 c 为 1 时的 174 个 GUI 值
+```
+
+所以只要给出「通道 c 为 1 时，期望的 174 个 GUI 值是什么」，就能直接替换第 c 列，其余列保持不变。
+
+### 12.2 样本属性 `face_map_samples`
+
+复合属性数组，每个元素三个子属性：
+
+| 子属性 | 短名 | 类型 | 含义 |
+| --- | --- | --- | --- |
+| `face_map_sample_channel` | `fmsch` | `string` | 通道名，必须是 5.2–5.3 表里的名字 |
+| `face_map_sample_value` | `fmsv` | `double` | 该通道的取值（**不能为 0**） |
+| `face_map_sample_gui` | `fmsg` | `double` 数组 | 该通道单独取此值时的 174 个 GUI 值 |
+
+**样本语义是严格的单通道**：填入的 `gui` 必须是「只有这一条通道非零、其余全 0」时的结果。命令会按 `gui / value` 反解系数并校验落在 `[0, 1]` 内，越界直接报错。
+
+```python
+base = node + ".face_map_samples[0]"
+cmds.setAttr(base + ".face_map_sample_channel", "ctrlMouth_M.lowerPress", type="string")
+cmds.setAttr(base + ".face_map_sample_value", 1.0)
+for k in range(174):
+    cmds.setAttr("%s.face_map_sample_gui[%d]" % (base, k), gui_values[k])
+```
+
+### 12.3 执行拟合
+
+选中节点后调用：
+
+```python
+cmds.select(node)
+cmds.doodle_face_map_fit()
+```
+
+命令做的事：
+
+1. 读 `face_map_samples` 的全部样本
+2. 逐条校验：值为 0 报错；`gui` 分量数 ≠ 174 报错；通道名不在表里报错；`gui / value` 超出 `[0, 1]` 报错
+3. 以编译期默认矩阵为基础，用样本覆盖对应列
+4. 写入 `face_map_coef[0..11657]`
+
+写入后节点立即改用覆盖矩阵，无需重开场景。`face_map_coef` 会存进 `.ma`。
+
+### 12.4 恢复默认
+
+清空 `face_map_coef`：
+
+```python
+for i in range(11658):
+    cmds.removeMultiInstance(node + ".face_map_coef[%d]" % i, b=True)
+```
+
+元素数少于 11658 时节点自动退回编译期默认矩阵。
+
+### 12.5 注意
+
+- 样本只覆盖**单列**，未给样本的通道完全不受影响
+- 恢复默认后样本属性仍在，可再次调用 `doodle_face_map_fit`
+- 原始矩阵与各通道的拟合误差见 5.2–5.3 的误差列，优先修正误差大的通道（如 `ctrlNose_L/R.translateX` 0.95、`ctrlEye_L/R.pupil` 0.85）
 
 ---
 
