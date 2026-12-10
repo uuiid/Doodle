@@ -150,8 +150,12 @@ MStatus dna_calib_node::setDependentsDirty(const MPlug& plug, MPlugArray& plugAr
   return MPxNode::setDependentsDirty(plug, plugArray);
 }
 MStatus dna_calib_node::apply_ctrl_mapping(MDataBlock& in_data_block) {
-  std::array<double, 27> l_g{};
-  std::array<double, 23> l_s{};
+  constexpr auto l_sem_offset    = 52;
+  constexpr auto l_channel_count = face_map::k_channel_count;
+  constexpr auto l_input_count   = face_map::k_input_count;
+
+  std::array<double, l_sem_offset> l_g{};
+  std::array<double, l_channel_count - l_sem_offset> l_s{};
 
   MStatus l_status{};
   MArrayDataHandle l_gh = in_data_block.inputArrayValue(g_ctrl, &l_status);
@@ -167,10 +171,6 @@ MStatus dna_calib_node::apply_ctrl_mapping(MDataBlock& in_data_block) {
     l_s[l_i] = l_sh.inputValue(&l_status).asDouble();
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
   }
-
-  constexpr auto l_sem_offset    = 27;
-  constexpr auto l_channel_count = face_map::k_channel_count;
-  constexpr auto l_input_count   = face_map::k_input_count;
 
   std::array<double, l_input_count> l_sum{};
 

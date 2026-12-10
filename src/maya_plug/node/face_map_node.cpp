@@ -30,7 +30,7 @@ MObject doodle_face_map_node::dna_out{};
 
 class doodle_face_map_node::impl_t {
  public:
-  static constexpr std::size_t k_semantic_offset{27};
+  static constexpr std::size_t k_semantic_offset{52};
   static constexpr std::size_t k_max_channels{face_map::k_channel_count};
   static constexpr double k_change_epsilon{1e-6};
 
