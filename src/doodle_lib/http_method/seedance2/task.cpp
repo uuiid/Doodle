@@ -20,6 +20,7 @@
 #include <doodle_lib/core/socket_io/broadcast.h>
 #include <doodle_lib/doodle_lib_fwd.h>
 #include <doodle_lib/http_client/ai_client_base.h>
+#include <doodle_lib/http_client/ai_client_factory.h>
 #include <doodle_lib/http_client/apipy_image_client.h>
 #include <doodle_lib/http_client/kmt_image_client.h>
 #include <doodle_lib/http_client/sand_client.h>
