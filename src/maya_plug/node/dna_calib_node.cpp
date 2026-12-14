@@ -227,16 +227,22 @@ MStatus dna_calib_node::apply_ctrl_mapping(MDataBlock& in_data_block) {
   MStatus l_status{};
   MArrayDataHandle l_gh = in_data_block.inputArrayValue(g_ctrl, &l_status);
   DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-  for (auto l_i = 0; l_i < l_gh.elementCount() && l_i < static_cast<int>(l_g.size()); ++l_i, l_gh.next()) {
-    l_g[l_i] = l_gh.inputValue(&l_status).asDouble();
+  for (auto l_i = 0; l_i < l_gh.elementCount(); ++l_i, l_gh.next()) {
+    const auto l_idx = static_cast<std::size_t>(l_gh.elementIndex(&l_status));
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    const double l_value = l_gh.inputValue(&l_status).asDouble();
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    if (l_idx < l_g.size()) l_g[l_idx] = l_value;
   }
 
   MArrayDataHandle l_sh = in_data_block.inputArrayValue(semantic, &l_status);
   DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-  for (auto l_i = 0; l_i < l_sh.elementCount() && l_i < static_cast<int>(l_s.size()); ++l_i, l_sh.next()) {
-    l_s[l_i] = l_sh.inputValue(&l_status).asDouble();
+  for (auto l_i = 0; l_i < l_sh.elementCount(); ++l_i, l_sh.next()) {
+    const auto l_idx = static_cast<std::size_t>(l_sh.elementIndex(&l_status));
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    const double l_value = l_sh.inputValue(&l_status).asDouble();
+    DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    if (l_idx < l_s.size()) l_s[l_idx] = l_value;
   }
 
   std::array<double, l_input_count> l_sum{};
