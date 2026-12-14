@@ -495,7 +495,7 @@ export async function apply(ctx, config) {
   // 系统提示词指引段：让模型优先用 esearch，而不是 glob/grep/命令行检索。
   // 段序由 guidanceOrder 决定（默认 1390，即紧邻内置 tool:glob / tool:grep 之前）；
   // 当 esearch 不在可见工具集里时渲染为空串，等于不注册。
-  ctx.systemPrompt.section({
+  ctx.effect(() => ctx.systemPrompt.section({
     name: GUIDANCE_SECTION,
     order: guidanceOrder,
     text: ({ scope }) =>
@@ -506,9 +506,9 @@ export async function apply(ctx, config) {
             ctx.tools.get("grep", scope) !== undefined,
             (scopeOptions.scopes.length > 0 ? scopeOptions.scopes : DEFAULT_SCOPES)[0],
           ),
-  });
+  }));
 
-  ctx.tools.register(
+  ctx.effect(() => ctx.tools.register(
     defineTool({
       name: "esearch",
       description:
@@ -557,12 +557,11 @@ export async function apply(ctx, config) {
             "Use for advanced syntax such as `content:<alpha beta> ext:cpp`.",
         },
         maxResults: {
-          type: "number",
+          type: "integer",
           description: `Maximum items to return (default ${DEFAULT_MAX_RESULTS}, hard cap ${HARD_MAX_RESULTS}).`,
         },
       },
       output: {
-        // 原始 JSON Schema（canonical 输出契约要求），不是 schemastery 校验器。
         schema: {
           type: "object",
           additionalProperties: false,
@@ -570,7 +569,7 @@ export async function apply(ctx, config) {
             query: { type: "string", required: true },
             scope: { type: "string", required: true },
             transport: { type: "string", required: true },
-            total: { type: "number", required: true },
+            total: { type: "integer", required: true },
             truncated: { type: "boolean", required: true },
             items: {
               type: "array",
@@ -604,7 +603,7 @@ export async function apply(ctx, config) {
               lines.push(`${item.path}${suffix}`);
             }
             if (value.truncated) {
-              lines.push("", `(${value.total - value.items.length} more not shown; narrow the pattern or raise maxResults)`);
+              lines.push("", "(more matches not shown; narrow the pattern or raise maxResults)");
             }
           }
           return [{ type: "text", text: lines.join("\n") }];
@@ -641,13 +640,13 @@ export async function apply(ctx, config) {
           query,
           scope: scope ?? "(query-scoped)",
           transport: result.transport,
-          total: result.total,
+          total: result.items.length,
           truncated: result.total > result.items.length,
           items: result.items,
         };
       },
     }),
-  );
+  ));
 }
 
 //#endregion
