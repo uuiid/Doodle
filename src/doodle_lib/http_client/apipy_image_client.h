@@ -46,8 +46,9 @@ class DOODLELIB_API apipy_image_client final : public ai_client_base {
     [[nodiscard]] doodle::seedance2::task_status get_status(int in_status_code) const;
   };
 
-  explicit apipy_image_client(boost::asio::ssl::context& in_ctx)
-      : ai_client_base(std::string{g_default_host}, in_ctx) {}
+  explicit apipy_image_client() : ai_client_base(std::string{g_default_host}) { sender_ = make_sender(); }
+
+  std::shared_ptr<http_request_sender> sender_{};
 
   struct request_t {
     std::string model_;
@@ -89,7 +90,6 @@ class DOODLELIB_API apipy_image_client final : public ai_client_base {
 
   apipy_image_client::edit_reference_t load_reference_image(std::string_view in_url);
 
-  [[nodiscard]] std::shared_ptr<doodle::http::http_client_ssl> make_own_client() const;
 };
 
 }  // namespace doodle::http

@@ -17,8 +17,9 @@ class DOODLELIB_API transfer_station_client final : public ai_client_base {
   constexpr static std::string_view g_default_host{"https://grsai.dakka.com.cn"};
 
  public:
-  explicit transfer_station_client(boost::asio::ssl::context& in_ctx)
-      : ai_client_base(std::string{g_default_host}, in_ctx) {}
+  explicit transfer_station_client() : ai_client_base(std::string{g_default_host}) { sender_ = make_sender(); }
+
+  std::shared_ptr<http_request_sender> sender_{};
 
   /// 提交任务: 走中转站的异步生成接口, 返回 queued, 之后靠 query_task 轮询。
   boost::asio::awaitable<run_task_result_t> submit_task(const doodle::seedance2::task& in_task) override;

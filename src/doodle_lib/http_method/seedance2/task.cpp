@@ -287,18 +287,15 @@ std::shared_ptr<ai_client_base> make_inference_client(const ai_studio& in_studio
   // 没有 ssl context 就没有客户端。主服务器的初始化会建好它（launch/kitsu_supplement.cpp
   // 里的 ctx_ptr），但 worker / 单测宿主没有。原来的写法直接 `*ctx_ptr` —— 空指针解引用退化成一个
   // 空引用, 崩在 SSL_new 内部的 0x8 上, 报错完全没有指向性。这里换成明确的异常。
-  auto l_ctx = core_set::get_set().ctx_ptr;
-  DOODLE_CHICK(l_ctx != nullptr, "ssl context 未初始化(见 core_set::ctx_ptr), 无法创建推理客户端");
-
   std::shared_ptr<ai_client_base> l_client{};
   if (in_backend == sd2::task_backend::transfer_station)
-    l_client = std::make_shared<transfer_station_client>(*l_ctx);
+    l_client = std::make_shared<transfer_station_client>();
   else if (in_backend == sd2::task_backend::apipy_image)
-    l_client = std::make_shared<apipy_image_client>(*l_ctx);
+    l_client = std::make_shared<apipy_image_client>();
   else if (in_backend == sd2::task_backend::sand)
-    l_client = std::make_shared<sand_client>(*l_ctx);
+    l_client = std::make_shared<sand_client>();
   else
-    l_client = std::make_shared<seedance2_client>(*l_ctx);
+    l_client = std::make_shared<seedance2_client>();
 
   l_client->set_token([&]() {
     switch (in_backend) {

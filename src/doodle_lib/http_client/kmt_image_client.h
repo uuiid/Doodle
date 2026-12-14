@@ -61,7 +61,9 @@ class DOODLELIB_API kmt_image_client final : public ai_client_base {
   friend void from_json(const nlohmann::json& j, data_item_t& in) { in.url_ = j.value("url", std::string{}); }
   friend void from_json(const nlohmann::json& j, response_t& in);
 
-  explicit kmt_image_client(boost::asio::ssl::context& in_ctx) : ai_client_base(std::string{g_default_host}, in_ctx) {}
+  explicit kmt_image_client() : ai_client_base(std::string{g_default_host}) {}
+
+  std::shared_ptr<http_request_sender> sender_{};
 
   boost::asio::awaitable<run_task_result_t> submit_task(const doodle::seedance2::task& in_task) override;
   boost::asio::awaitable<run_task_result_t> query_task(const doodle::seedance2::task& in_task) override;
@@ -72,8 +74,6 @@ class DOODLELIB_API kmt_image_client final : public ai_client_base {
   std::size_t default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const override;
 
  private:
-  [[nodiscard]] std::shared_ptr<doodle::http::http_client_ssl> make_own_client() const;
-
   static doodle::seedance2::task_status parse_status(std::string_view in_status);
 };
 

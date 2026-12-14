@@ -32,7 +32,9 @@ class DOODLELIB_API seedance2_client final : public ai_client_base {
   constexpr static std::string_view g_sd2_host_url{"https://ark.cn-beijing.volces.com"};
 
  public:
-  explicit seedance2_client(boost::asio::ssl::context& in_ctx) : ai_client_base(std::string{g_sd2_host_url}, in_ctx) {}
+  explicit seedance2_client() : ai_client_base(std::string{g_sd2_host_url}) { sender_ = make_sender(); }
+
+  std::shared_ptr<http_request_sender> sender_{};
 
   /// 提交任务。生成类走异步生成接口(返回 queued), 推理类走 Responses API(一次调用即终态)。
   boost::asio::awaitable<run_task_result_t> submit_task(const doodle::seedance2::task& in_task) override;

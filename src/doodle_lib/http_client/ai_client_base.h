@@ -6,7 +6,7 @@
 
 #include <doodle_core/metadata/seedance2/task.h>
 
-#include <doodle_lib/core/http_client_core.h>
+#include <doodle_lib/core/http_request_sender.h>
 #include <doodle_lib/doodle_lib_fwd.h>
 
 #include <chrono>
@@ -17,17 +17,15 @@
 
 namespace doodle::http {
 class DOODLELIB_API ai_client_base : public std::enable_shared_from_this<ai_client_base> {
-  using http_client_t     = doodle::http::http_client_ssl;
-  using http_client_ptr_t = std::shared_ptr<http_client_t>;
-
  protected:
-  http_client_ptr_t http_client_ptr_{};
+  std::string host_url_{};
   std::string token_;
   logger_ptr logger_{spdlog::default_logger()};
 
  public:
-  explicit ai_client_base(std::string in_host_url, boost::asio::ssl::context& in_ctx)
-      : http_client_ptr_{std::make_shared<http_client_t>(std::move(in_host_url), in_ctx)} {}
+  explicit ai_client_base(std::string in_host_url) : host_url_(std::move(in_host_url)) {}
+
+  [[nodiscard]] std::shared_ptr<http_request_sender> make_sender() const;
 
   void set_logger(logger_ptr in_logger) { logger_ = in_logger ? std::move(in_logger) : spdlog::default_logger(); }
   void set_token(const std::string& in_token) { token_ = in_token; }

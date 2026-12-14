@@ -49,6 +49,14 @@ boost::asio::awaitable<http_response_t> do_send(
       l_result.body_   = std::move(l_res.body());
       break;
     }
+    case http_response_body_type::empty: {
+      boost::beast::http::response<boost::beast::http::empty_body> l_res{};
+      co_await in_client.read_and_write(in_req, l_res, boost::asio::use_awaitable);
+      l_result.result_ = l_res.result();
+      l_result.header_ = l_res.base();
+      l_result.body_   = std::string{};
+      break;
+    }
     case http_response_body_type::file: {
       auto l_dir = core_set::get_set().get_cache_root("http");
       auto l_path = l_dir / (core_set::get_set().get_uuid_str() + std::string{in_response_file_extension});

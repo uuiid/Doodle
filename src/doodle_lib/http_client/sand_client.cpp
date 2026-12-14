@@ -193,38 +193,38 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::submit_ta
   const request_t l_sand_req{l_req_body};
   const nlohmann::json l_body = l_sand_req;
 
-  boost::beast::http::request<boost::beast::http::string_body> l_req{
-      boost::beast::http::verb::post, std::string{g_generations_path}, 11
-  };
-  l_req.body() = l_body.dump();
-  l_req.set(boost::beast::http::field::content_type, "application/json");
-  l_req.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
-  l_req.set(boost::beast::http::field::accept, "application/json");
-  l_req.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
+  http_request_t l_http_request{};
+  l_http_request.method_             = boost::beast::http::verb::post;
+  l_http_request.target_             = std::string{g_generations_path};
+  l_http_request.body_               = l_body;
+  l_http_request.response_body_type_ = http_response_body_type::json;
+  l_http_request.timeout_            = g_request_timeout;
+  l_http_request.header_.set(boost::beast::http::field::content_type, "application/json");
+  l_http_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
+  l_http_request.header_.set(boost::beast::http::field::accept, "application/json");
+  l_http_request.header_.set(
+      boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
+  );
+  l_http_request.header_.set(boost::beast::http::field::connection, "keep-alive");
 
-  auto l_client = make_own_client();
-  l_req.set(boost::beast::http::field::host, l_client->server_ip_);
-  l_req.set(boost::beast::http::field::connection, "keep-alive");
-  l_client->set_timeout(g_request_timeout);
+  sender_           = make_sender();
+  const auto l_res  = co_await sender_->send(l_http_request);
 
-  boost::beast::http::response<http::basic_json_body> l_res{};
-  co_await l_client->read_and_write(l_req, l_res, boost::asio::use_awaitable);
-
-  l_result.data_response_ = l_res.body();
+  l_result.data_response_ = std::get<nlohmann::json>(l_res.body_);
   l_result.task_id_       = l_result.data_response_.get<response_t>().id_;
 
-  if (l_res.result() == boost::beast::http::status::too_many_requests ||
-      l_res.result() == boost::beast::http::status::internal_server_error ||
-      l_res.result() == boost::beast::http::status::service_unavailable ||
-      l_res.result() == boost::beast::http::status::bad_gateway ||
-      l_res.result() == boost::beast::http::status::gateway_timeout)
+  if (l_res.result_ == boost::beast::http::status::too_many_requests ||
+      l_res.result_ == boost::beast::http::status::internal_server_error ||
+      l_res.result_ == boost::beast::http::status::service_unavailable ||
+      l_res.result_ == boost::beast::http::status::bad_gateway ||
+      l_res.result_ == boost::beast::http::status::gateway_timeout)
     l_result.need_retry_ = true;
 
-  if (l_res.result() == boost::beast::http::status::accepted && !l_result.task_id_.empty()) {
+  if (l_res.result_ == boost::beast::http::status::accepted && !l_result.task_id_.empty()) {
     l_result.status_ = doodle::seedance2::task_status::queued;
   } else {
     l_result.status_ = doodle::seedance2::task_status::failed;
-    SPDLOG_LOGGER_ERROR(logger_, "Sand 提交失败: HTTP {} body {}", l_res.result(), l_result.data_response_.dump());
+    SPDLOG_LOGGER_ERROR(logger_, "Sand 提交失败: HTTP {} body {}", l_res.result_, l_result.data_response_.dump());
   }
   co_return l_result;
 }
@@ -239,26 +239,26 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::query_tas
     co_return l_result;
   }
 
-  boost::beast::http::request<boost::beast::http::string_body> l_req{
-      boost::beast::http::verb::get, fmt::format("{}/{}", g_generations_path, in_task.task_id_), 11
-  };
-  l_req.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
-  l_req.set(boost::beast::http::field::accept, "application/json");
-  l_req.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
+  http_request_t l_http_request{};
+  l_http_request.method_             = boost::beast::http::verb::get;
+  l_http_request.target_             = fmt::format("{}/{}", g_generations_path, in_task.task_id_);
+  l_http_request.response_body_type_ = http_response_body_type::json;
+  l_http_request.timeout_            = g_request_timeout;
+  l_http_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
+  l_http_request.header_.set(boost::beast::http::field::accept, "application/json");
+  l_http_request.header_.set(
+      boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
+  );
+  l_http_request.header_.set(boost::beast::http::field::connection, "keep-alive");
 
-  auto l_client = make_own_client();
-  l_req.set(boost::beast::http::field::host, l_client->server_ip_);
-  l_req.set(boost::beast::http::field::connection, "keep-alive");
-  l_client->set_timeout(g_request_timeout);
-
-  boost::beast::http::response<http::basic_json_body> l_res{};
-  co_await l_client->read_and_write(l_req, l_res, boost::asio::use_awaitable);
+  sender_           = make_sender();
+  const auto l_res  = co_await sender_->send(l_http_request);
   DOODLE_CHICK(
-      l_res.result() == boost::beast::http::status::ok, "sand query_task error: HTTP {} body {}", l_res.result(),
-      l_res.body().dump()
+      l_res.result_ == boost::beast::http::status::ok, "sand query_task error: HTTP {} body {}", l_res.result_,
+      std::get<nlohmann::json>(l_res.body_).dump()
   );
 
-  l_result.data_response_ = l_res.body();
+  l_result.data_response_ = std::get<nlohmann::json>(l_res.body_);
   l_result.task_id_       = in_task.task_id_;
 
   const auto l_resp     = l_result.data_response_.get<generation_t>();
@@ -309,12 +309,6 @@ boost::asio::awaitable<void> sand_client::download_result(run_task_result_t& in_
     auto l_file = co_await download_raw_file(l_url);
     in_data.result_file_paths_.push_back(l_file);
   }
-}
-
-std::shared_ptr<doodle::http::http_client_ssl> sand_client::make_own_client() const {
-  auto l_ctx = core_set::get_set().ctx_ptr;
-  DOODLE_CHICK(l_ctx != nullptr, "ssl context 未初始化(见 core_set::ctx_ptr), 无法创建 Sand 客户端");
-  return std::make_shared<doodle::http::http_client_ssl>(std::string{g_default_host}, *l_ctx);
 }
 
 std::size_t sand_client::default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const {

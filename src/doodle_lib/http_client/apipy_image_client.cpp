@@ -372,12 +372,6 @@ std::size_t apipy_image_client::default_consumed_tokens(const doodle::seedance2:
   }
 }
 
-std::shared_ptr<doodle::http::http_client_ssl> apipy_image_client::make_own_client() const {
-  auto l_ctx = core_set::get_set().ctx_ptr;
-  DOODLE_CHICK(l_ctx != nullptr, "ssl context 未初始化(见 core_set::ctx_ptr), 无法创建 API易 客户端");
-  return std::make_shared<doodle::http::http_client_ssl>(std::string{g_default_host}, *l_ctx);
-}
-
 boost::asio::awaitable<ai_client_base::run_task_result_t> apipy_image_client::run_task(
     const doodle::seedance2::task& in_task
 ) {
@@ -406,51 +400,53 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> apipy_image_client::su
   const auto& l_references = l_req_body.reference_images_;
   apipy_image_client::request_t l_apipy_req{l_req_body};
 
-  boost::beast::http::request<boost::beast::http::string_body> l_req{boost::beast::http::verb::post, {}, 11};
+  http_request_t l_http_request{};
+  l_http_request.method_             = boost::beast::http::verb::post;
+  l_http_request.response_body_type_ = http_response_body_type::json;
+  l_http_request.timeout_            = g_request_timeout;
+  l_http_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
+  l_http_request.header_.set(boost::beast::http::field::accept, "application/json");
+  l_http_request.header_.set(
+      boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
+  );
+  l_http_request.header_.set(boost::beast::http::field::connection, "keep-alive");
+
   if (l_references.empty()) {
-    auto l_body = (nlohmann::json{} = l_apipy_req);
-    l_req.target(std::string{g_generations_path});
-    l_req.body() = l_body.dump();
-    l_req.set(boost::beast::http::field::content_type, "application/json");
+    l_http_request.target_ = std::string{g_generations_path};
+    l_http_request.body_   = nlohmann::json{} = l_apipy_req;
+    l_http_request.header_.set(boost::beast::http::field::content_type, "application/json");
   } else {
     for (const auto& l_url : l_references) l_apipy_req.image_bytes_.push_back(load_reference_image(l_url));
 
-    auto l_form = l_apipy_req.to_multipart();
-    l_req.target(std::string{g_edits_path});
-    l_req.body() = std::move(l_form.body_);
-    l_req.set(boost::beast::http::field::content_type, l_form.content_type());
+    auto l_form            = l_apipy_req.to_multipart();
+    l_http_request.target_ = std::string{g_edits_path};
+    l_http_request.body_   = std::move(l_form.body_);
+    l_http_request.header_.set(boost::beast::http::field::content_type, l_form.content_type());
 
     SPDLOG_LOGGER_INFO(
-        logger_, "API易 图片编辑: {} 张参考图, 请求体 {} 字节", l_apipy_req.image_bytes_.size(), l_req.body().size()
+        logger_, "API易 图片编辑: {} 张参考图, 请求体 {} 字节", l_apipy_req.image_bytes_.size(),
+        l_http_request.body_as_string().size()
     );
   }
 
-  auto l_client = make_own_client();
-
-  l_req.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
-  l_req.set(boost::beast::http::field::accept, "application/json");
-  l_req.set(boost::beast::http::field::host, l_client->server_ip_);
-  l_req.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
-  l_req.set(boost::beast::http::field::connection, "keep-alive");
-  l_client->set_timeout(g_request_timeout);
-
-  boost::beast::http::response<http::basic_json_body> l_res{};
   // 在队列中抓取
-  co_await l_client->read_and_write(l_req, l_res, boost::asio::use_awaitable);
+  const auto l_res = co_await sender_->send(l_http_request);
 
-  l_result.data_response_ = l_res.body();
+  l_result.data_response_ = std::get<nlohmann::json>(l_res.body_);
   const auto l_response   = parse_response(l_result.data_response_);
   l_result.data_response_ = strip_b64_payload(std::move(l_result.data_response_));
-  l_result.status_        = l_response.get_status(l_res.result_int());
+  l_result.status_        = l_response.get_status(static_cast<int>(l_res.result_));
   l_result.input_tokens_  = l_response.input_tokens_;
   l_result.output_tokens_ = l_response.output_tokens_;
   l_result.total_tokens_  = l_response.total_tokens_;
-  l_result.need_retry_    = l_res.result() == boost::beast::http::status::too_many_requests ||
-                            l_res.result() == boost::beast::http::status::service_unavailable;
-  l_result.task_id_       = l_res["x_request_id"];
+  l_result.need_retry_    = l_res.result_ == boost::beast::http::status::too_many_requests ||
+                            l_res.result_ == boost::beast::http::status::service_unavailable;
+  l_result.task_id_       = l_res.header_value("x-request-id");
 
   if (l_result.status_ != doodle::seedance2::task_status::succeeded) {
-    SPDLOG_LOGGER_ERROR(logger_, "API易 图片生成失败: HTTP {} body {}", l_res.result(), l_result.data_response_.dump());
+    SPDLOG_LOGGER_ERROR(
+        logger_, "API易 图片生成失败: HTTP {} body {}", l_res.result_, l_result.data_response_.dump()
+    );
     co_return l_result;
   }
 

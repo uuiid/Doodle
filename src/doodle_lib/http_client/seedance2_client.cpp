@@ -140,20 +140,22 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::subm
       in_task.user_id_.is_nil() ? std::string{} : boost::uuids::to_string(in_task.user_id_)
   );
 
-  boost::beast::http::request<boost::beast::http::string_body> req{
-      boost::beast::http::verb::post, std::string{g_generations_path}, 11
-  };
-  req.body() = l_req.dump();
-  req.set(boost::beast::http::field::content_type, "application/json");
-  req.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
-  req.set(boost::beast::http::field::accept, "application/json");
-  req.set(boost::beast::http::field::host, http_client_ptr_->server_ip_);
-  req.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
-  http_client_ptr_->set_timeout(300s);
+  http_request_t l_request_body{};
+  l_request_body.method_             = boost::beast::http::verb::post;
+  l_request_body.target_             = std::string{g_generations_path};
+  l_request_body.body_               = l_req;
+  l_request_body.response_body_type_ = http_response_body_type::json;
+  l_request_body.timeout_            = 300s;
+  l_request_body.header_.set(boost::beast::http::field::content_type, "application/json");
+  l_request_body.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
+  l_request_body.header_.set(boost::beast::http::field::accept, "application/json");
+  l_request_body.header_.set(
+      boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
+  );
 
-  boost::beast::http::response<http::basic_json_body> l_res{};
+  http_response_t l_res{};
   try {
-    co_await http_client_ptr_->read_and_write(req, l_res, boost::asio::use_awaitable);
+    l_res = co_await sender_->send(l_request_body);
   } catch (...) {
     throw_exception(
         http_request_error{
@@ -163,8 +165,8 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::subm
   }
 
   run_task_result_t l_result;
-  l_result.data_response_ = l_res.body();
-  if (l_result.data_response_.contains("id") && l_res.result() == boost::beast::http::status::ok &&
+  l_result.data_response_ = std::get<nlohmann::json>(l_res.body_);
+  if (l_result.data_response_.contains("id") && l_res.result_ == boost::beast::http::status::ok &&
       !l_result.data_response_.at("id").get<std::string>().empty())
     l_result.task_id_ = l_result.data_response_.at("id").get<std::string>();
 
@@ -220,21 +222,22 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::run_
     auto l_ip       = co_await get_ip_str();
     auto l_req_json = add_ip_to_req(l_body, l_ip, url_sign_secret_, l_uid);
 
-    boost::beast::http::request<boost::beast::http::string_body> req{
-        boost::beast::http::verb::post, std::string{g_responses_path}, 11
-    };
-    req.body() = l_req_json.dump();
-    req.set(boost::beast::http::field::content_type, "application/json");
-    req.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
-    req.set(boost::beast::http::field::accept, "application/json");
-    req.set(boost::beast::http::field::host, http_client_ptr_->server_ip_);
-    req.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
-    http_client_ptr_->set_timeout(doodle_config::g_ark_inference_timeout);
+    http_request_t l_request{};
+    l_request.method_             = boost::beast::http::verb::post;
+    l_request.target_             = std::string{g_responses_path};
+    l_request.body_               = l_req_json;
+    l_request.response_body_type_ = http_response_body_type::json;
+    l_request.timeout_            = doodle_config::g_ark_inference_timeout;
+    l_request.header_.set(boost::beast::http::field::content_type, "application/json");
+    l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
+    l_request.header_.set(boost::beast::http::field::accept, "application/json");
+    l_request.header_.set(
+        boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
+    );
 
-    boost::beast::http::response<http::basic_json_body> l_res{};
-    co_await http_client_ptr_->read_and_write(req, l_res, boost::asio::use_awaitable);
-    const auto l_status_code = static_cast<int>(l_res.result_int());
-    l_result                 = parse_inference_response(l_res.body(), l_status_code);
+    const auto l_res         = co_await sender_->send(l_request);
+    const auto l_status_code = static_cast<int>(l_res.result_);
+    l_result                 = parse_inference_response(std::get<nlohmann::json>(l_res.body_), l_status_code);
   }
 
   co_return l_result;
@@ -243,23 +246,25 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::run_
 boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::query_task(
     const doodle::seedance2::task& in_task
 ) {
-  boost::beast::http::request<boost::beast::http::string_body> req{
-      boost::beast::http::verb::get, fmt::format("/api/v3/contents/generations/tasks/{}", in_task.task_id_), 11
-  };
-  req.set(boost::beast::http::field::content_type, "application/json");
-  req.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
-  req.set(boost::beast::http::field::accept, "application/json");
-  req.set(boost::beast::http::field::host, http_client_ptr_->server_ip_);
-  req.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
+  http_request_t l_request{};
+  l_request.method_             = boost::beast::http::verb::get;
+  l_request.target_             = fmt::format("/api/v3/contents/generations/tasks/{}", in_task.task_id_);
+  l_request.response_body_type_ = http_response_body_type::json;
+  l_request.header_.set(boost::beast::http::field::content_type, "application/json");
+  l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
+  l_request.header_.set(boost::beast::http::field::accept, "application/json");
+  l_request.header_.set(
+      boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
+  );
 
-  boost::beast::http::response<http::basic_json_body> l_res{};
-  co_await http_client_ptr_->read_and_write(req, l_res, boost::asio::use_awaitable);
+  const auto l_res = co_await sender_->send(l_request);
   DOODLE_CHICK(
-      l_res.result() == boost::beast::http::status::ok, "query_task error: {} {}", l_res.result(), l_res.body().dump()
+      l_res.result_ == boost::beast::http::status::ok, "query_task error: {} {}",
+      l_res.result_, std::get<nlohmann::json>(l_res.body_).dump()
   );
 
   run_task_result_t l_result;
-  l_result.data_response_ = l_res.body();
+  l_result.data_response_ = std::get<nlohmann::json>(l_res.body_);
   l_result.status_        = parse_status(l_result.data_response_);
   l_result.need_retry_    = is_retryable_error(l_result.data_response_);
 
@@ -272,16 +277,17 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::quer
 }
 
 boost::asio::awaitable<void> seedance2_client::cancel_task(const std::string& in_task_id) {
-  boost::beast::http::request<boost::beast::http::empty_body> req{
-      boost::beast::http::verb::delete_, fmt::format("/api/v3/contents/generations/tasks/{}", in_task_id), 11
-  };
-  req.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
-  req.set(boost::beast::http::field::accept, "application/json");
-  req.set(boost::beast::http::field::host, http_client_ptr_->server_ip_);
-  req.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
-  boost::beast::http::response<boost::beast::http::empty_body> l_res{};
-  co_await http_client_ptr_->read_and_write(req, l_res, boost::asio::use_awaitable);
-  DOODLE_CHICK(l_res.result() == boost::beast::http::status::ok, "cancel_task error: {}", l_res.result());
+  http_request_t l_request{};
+  l_request.method_             = boost::beast::http::verb::delete_;
+  l_request.target_             = fmt::format("/api/v3/contents/generations/tasks/{}", in_task_id);
+  l_request.response_body_type_ = http_response_body_type::empty;
+  l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
+  l_request.header_.set(boost::beast::http::field::accept, "application/json");
+  l_request.header_.set(
+      boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
+  );
+  const auto l_res = co_await sender_->send(l_request);
+  DOODLE_CHICK(l_res.result_ == boost::beast::http::status::ok, "cancel_task error: {}", l_res.result_);
 }
 
 boost::asio::awaitable<void> seedance2_client::download_result(run_task_result_t& in_data) {

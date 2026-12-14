@@ -32,12 +32,14 @@ enum class http_response_body_type {
   string,
   json,
   file,
+  empty,
 };
 DOODLE_JSON_SERIALIZE_ENUM_STRICT(
     http_response_body_type, {
                                  {http_response_body_type::string, "string"},
                                  {http_response_body_type::json, "json"},
                                  {http_response_body_type::file, "file"},
+                                 {http_response_body_type::empty, "empty"},
                              }
 )
 

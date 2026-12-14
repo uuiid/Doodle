@@ -133,20 +133,22 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> transfer_station_clien
   // 只有异步形态才拿得到 id 去轮询 /v1/api/result
   l_req_body.reply_type_ = "async";
 
-  boost::beast::http::request<boost::beast::http::string_body> req{
-      boost::beast::http::verb::post, "/v1/api/generate", 11
-  };
-  req.body() = (nlohmann::json{} = l_req_body).dump();
-  req.set(boost::beast::http::field::content_type, "application/json");
-  req.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
-  req.set(boost::beast::http::field::accept, "application/json");
-  req.set(boost::beast::http::field::host, http_client_ptr_->server_ip_);
-  req.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
-  http_client_ptr_->set_timeout(300s);
+  http_request_t l_request{};
+  l_request.method_             = boost::beast::http::verb::post;
+  l_request.target_             = "/v1/api/generate";
+  l_request.body_               = nlohmann::json{} = l_req_body;
+  l_request.response_body_type_ = http_response_body_type::json;
+  l_request.timeout_            = 300s;
+  l_request.header_.set(boost::beast::http::field::content_type, "application/json");
+  l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
+  l_request.header_.set(boost::beast::http::field::accept, "application/json");
+  l_request.header_.set(
+      boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
+  );
 
-  boost::beast::http::response<http::basic_json_body> l_res{};
+  http_response_t l_res{};
   try {
-    co_await http_client_ptr_->read_and_write(req, l_res, boost::asio::use_awaitable);
+    l_res = co_await sender_->send(l_request);
   } catch (...) {
     throw_exception(
         http_request_error{
@@ -156,10 +158,10 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> transfer_station_clien
   }
 
   run_task_result_t l_result;
-  l_result.data_response_ = l_res.body();
+  l_result.data_response_ = std::get<nlohmann::json>(l_res.body_);
   l_result.task_id_       = l_result.data_response_.at("id").get<std::string>();
   // HTTP 200 → 异步提交成功；400 同样有 id 字段
-  if (l_res.result() == boost::beast::http::status::ok && l_result.data_response_.contains("id") &&
+  if (l_res.result_ == boost::beast::http::status::ok && l_result.data_response_.contains("id") &&
       !l_result.data_response_.at("id").get<std::string>().empty()) {
     l_result.status_ = doodle::seedance2::task_status::queued;
   } else {
@@ -181,27 +183,28 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> transfer_station_clien
 boost::asio::awaitable<ai_client_base::run_task_result_t> transfer_station_client::query_task(
     const doodle::seedance2::task& in_task
 ) {
-  boost::beast::http::request<boost::beast::http::string_body> req{
-      boost::beast::http::verb::get, fmt::format("/v1/api/result?id={}", in_task.task_id_), 11
-  };
-  req.set(boost::beast::http::field::content_type, "application/json");
-  req.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
-  req.set(boost::beast::http::field::accept, "application/json");
-  req.set(boost::beast::http::field::host, http_client_ptr_->server_ip_);
-  req.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
+  http_request_t l_request{};
+  l_request.method_             = boost::beast::http::verb::get;
+  l_request.target_             = fmt::format("/v1/api/result?id={}", in_task.task_id_);
+  l_request.response_body_type_ = http_response_body_type::json;
+  l_request.header_.set(boost::beast::http::field::content_type, "application/json");
+  l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
+  l_request.header_.set(boost::beast::http::field::accept, "application/json");
+  l_request.header_.set(
+      boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
+  );
 
-  boost::beast::http::response<http::basic_json_body> l_res{};
-  co_await http_client_ptr_->read_and_write(req, l_res, boost::asio::use_awaitable);
+  const auto l_res       = co_await sender_->send(l_request);
   // 这里特意不检查http 状态
 
   run_task_result_t l_result;
-  l_result.data_response_ = l_res.body();
+  l_result.data_response_ = std::get<nlohmann::json>(l_res.body_);
 
   // 按模型定价扣除积分
   auto l_model            = in_task.data_request_.value("model", "");
   const auto* l_pricing   = find_pricing(l_model);
-  l_result.status_        = l_res.result() == boost::beast::http::status::ok ? parse_status(l_result.data_response_)
-                                                                             : doodle::seedance2::task_status::failed;
+  l_result.status_        = l_res.result_ == boost::beast::http::status::ok ? parse_status(l_result.data_response_)
+                                                                            : doodle::seedance2::task_status::failed;
 
   if (l_result.status_ == doodle::seedance2::task_status::succeeded) {
     l_result.completion_tokens_ = l_pricing ? l_pricing->cost_points : 0;
