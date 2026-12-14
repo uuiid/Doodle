@@ -33,7 +33,7 @@ VS Code 扩展 ──POST /api/dsh-vscode-sel/push──▶ DSH host 信箱（�
 
 ## HTTP 接口
 
-前缀 `/api/dsh-vscode-sel`，均为普通 HTTP，无额外鉴权（DSH 的 `webServer.register` 直接分派到 handler）。
+前缀 `/api/dsh-vscode-sel`，均为普通 HTTP。路由以 `auth: 'anonymous'` 注册，不经 DSH 的浏览器会话鉴权。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -41,6 +41,14 @@ VS Code 扩展 ──POST /api/dsh-vscode-sel/push──▶ DSH host 信箱（�
 | GET | `/pending` | **取出并清空**未消费条目，返回 `{ items: [...] }` |
 
 约束：单条 body ≤ 64 KB，队列上限 32 条，条目存活 60 秒。
+
+> **`auth: 'anonymous'` 是必需的，不是可选项。** 从 0.3.0-rc.1 起 `webServer.register()` 的路由**必须显式声明 `auth`**，缺省按 `"required"` 处理：请求会进入 `webserver/authorize`，无浏览器会话 cookie 时由 `dsh-client-connection` 返回 403 或由 webserver 直接回 **401 `unauthorized`**（`text/plain`、无 `content-type`），**根本到不了本插件的 handler**。
+>
+> 症状是 VS Code 扩展报 `HTTP 401: unauthorized`——注意这时候插件其实是装好的：路由已注册（否则是 404），只是被默认鉴权挡在更前面。扩展那句「请确认…dsh-vscode-sel 插件已安装」在这种场景下会误导。
+>
+> 旧版 DSH 忽略未知的路由字段，因此这一行对 0.2.x 无影响。
+>
+> 代价要清楚：`anonymous` 意味着**同机任何进程都能读写这个信箱**。这就是本插件在 0.2.x 时的原始设计（本地一次性选区中转，内容 60 秒过期），但既然 0.3.0 显式要求表态，这里记下来。
 
 ## 安装
 
@@ -97,13 +105,17 @@ Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:3080/api/dsh-vscode-sel/pu
 
 ## 配置页显示「启动失败」
 
-DSH 的插件弹窗对所有不含 `engines.dsh` 的插件都报「启动失败」：
+这一节描述的行为属于 **DSH 0.2.1-rc.2**。在 0.3.0-rc.1 上判定规则已经变了，先按下面第二段核对版本，再决定要不要看第一段。
+
+**0.3.0-rc.1 及以后**：DSH 对插件版本要求的判定是「`engines.dsh` 存在时它单独说了算；不存在时才逐个检查 `peerDependencies` 里的每个 `@deepseek-ai/dsh` 或 `@deepseek-ai/dsh-*` 范围」。本插件只声明了 `"@deepseek-ai/cordis": "*"`，两者都不命中，属于「没有任何版本要求」的插件——在 0.3.0-rc.1 上它**照常加载**。若插件页仍显示失败，用启动日志里 `dsh: disabling profile plugin <row>: <reason>` / `dsh: skipping profile bundle "<name>": <reason>` 两行定位真实原因，不要套用下面对 0.2.x 的解释。
+
+**0.2.1-rc.2**：DSH 的插件弹窗对所有不含 `engines.dsh` 的插件都报「启动失败」：
 
 - `dsh-app-boot` 的 `unmetRequirements()` 只检查 `engines.dsh`；若没有该字段，就逐个检查 `peerDependencies` 中所有 `@deepseek-ai/dsh*` 条目
 - 本插件声明了 `"@deepseek-ai/cordis": "*"`，它不是 `@deepseek-ai/dsh*`，因此不计入
 - 于是 `requirements` 为空 → 兼容性判定返回 `undefined`（没问题）
 
-弹窗需要的 `compatibility` 结果并没有生成，界面就按「未能证明兼容」显示为失败。**这是 DSH 0.2.1-rc.2 的普遍行为，所有已在用的插件（`dsh-cmake`、`dsh-tool-everything`、`dsh-sampling-params` 等）都一样**，与本插件无关，也不影响加载：插件的路由与浏览器端功能均已实测可用。
+弹窗需要的 `compatibility` 结果并没有生成，界面就按「未能证明兼容」显示为失败。这是 0.2.1-rc.2 的普遍行为，当时所有已在用的插件（`dsh-cmake`、`dsh-tool-everything`、`dsh-sampling-params` 等）都一样，与本插件无关，也不影响加载。
 
 **确认插件确实在跑**（浏览器 DevTools Console）：
 

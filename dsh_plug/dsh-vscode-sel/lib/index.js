@@ -142,6 +142,7 @@ export function apply(ctx) {
     ctx.webServer.register({
       kind: 'prefix',
       path: PREFIX,
+      auth: 'anonymous',
       handler: async (req, res) => {
         try {
           const path = pathOf(req)
