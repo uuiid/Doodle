@@ -12,6 +12,8 @@
 #include <boost/beast/http.hpp>
 
 #include <functional>
+#include <fstream>
+#include <iterator>
 #include <variant>
 
 namespace doodle::http {
@@ -107,6 +109,30 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
         l_res != nullptr, "未设置 host 时 sender 未自动补齐 host: {}", std::get<std::string>(l_sand_no_host_result)
     );
     DOODLE_CHICK(l_res->ok(), "自动 host 的请求状态码异常: {}", l_res->result_);
+  });
+
+  const auto l_sand_file_result = co_await l_send_and_catch(
+      k_sand_ssl_url, k_sand_host, k_sand_docs_target, {}, http_response_body_type::file
+  );
+  l_result["https_sand_docs_file"] = run_case([&] {
+    const auto* l_res = std::get_if<http_response_t>(&l_sand_file_result);
+    DOODLE_CHICK(
+        l_res != nullptr, "sand 文档页用 file 接收时不应抛异常: {}", std::get<std::string>(l_sand_file_result)
+    );
+    DOODLE_CHICK(l_res->ok(), "sand 文档页用 file 接收时状态码异常: {}", l_res->result_);
+    const auto* l_file = std::get_if<http_file_body_t>(&l_res->body_);
+    DOODLE_CHICK(l_file != nullptr, "file 接收时响应体未给出落盘路径");
+    DOODLE_CHICK(FSys::exists(l_file->path_), "落盘文件不存在: {}", l_file->path_.generic_string());
+    DOODLE_CHICK(
+        FSys::file_size(l_file->path_) > 0, "落盘文件为空: {}", l_file->path_.generic_string()
+    );
+
+    std::ifstream l_stream{l_file->path_, std::ios::binary};
+    std::string l_content{std::istreambuf_iterator<char>{l_stream}, std::istreambuf_iterator<char>{}};
+    DOODLE_CHICK(l_content.find("magi-2") != std::string::npos, "落盘文件未包含目标内容");
+
+    boost::system::error_code l_ec{};
+    FSys::remove(l_file->path_, l_ec);
   });
 
   const auto l_sand_result = co_await l_send_and_catch(

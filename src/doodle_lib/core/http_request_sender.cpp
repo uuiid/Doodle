@@ -49,7 +49,17 @@ boost::asio::awaitable<http_response_t> do_send(
       break;
     }
     case http_response_body_type::file: {
-      DOODLE_CHICK_HTTP(false, bad_request, "文件响应体尚未支持");
+      auto l_dir = core_set::get_set().get_cache_root("http");
+      auto l_path = l_dir / core_set::get_set().get_uuid_str();
+      boost::beast::http::response<boost::beast::http::file_body> l_res{};
+      boost::system::error_code l_ec{};
+      l_res.body().open(l_path.generic_string().c_str(), boost::beast::file_mode::write, l_ec);
+      DOODLE_CHICK(!l_ec, "打开响应缓存文件失败: {} ({})", l_path.generic_string(), l_ec.message());
+      co_await in_client.read_and_write(in_req, l_res, boost::asio::use_awaitable);
+      l_result.result_ = l_res.result();
+      l_result.header_ = l_res.base();
+      l_result.body_   = http_file_body_t{.path_ = l_path};
+      break;
     }
   }
   co_return l_result;
