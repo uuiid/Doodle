@@ -250,24 +250,36 @@ MStatus dna_calib_node::apply_ctrl_mapping(MDataBlock& in_data_block) {
   MArrayDataHandle l_coef_handle = in_data_block.inputArrayValue(face_map_coef, &l_status);
   DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
   const bool l_has_override =
-      l_coef_handle.elementCount() >= static_cast<unsigned int>(l_channel_count * l_input_count);
+      l_coef_handle.elementCount() >= static_cast<unsigned int>(l_channel_count * l_input_count * 2);
 
   for (std::size_t l_c = 0; l_c < l_channel_count; ++l_c) {
     const double l_val = l_c < l_sem_offset ? l_g[l_c] : l_s[l_c - l_sem_offset];
     if (l_val == 0.0) continue;
+    const double l_pos = std::max(l_val, 0.0);
+    const double l_neg = std::max(-l_val, 0.0);
     if (l_has_override) {
       for (std::size_t l_in = 0; l_in < l_input_count; ++l_in) {
         const auto l_elem = static_cast<unsigned int>(l_c * l_input_count + l_in);
         if (l_coef_handle.elementIndex(&l_status) != l_elem) {
           DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_coef_handle.jumpToArrayElement(l_elem));
         }
-        l_sum[l_in] += l_coef_handle.inputValue(&l_status).asDouble() * l_val;
+        l_sum[l_in] += l_coef_handle.inputValue(&l_status).asDouble() * l_pos;
+        DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+      }
+      const auto l_neg_base = static_cast<unsigned int>((l_channel_count + l_c) * l_input_count);
+      for (std::size_t l_in = 0; l_in < l_input_count; ++l_in) {
+        const auto l_elem = static_cast<unsigned int>(l_neg_base + l_in);
+        if (l_coef_handle.elementIndex(&l_status) != l_elem) {
+          DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_coef_handle.jumpToArrayElement(l_elem));
+        }
+        l_sum[l_in] += l_coef_handle.inputValue(&l_status).asDouble() * l_neg;
         DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
       }
     } else {
-      const double* l_row = face_map::k_channel_coef.data() + l_c * l_input_count;
+      const double* l_row_pos = face_map::k_channel_coef_pos.data() + l_c * l_input_count;
+      const double* l_row_neg = face_map::k_channel_coef_neg.data() + l_c * l_input_count;
       for (std::size_t l_in = 0; l_in < l_input_count; ++l_in) {
-        l_sum[l_in] += l_row[l_in] * l_val;
+        l_sum[l_in] += l_row_pos[l_in] * l_pos + l_row_neg[l_in] * l_neg;
       }
     }
   }

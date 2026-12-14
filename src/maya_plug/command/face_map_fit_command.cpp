@@ -61,14 +61,17 @@ std::vector<fit_sample_t> read_samples(const MPlug& in_samples_plug, MStatus& io
 
 std::vector<double> fit_with_samples(const std::vector<fit_sample_t>& in_samples, MStatus& io_status) {
   std::vector<double> l_coef{
-      face_map::k_channel_coef.begin(), face_map::k_channel_coef.end()
+      face_map::k_channel_coef_pos.begin(), face_map::k_channel_coef_pos.end()
   };
+  l_coef.insert(l_coef.end(), face_map::k_channel_coef_neg.begin(), face_map::k_channel_coef_neg.end());
 
   struct channel_sum_t {
     double sum_gv_{0.0};
     double sum_vv_{0.0};
   };
-  std::map<std::size_t, std::vector<channel_sum_t>> l_groups{};
+  using group_map_t = std::map<std::size_t, std::vector<channel_sum_t>>;
+  group_map_t l_groups_pos{};
+  group_map_t l_groups_neg{};
 
   for (const auto& l_s : in_samples) {
     if (std::abs(l_s.value_) < 1e-9) {
@@ -90,38 +93,49 @@ std::vector<double> fit_with_samples(const std::vector<fit_sample_t>& in_samples
       io_status = MS::kFailure;
       return l_coef;
     }
-    const auto l_c = static_cast<std::size_t>(std::distance(face_map::k_channel_names.begin(), l_it));
-
-    auto& l_group = l_groups[l_c];
+    const auto l_c      = static_cast<std::size_t>(std::distance(face_map::k_channel_names.begin(), l_it));
+    const double l_mag  = std::abs(l_s.value_);
+    auto& l_groups      = l_s.value_ > 0.0 ? l_groups_pos : l_groups_neg;
+    auto& l_group       = l_groups[l_c];
     if (l_group.empty()) {
       l_group.resize(face_map::k_input_count);
     }
     for (std::size_t l_in = 0; l_in < face_map::k_input_count; ++l_in) {
-      l_group[l_in].sum_gv_ += l_s.gui_[l_in] * l_s.value_;
-      l_group[l_in].sum_vv_ += l_s.value_ * l_s.value_;
+      l_group[l_in].sum_gv_ += l_s.gui_[l_in] * l_mag;
+      l_group[l_in].sum_vv_ += l_mag * l_mag;
     }
   }
 
-  for (const auto& [l_c, l_group] : l_groups) {
-    for (std::size_t l_in = 0; l_in < face_map::k_input_count; ++l_in) {
-      const auto& l_sum = l_group[l_in];
-      if (l_sum.sum_vv_ < 1e-18) {
-        display_error(
-            "通道 {} 第 {} 个分量的样本权重和为 0, 无法求解", face_map::k_channel_names[l_c], l_in
-        );
-        io_status = MS::kFailure;
-        return l_coef;
+  auto solve_groups = [&](const group_map_t& in_groups, std::size_t in_offset) -> bool {
+    for (const auto& [l_c, l_group] : in_groups) {
+      for (std::size_t l_in = 0; l_in < face_map::k_input_count; ++l_in) {
+        const auto& l_sum = l_group[l_in];
+        if (l_sum.sum_vv_ < 1e-18) {
+          display_error(
+              "通道 {} 第 {} 个分量的样本权重和为 0, 无法求解", face_map::k_channel_names[l_c], l_in
+          );
+          return false;
+        }
+        const double l_v = l_sum.sum_gv_ / l_sum.sum_vv_;
+        if (l_v < -1e-9 || l_v > 1.0 + 1e-9) {
+          display_error(
+              "通道 {} 第 {} 个分量拟合结果为 {}, 超出 [0, 1]", face_map::k_channel_names[l_c], l_in, l_v
+          );
+          return false;
+        }
+        l_coef[in_offset + l_c * face_map::k_input_count + l_in] = std::clamp(l_v, 0.0, 1.0);
       }
-      const double l_v = l_sum.sum_gv_ / l_sum.sum_vv_;
-      if (l_v < -1e-9 || l_v > 1.0 + 1e-9) {
-        display_error(
-            "通道 {} 第 {} 个分量拟合结果为 {}, 超出 [0, 1]", face_map::k_channel_names[l_c], l_in, l_v
-        );
-        io_status = MS::kFailure;
-        return l_coef;
-      }
-      l_coef[l_c * face_map::k_input_count + l_in] = std::clamp(l_v, 0.0, 1.0);
     }
+    return true;
+  };
+
+  if (!solve_groups(l_groups_pos, 0)) {
+    io_status = MS::kFailure;
+    return l_coef;
+  }
+  if (!solve_groups(l_groups_neg, face_map::k_channel_count * face_map::k_input_count)) {
+    io_status = MS::kFailure;
+    return l_coef;
   }
   return l_coef;
 }
