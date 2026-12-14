@@ -82,12 +82,14 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
   const auto l_send_and_catch = [](
                                     std::string_view in_server_url, std::string_view in_host,
                                     std::string_view in_target, std::string_view in_auth,
-                                    http_response_body_type in_response_body_type, bool in_set_host = true
+                                    http_response_body_type in_response_body_type, bool in_set_host = true,
+                                    std::string_view in_file_extension = {}
                                 ) -> boost::asio::awaitable<std::variant<std::string, http_response_t>> {
     http_request_t l_request{};
-    l_request.method_             = boost::beast::http::verb::get;
-    l_request.target_             = std::string{in_target};
-    l_request.response_body_type_ = in_response_body_type;
+    l_request.method_                  = boost::beast::http::verb::get;
+    l_request.target_                  = std::string{in_target};
+    l_request.response_body_type_      = in_response_body_type;
+    l_request.response_file_extension_ = std::string{in_file_extension};
     if (in_set_host) l_request.header_.set(boost::beast::http::field::host, std::string{in_host});
     if (!in_auth.empty()) l_request.header_.set(boost::beast::http::field::authorization, std::string{in_auth});
     l_request.timeout_ = std::chrono::seconds{20};
@@ -112,7 +114,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
   });
 
   const auto l_sand_file_result = co_await l_send_and_catch(
-      k_sand_ssl_url, k_sand_host, k_sand_docs_target, {}, http_response_body_type::file
+      k_sand_ssl_url, k_sand_host, k_sand_docs_target, {}, http_response_body_type::file, true, ".html"
   );
   l_result["https_sand_docs_file"] = run_case([&] {
     const auto* l_res = std::get_if<http_response_t>(&l_sand_file_result);
@@ -125,6 +127,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
     DOODLE_CHICK(FSys::exists(l_file->path_), "落盘文件不存在: {}", l_file->path_.generic_string());
     DOODLE_CHICK(
         FSys::file_size(l_file->path_) > 0, "落盘文件为空: {}", l_file->path_.generic_string()
+    );
+    DOODLE_CHICK(
+        l_file->path_.extension() == ".html", "落盘文件未使用指定扩展名: {}",
+        l_file->path_.generic_string()
     );
 
     std::ifstream l_stream{l_file->path_, std::ios::binary};

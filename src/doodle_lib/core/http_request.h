@@ -47,6 +47,7 @@ struct DOODLELIB_API http_request_t {
   http_body_variant_t body_{std::string{}};
   boost::beast::http::request_header<boost::beast::http::fields> header_{};
   http_response_body_type response_body_type_{http_response_body_type::json};
+  std::string response_file_extension_{};
   std::chrono::seconds timeout_{doodle_config::g_timeout};
   std::optional<std::size_t> body_limit_{};
 

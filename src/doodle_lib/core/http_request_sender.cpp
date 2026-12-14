@@ -28,7 +28,8 @@ void copy_headers(const http_request_t& in_request, RequestT& in_req, std::strin
 
 template <typename ClientT, typename RequestT>
 boost::asio::awaitable<http_response_t> do_send(
-    ClientT& in_client, RequestT in_req, http_response_body_type in_response_body_type
+    ClientT& in_client, RequestT in_req, http_response_body_type in_response_body_type,
+    std::string_view in_response_file_extension
 ) {
   http_response_t l_result{};
   switch (in_response_body_type) {
@@ -50,7 +51,7 @@ boost::asio::awaitable<http_response_t> do_send(
     }
     case http_response_body_type::file: {
       auto l_dir = core_set::get_set().get_cache_root("http");
-      auto l_path = l_dir / core_set::get_set().get_uuid_str();
+      auto l_path = l_dir / (core_set::get_set().get_uuid_str() + std::string{in_response_file_extension});
       boost::beast::http::response<boost::beast::http::file_body> l_res{};
       boost::system::error_code l_ec{};
       l_res.body().open(l_path.generic_string().c_str(), boost::beast::file_mode::write, l_ec);
@@ -76,14 +77,16 @@ boost::asio::awaitable<http_response_t> do_send(
     boost::beast::error_code l_ec{};
     l_req.body().open(l_fp->path_.generic_string().c_str(), boost::beast::file_mode::scan, l_ec);
     DOODLE_CHICK(!l_ec, "打开发送文件失败: {} ({})", l_fp->path_.generic_string(), l_ec.message());
-    return do_send(in_client, std::move(l_req), in_request.response_body_type_);
+    return do_send(
+        in_client, std::move(l_req), in_request.response_body_type_, in_request.response_file_extension_
+    );
   }
 
   boost::beast::http::request<boost::beast::http::string_body> l_req{in_request.method_, in_request.target_, 11};
   copy_headers(in_request, l_req, in_host);
   l_req.body() = in_request.body_as_string();
   l_req.prepare_payload();
-  return do_send(in_client, std::move(l_req), in_request.response_body_type_);
+  return do_send(in_client, std::move(l_req), in_request.response_body_type_, in_request.response_file_extension_);
 }
 
 }  // namespace
