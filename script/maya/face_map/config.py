@@ -1,20 +1,28 @@
 """face_map 配置: 路径、网格、控制器通道、区域定义
 
 所有脚本统一从这里读取参数，避免路径散落。
+
+映射按控制器取值的正负分成两套系数（正向 / 负向），
+因此采样时每个通道都要采 +1 和 -1 两次。
 """
 from pathlib import Path
 
 ROOT = Path(r"E:\Doodle")
 MAYA_BIN = Path(r"C:\Program Files\Autodesk\Maya2024\bin\mayapy.exe")
 
-SCENE_F = ROOT / "build" / "maya" / "Ch001F_rig_zsf.ma"
-SCENE_G = ROOT / "build" / "maya" / "Ch001G_rig_zsf.ma"
+SCENE_F = ROOT / "build" / "maya" / "Ch001F_rig_zsf_my.ma"
+SCENE_G = ROOT / "build" / "maya" / "Ch001G_rig_zsf_new.ma"
+SCENE_OUT = ROOT / "build" / "maya" / "Ch001F_rig_zsf_my1.ma"
 DNA_FILE = ROOT / "build" / "maya" / "head_06.dna"
 WORK = ROOT / "build" / "maya" / "_scan"
 
-DNA_NODE = "MetaHumanDNACalib"
-IN_ATTR = "Input_Controls"
-INPUT_COUNT = 251
+DNA_NODE = "doodle_dna_calib1"
+IN_ATTR = "gui_control_list"
+INPUT_COUNT = 174
+
+PROBE_F = WORK / "probe_gui_verts.json"
+PROBE_G = WORK / "probe_g_new_verts.json"
+MAP_JSON = WORK / "map_dna_b2.json"
 
 MESHES = {
     "head": "|rig|UE4|Geometry|MoMing|RenTi_grp|head_lod0_mesh|head_lod0_meshShape",
@@ -31,36 +39,24 @@ G_MESHES = {
     "teeth_lo": "|rig|UE4|Geometry|MoMing|RenTi_grp|XiaYa_m|XiaYa_mShape",
 }
 
-LEVELS_SCALAR = (2.0, 4.0, 6.0, 8.0, 10.0)
-LEVELS_BIPOLAR = (-10.0, -5.0, 5.0, 10.0)
-LEVELS_POS = (0.5, 1.0, 2.0)
-LEVELS_SEM = (3.0, 6.0, 10.0)
+G_ROOT = "|rig|Group|FaceGroup|FaceMotionSystem|ControlsSetup|ctrlBoxOffset|ctrlBox"
 
-SCALAR_SPEC = {
-    "ctrlBrow_L": [("outerUpDown", LEVELS_SCALAR), ("squeeze", LEVELS_SCALAR)],
-    "ctrlBrow_R": [("outerUpDown", LEVELS_SCALAR), ("squeeze", LEVELS_SCALAR)],
-    "ctrlEye_L": [("blink", LEVELS_SCALAR), ("squint", LEVELS_SCALAR),
-                  ("iris", (-5.0, 5.0, 10.0)), ("pupil", (-5.0, 5.0, 10.0))],
-    "ctrlEye_R": [("blink", LEVELS_SCALAR), ("squint", LEVELS_SCALAR),
-                  ("iris", (-5.0, 5.0, 10.0)), ("pupil", (-5.0, 5.0, 10.0))],
-    "ctrlMouth_M": [
-        ("upperPress", LEVELS_BIPOLAR), ("lowerPress", LEVELS_BIPOLAR),
-        ("upperSqueeze", LEVELS_BIPOLAR), ("lowerSqueeze", LEVELS_BIPOLAR),
-        ("upperRoll", LEVELS_BIPOLAR), ("lowerRoll", LEVELS_BIPOLAR),
-        ("upperPucker", LEVELS_BIPOLAR), ("lowerPucker", LEVELS_BIPOLAR),
-        ("jawForward", LEVELS_BIPOLAR), ("jawSide", LEVELS_BIPOLAR),
-        ("lipSide", LEVELS_BIPOLAR),
-    ],
-}
+PROBE_VALUE = 1.0
 
-PHONEMES = ["aaa", "eh", "ahh", "ohh", "uuu", "iee", "rrr", "www",
-            "sss", "fff", "tth", "mbp", "ssh", "schwa", "gk", "lntd"]
-EMOTIONS = ["happy", "angry", "sad", "surprise", "fear", "disgust", "contempt"]
-POSITION_CTRLS = ["ctrlCheek_L", "ctrlCheek_R", "ctrlNose_L", "ctrlNose_R"]
-POS_AXES = ("translateX", "translateY", "translateZ")
+PHONEMES = ["aaa", "ahh", "eh", "fff", "iee", "jaw", "lip", "mbp",
+            "ohh", "rrr", "ssh", "sss", "tth", "uuu", "www"]
+EMOTIONS = ["angry", "contempt", "disgust", "fear", "happy", "sad", "surprise"]
+POSITION_CTRLS = ["ctrlCheek_L", "ctrlCheek_R", "ctrlEye_L", "ctrlEye_R",
+                  "ctrlNose_L", "ctrlNose_R", "ctrlMouthCorner_L", "ctrlMouthCorner_R"]
+POS_AXES = ("translateX", "translateY")
 
 INNER_LIP_WEIGHT = 6.0
 RIDGE = 1e-6
+
+MESH_KEYS = ["head", "eyeL", "eyeR"]
+
+SEM_OFFSET = 52
+CHANNEL_COUNT = 67
 
 
 def inner_lip_mask(points, n_head):

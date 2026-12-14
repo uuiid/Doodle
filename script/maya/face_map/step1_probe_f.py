@@ -1,7 +1,8 @@
-"""step1: 在 F 场景探测 DNA 输入 -> 四网格顶点位移
+"""step1: 在 F 场景探测 DNA GUI 输入 -> 网格顶点位移
 
-断开 Input_Controls 上游, 逐个置 1, 记录 head/teeth/eyeL/eyeR 的世界坐标。
-输出: probe4_verts.json
+逐个把 gui_control_list 置 1, 记录 head/eyeL/eyeR/teeth 的世界坐标,
+得到 174 个 GUI 基向量。求解映射时用它们作为被拟合的目标。
+输出: probe_gui_verts.json
 """
 import json
 import sys
@@ -41,12 +42,13 @@ def main():
     except RuntimeError:
         log("open 抛异常(缺失插件), 场景已加载")
 
-    p = cmds.getAttr(DNA_NODE + ".dna_File_Path")
-    if not Path(p).is_file():
-        cmds.setAttr(DNA_NODE + ".dna_File_Path", str(DNA_FILE), type="string")
+    if cmds.objExists(DNA_NODE):
+        p = cmds.getAttr(DNA_NODE + ".dna_File_Path")
+        if not Path(p).is_file():
+            cmds.setAttr(DNA_NODE + ".dna_File_Path", str(DNA_FILE), type="string")
 
     paths = {k: v for k, v in MESHES.items() if cmds.objExists(v)}
-    log("网格: %s" % list(paths))
+    log("网格: %s" % {k: len(verts_of(v)) // 3 for k, v in paths.items()})
     if len(paths) != len(MESHES):
         raise RuntimeError("缺少网格, 期望 %s" % list(MESHES))
 
@@ -81,14 +83,32 @@ def main():
     d = max(max(abs(a - b) for a, b in zip(base[k], back[k])) for k in paths)
     log("全零回归 %.9f" % d)
 
-    out = WORK / "probe4_verts.json"
+    nz = []
+    for c in cols:
+        mx = 0.0
+        for k in paths:
+            b = base[k]
+            v = c[k]
+            for j in range(0, len(b), 3):
+                dd = (
+                    (v[j] - b[j]) ** 2 + (v[j + 1] - b[j + 1]) ** 2 + (v[j + 2] - b[j + 2]) ** 2
+                ) ** 0.5
+                if dd > mx:
+                    mx = dd
+        nz.append(mx)
+    log("有位移 %d / %d, 最大 %.5f" % (sum(1 for x in nz if x > 1e-6), len(nz), max(nz)))
+
+    out = WORK / "probe_gui_verts.json"
     with open(out, "w", encoding="utf-8") as f:
-        json.dump({
-            "meshes": {k: len(v) // 3 for k, v in base.items()},
-            "input_count": count,
-            "base": base,
-            "columns": cols,
-        }, f)
+        json.dump(
+            {
+                "meshes": {k: len(v) // 3 for k, v in base.items()},
+                "input_count": count,
+                "base": base,
+                "columns": cols,
+            },
+            f,
+        )
     log("写入 %s (%.1f MB) %.0fs" % (out, out.stat().st_size / 1048576, time.time() - t0))
 
 

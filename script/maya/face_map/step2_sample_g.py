@@ -1,7 +1,9 @@
-"""step2: 在 G 场景采样控制器 -> 四网格顶点位移
+"""step2: 在 G 场景采样控制器 -> 网格顶点位移
 
-G 的牙齿是 Shangya_m + XiaYa_m 两块, 拼接后与 F 的 teeth 做最近点匹配。
-输出: G4_verts.json
+每个通道采两次: 置 +1 和置 -1。
+正向与负向在简单绑定里通常是两套不同表情, 因此分开采集、分开拟合。
+G 的牙齿是 Shangya_m + XiaYa_m 两块, 拼接成 teeth。
+输出: probe_g_new_verts.json
 """
 import json
 import sys
@@ -17,10 +19,22 @@ maya.standalone.initialize(name="python")
 import maya.api.OpenMaya as om2
 import maya.cmds as cmds
 
-from config import (
-    EMOTIONS, G_MESHES, LEVELS_POS, LEVELS_SEM, PHONEMES,
-    POSITION_CTRLS, POS_AXES, SCALAR_SPEC, SCENE_G, WORK,
-)
+from config import EMOTIONS, G_MESHES, G_ROOT, PHONEMES, POSITION_CTRLS, PROBE_VALUE, POS_AXES, SCENE_G, WORK
+
+SKIP = {
+    "visibility", "displayOrder", "lodVisibility", "intermediateObject",
+    "template", "ghosting", "overrideEnabled", "overrideDisplayType",
+    "overrideLevelOfDetail", "overrideShading", "overrideTexturing",
+    "overridePlayback", "overrideVisible", "overrideViewer", "hiddenInOutliner",
+    "xray", "renderable", "boundingBox", "displayHandle", "displayLocalAxis",
+    "displayRotatePivot", "displayScalePivot", "rotateX", "rotateY", "rotateZ",
+    "scaleX", "scaleY", "scaleZ", "translateZ", "shearXY", "shearXZ", "shearYZ",
+    "rotatePivot", "rotatePivotTranslate", "scalePivot", "scalePivotTranslate",
+}
+
+SKIP_CTRL_ATTR = {
+    ("ctrlPhonemes_M", "multipliers"),
+}
 
 
 def log(m):
@@ -37,6 +51,19 @@ def verts_of(path):
     return out
 
 
+def collect_controls(root):
+    groups = sorted(cmds.listRelatives(root, children=True, type="transform", fullPath=True) or [])
+    out = []
+    for g in groups:
+        for k in sorted(cmds.listRelatives(g, children=True, type="transform", fullPath=True) or []):
+            kname = k.split("|")[-1]
+            keyable = cmds.listAttr(k, keyable=True) or []
+            attrs = [a for a in keyable if a not in SKIP and (kname, a) not in SKIP_CTRL_ATTR]
+            for a in sorted(attrs):
+                out.append((k, kname, a))
+    return out
+
+
 def main():
     t0 = time.time()
     try:
@@ -48,6 +75,9 @@ def main():
         if not cmds.objExists(v):
             raise RuntimeError("缺少网格 %s: %s" % (k, v))
 
+    if not cmds.objExists(G_ROOT):
+        raise RuntimeError("缺少控制器根 %s" % G_ROOT)
+
     def snap():
         out = {k: verts_of(v) for k, v in G_MESHES.items() if not k.startswith("teeth_")}
         flat = []
@@ -56,84 +86,85 @@ def main():
         out["teeth"] = flat
         return out
 
-    b = snap()
-    log("顶点: %s" % {k: len(v) // 3 for k, v in b.items()})
+    paths = snap()
+    log("网格 %s" % {k: len(v) // 3 for k, v in paths.items()})
 
-    def set_safe(plug, v):
-        try:
-            cmds.setAttr(plug, v)
-            return True
-        except Exception:
-            return False
+    ctrls = collect_controls(G_ROOT)
+    log("控制器属性 %d 个" % len(ctrls))
+    if len(ctrls) != 67:
+        log("警告: 期望 67 个通道, 实际 %d" % len(ctrls))
 
     def reset():
-        for c, attrs in SCALAR_SPEC.items():
-            for a, _ in attrs:
-                set_safe(c + "." + a, 0.0)
-        for p in PHONEMES:
-            set_safe("ctrlPhonemes_M." + p, 0.0)
-        for e in EMOTIONS:
-            set_safe("ctrlEmotions_M." + e, 0.0)
-        for c in POSITION_CTRLS:
-            for ax in POS_AXES:
-                try:
-                    cmds.setAttr(c + "." + ax, 0.0)
-                except Exception:
-                    pass
+        for p, _, a in ctrls:
+            try:
+                cmds.setAttr("%s.%s" % (p, a), 0.0)
+            except Exception:
+                pass
 
     reset()
     base = snap()
-    samples = []
+    log("基准已采 %s" % {k: len(v) // 3 for k, v in base.items()})
 
-    def add(ctrl, attr, kind, value):
-        samples.append({"ctrl": ctrl, "attr": attr, "kind": kind, "value": value, "verts": snap()})
-
-    for ctrl, attrs in SCALAR_SPEC.items():
-        for attr, levels in attrs:
-            for v in levels:
-                reset()
-                if set_safe("%s.%s" % (ctrl, attr), v):
-                    add(ctrl, attr, "scalar", v)
-                if set_safe("%s.%s" % (ctrl, attr), -v):
-                    add(ctrl, attr, "scalar", -v)
-        log("标量 %s (%d)" % (ctrl, len(samples)))
-
-    for p in PHONEMES:
-        for v in LEVELS_SEM:
-            reset()
-            if set_safe("ctrlPhonemes_M." + p, v):
-                add("ctrlPhonemes_M", p, "phoneme", v)
-    log("音素 (%d)" % len(samples))
-
-    for e in EMOTIONS:
-        for v in LEVELS_SEM:
-            reset()
-            if set_safe("ctrlEmotions_M." + e, v):
-                add("ctrlEmotions_M", e, "emotion", v)
-    log("情绪 (%d)" % len(samples))
-
-    for c in POSITION_CTRLS:
-        for ax in POS_AXES:
-            for v in LEVELS_POS:
-                for sgn in (1.0, -1.0):
-                    reset()
-                    try:
-                        cmds.setAttr("%s.%s" % (c, ax), sgn * v)
-                    except Exception:
-                        continue
-                    add(c, ax, "position", sgn * v)
-        log("位置 %s (%d)" % (c, len(samples)))
+    cols = []
+    cols_neg = []
+    meta = []
+    for i, (p, kn, a) in enumerate(ctrls):
+        reset()
+        cmds.setAttr("%s.%s" % (p, a), PROBE_VALUE)
+        cols.append(snap())
+        reset()
+        cmds.setAttr("%s.%s" % (p, a), -PROBE_VALUE)
+        cols_neg.append(snap())
+        meta.append({"ctrl": kn, "attr": a, "path": p})
+        if (i + 1) % 10 == 0:
+            log("%d/%d %.0fs" % (i + 1, len(ctrls), time.time() - t0))
 
     reset()
     back = snap()
-    d = max(max(abs(a - b_) for a, b_ in zip(base[k], back[k])) for k in base)
+    d = max(max(abs(x - y) for x, y in zip(base[k], back[k])) for k in paths)
     log("全零回归 %.9f" % d)
 
-    out = WORK / "G4_verts.json"
+    def max_disp(c):
+        mx = 0.0
+        for k in paths:
+            b = base[k]
+            v = c[k]
+            for j in range(0, len(b), 3):
+                dd = (
+                    (v[j] - b[j]) ** 2 + (v[j + 1] - b[j + 1]) ** 2 + (v[j + 2] - b[j + 2]) ** 2
+                ) ** 0.5
+                if dd > mx:
+                    mx = dd
+        return mx
+
+    nz = [max_disp(c) for c in cols]
+    nz_neg = [max_disp(c) for c in cols_neg]
+
+    log("")
+    log("%-3s %-24s %-18s %10s %10s" % ("#", "控制器", "属性", "+1 位移", "-1 位移"))
+    for i, m in enumerate(meta):
+        log("%-3d %-24s %-18s %10.5f %10.5f" % (i, m["ctrl"], m["attr"], nz[i], nz_neg[i]))
+
+    dead = [meta[i]["ctrl"] + "." + meta[i]["attr"] for i in range(len(nz)) if nz[i] <= 1e-6]
+    dead_neg = [meta[i]["ctrl"] + "." + meta[i]["attr"] for i in range(len(nz_neg)) if nz_neg[i] <= 1e-6]
+    log("")
+    log("+1 有位移 %d / %d, 零位移 %s" % (len(nz) - len(dead), len(nz), dead))
+    log("-1 有位移 %d / %d, 零位移 %s" % (len(nz_neg) - len(dead_neg), len(nz_neg), dead_neg))
+
+    out = WORK / "probe_g_new_verts.json"
     with open(out, "w", encoding="utf-8") as f:
-        json.dump({"meshes": {k: len(v) // 3 for k, v in base.items()}, "base": base, "samples": samples}, f)
-    log("采样 %d 写入 %s (%.1f MB) %.0fs" % (
-        len(samples), out, out.stat().st_size / 1048576, time.time() - t0))
+        json.dump(
+            {
+                "meshes": {k: len(v) // 3 for k, v in base.items()},
+                "controls": meta,
+                "input_count": len(meta),
+                "base": base,
+                "columns": cols,
+                "columns_neg": cols_neg,
+            },
+            f,
+        )
+    log("写入 %s (%.1f MB) %.0fs" % (out, out.stat().st_size / 1048576, time.time() - t0))
 
 
 try:

@@ -1,6 +1,7 @@
 """step3: F 的 teeth 顶点 -> G 的 teeth 顶点最近点匹配
 
-F teeth 4246, G teeth 3831 (上牙+下牙拼接), 两边包围盒一致。
+G 的 teeth 是上牙+下牙拼接, F 是一整块, 两边包围盒一致。
+映射求解只用到 head/eyeL/eyeR (见 config.MESH_KEYS), 本步骤用于单独检查牙齿对应关系。
 输出: teeth_nn.npz (nn: F 每个顶点对应的 G 索引, nd: 匹配距离)
 """
 import json
@@ -11,12 +12,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import numpy as np
 
-from config import WORK
+from config import PROBE_F, PROBE_G, WORK
 
 
 def main():
-    pf = json.load(open(WORK / "probe4_verts.json", encoding="utf-8"))
-    pg = json.load(open(WORK / "G4_verts.json", encoding="utf-8"))
+    pf = json.load(open(PROBE_F, encoding="utf-8"))
+    pg = json.load(open(PROBE_G, encoding="utf-8"))
 
     ft = np.asarray(pf["base"]["teeth"]).reshape(-1, 3)
     gt = np.asarray(pg["base"]["teeth"]).reshape(-1, 3)

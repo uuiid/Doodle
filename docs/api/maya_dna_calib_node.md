@@ -36,7 +36,7 @@ doodle_dna_calib_node      系数矩阵换算成 174 个 DNA GUI 值，再经 Ri
 FACIAL_* 关节 → skinCluster → 网格
 ```
 
-系数矩阵默认编译在插件里（见 5.2–5.3 通道表），运行期可通过 `doodle_face_map_fit` 命令用样本覆盖，见第 12 节。
+系数矩阵默认编译在插件里（见 5.2–5.3 通道表），按控制器取值的正负分成两套；运行期可通过 `doodle_face_map_fit` 命令用样本覆盖，见第 12 节。
 
 ---
 
@@ -90,7 +90,7 @@ cmds.setAttr(node + ".dna_file_path", r"D:/dna/Ch2000A/head_06.dna", type="strin
 | `semantic` | `sem` | `double` 数组 | 输入 | 音素通道，**15** 个 |
 | `use_face_map` | `ufm` | `bool` | 输入 | `true` 走映射模式，`false` 直读 `gui_control_list` |
 | `face_map_samples` | `fms` | 复合数组 | 输入 | 拟合样本，见第 12 节 |
-| `face_map_coef` | `fmc` | `double` 数组 | 输入 | 覆盖用的系数矩阵，11658 个；空则用编译期默认值 |
+| `face_map_coef` | `fmc` | `double` 数组 | 输入 | 覆盖用的系数矩阵，23316 个（正向 11658 + 负向 11658）；空则用编译期默认值 |
 | `output_join_transforms` | `out_jt` | `double` 数组 | 输出 | 关节平移，7560 个 |
 | `output_join_rotations` | `out_jr` | `angle` 数组 | 输出 | 关节旋转，7560 个 |
 | `output_join_scales` | `out_js` | `double` 数组 | 输出 | 关节缩放，7560 个 |
@@ -531,13 +531,17 @@ cmds.connectAttr("%s.output_join_transforms[0]" % dc, "someNode.someAttr")
 
 ### 12.1 原理
 
-矩阵每列对应一个通道：
+控制器是**双向**的（如 `translateX` 可正可负），但 DNA 的 GUI 值只能是 `[0, 1]`。因此映射按方向拆成两套系数：
 
 ```
-gui = M · ctrl        M 的第 c 列 = 通道 c 为 1 时的 174 个 GUI 值
+gui[i] = clamp( Σ_c ( coef_pos[c][i] · max(ctrl[c], 0) + coef_neg[c][i] · max(-ctrl[c], 0) ), 0, 1 )
 ```
 
-所以只要给出「通道 c 为 1 时，期望的 174 个 GUI 值是什么」，就能直接替换第 c 列，其余列保持不变。
+- `ctrl ≥ 0` 走 `coef_pos`
+- `ctrl < 0` 走 `coef_neg`（作用在 `|ctrl|` 上）
+- 两者互斥，不会同时累加
+
+正负方向的形变在简单绑定里通常是**两套完全不同的表情**（例如嘴角上提 vs 下垂），而不是镜像。实测 `ctrlCheek_L.translateX` 正负两组顶点位移的差范数达 22.4，因此必须分开拟合。
 
 ### 12.2 样本属性 `face_map_samples`
 
@@ -546,10 +550,10 @@ gui = M · ctrl        M 的第 c 列 = 通道 c 为 1 时的 174 个 GUI 值
 | 子属性 | 短名 | 类型 | 含义 |
 | --- | --- | --- | --- |
 | `face_map_sample_channel` | `fmsch` | `string` | 通道名，必须是 5.2–5.3 表里的名字 |
-| `face_map_sample_value` | `fmsv` | `double` | 该通道的取值（**不能为 0**） |
+| `face_map_sample_value` | `fmsv` | `double` | 该通道的取值（**不能为 0**；正负决定写入哪一组系数） |
 | `face_map_sample_gui` | `fmsg` | `double` 数组 | 该通道单独取此值时的 174 个 GUI 值 |
 
-**样本语义是严格的单通道**：填入的 `gui` 必须是「只有这一条通道非零、其余全 0」时的结果。命令会按 `gui / value` 反解系数并校验落在 `[0, 1]` 内，越界直接报错。同一通道有多条样本时按最小二乘拟合，见 [maya_commands.md](maya_commands.md) 的「计算规则」。
+**样本语义是严格的单通道**：填入的 `gui` 必须是「只有这一条通道非零、其余全 0」时的结果。命令会按 `gui / |value|` 反解系数并校验落在 `[0, 1]` 内，越界直接报错。同一通道有多条样本时按最小二乘拟合，见 [maya_commands.md](maya_commands.md) 的「计算规则」。
 
 ```python
 base = node + ".face_map_samples[0]"
@@ -558,6 +562,8 @@ cmds.setAttr(base + ".face_map_sample_value", 1.0)
 for k in range(174):
     cmds.setAttr("%s.face_map_sample_gui[%d]" % (base, k), gui_values[k])
 ```
+
+`face_map_sample_value` 的符号决定写入哪一组：正值写 `coef_pos`，负值写 `coef_neg`。
 
 ### 12.3 执行拟合
 
@@ -572,9 +578,10 @@ cmds.doodle_face_map_fit()
 
 1. 读 `face_map_samples` 的全部样本
 2. 逐条校验：值为 0 报错；`gui` 分量数 ≠ 174 报错；通道名不在表里报错
-3. 以编译期默认矩阵为基础，按通道分组做最小二乘 `coef = Σ(gui·value) / Σ(value²)`
-4. 校验结果落在 `[0, 1]` 内，越界报错
-5. 写入 `face_map_coef[0..11657]`
+3. 按 `value` 的符号把样本分到正、负两组
+4. 每组以对应的编译期默认矩阵为基础，按通道分组做最小二乘 `coef = Σ(gui·|value|) / Σ(value²)`
+5. 校验结果落在 `[0, 1]` 内，越界报错
+6. 写入 `face_map_coef[0..23315]`：`[0..11657]` 是正向，`[11658..23315]` 是负向
 
 写入后节点立即改用覆盖矩阵，无需重开场景。`face_map_coef` 会存进 `.ma`。
 
@@ -583,17 +590,19 @@ cmds.doodle_face_map_fit()
 清空 `face_map_coef`：
 
 ```python
-for i in range(11658):
+for i in range(23316):
     cmds.removeMultiInstance(node + ".face_map_coef[%d]" % i, b=True)
 ```
 
-元素数少于 11658 时节点自动退回编译期默认矩阵。
+元素数少于 23316 时节点自动退回编译期默认矩阵。
 
 ### 12.5 注意
 
 - 样本只覆盖**单列**，未给样本的通道完全不受影响
+- 正负两组互不影响：只给正向样本时，负向仍用编译期默认值
 - 恢复默认后样本属性仍在，可再次调用 `doodle_face_map_fit`
 - 原始矩阵与各通道的拟合误差见 5.2–5.3 的误差列，优先修正误差大的通道（如 `ctrlNose_L/R.translateX` 0.95、`ctrlEye_L/R.pupil` 0.85）
+- 部分通道在负方向上没有形变（`ctrlCheek_L/R.translateY`、`ctrlNose_L/R.translateY`），它们的负向系数全 0，属正常
 
 ---
 

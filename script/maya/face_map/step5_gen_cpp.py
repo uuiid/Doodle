@@ -1,6 +1,6 @@
-"""step5: map_dna.json -> face_map_data.h / .cpp
+"""step5: map_dna_b2.json -> face_map_data.h / .cpp
 
-通道顺序沿用已有头文件, 避免破坏接线约定。
+生成正负两套系数矩阵与可用性标记。通道顺序沿用既有头文件, 避免破坏接线约定。
 输出: src/maya_plug/data/face_map_data.h/.cpp
 """
 import json
@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from config import ROOT, WORK
+from config import MAP_JSON, ROOT
 
 DATA_DIR = ROOT / "src" / "maya_plug" / "data"
 HDR = DATA_DIR / "face_map_data.h"
@@ -31,24 +31,39 @@ def read_existing_order():
     return re.findall(r'"([^"]+)"', m.group(1))
 
 
+def write_flags(f, name, order, table):
+    f.write("inline constexpr std::array<bool, k_channel_count> %s{\n" % name)
+    for n in order:
+        f.write("    %s,\n" % ("true" if n in table else "false"))
+    f.write("};\n\n")
+
+
+def write_array(f, name, order, table, n_in):
+    f.write("inline constexpr std::array<double, k_channel_count * k_input_count> %s{\n" % name)
+    for n in order:
+        coef = table[n]["coef"] if n in table else [0.0] * n_in
+        for i in range(0, len(coef), 8):
+            f.write("    " + ", ".join("%.17g" % c for c in coef[i : i + 8]) + ",\n")
+    f.write("};\n\n")
+
+
 def main():
-    d = json.load(open(WORK / "map_dna.json", encoding="utf-8"))
+    d = json.load(open(MAP_JSON, encoding="utf-8"))
     n_in = d["input_count"]
-    chans = d["channels"]
+    pos = d["channels_pos"]
+    neg = d["channels_neg"]
 
     order = read_existing_order()
     if not order:
-        order = list(chans.keys())
-        log("无既有头文件, 使用 map_dna.json 顺序")
+        order = d["channel_order"]
+        log("无既有头文件, 使用 map_dna_b2.json 顺序")
     else:
         log("沿用既有通道顺序 %d 个" % len(order))
 
-    missing = [n for n in order if n not in chans]
+    missing = [n for n in order if n not in pos and n not in neg]
     if missing:
-        log("错误: map_dna.json 缺少通道 %s" % missing)
-        sys.exit(1)
+        log("警告: 两个方向都没有系数的通道 %s" % missing)
 
-    HDR.write_text("", encoding="utf-8")
     with open(HDR, "w", encoding="utf-8", newline="\n") as f:
         f.write("#pragma once\n\n")
         f.write("#include <array>\n#include <cstddef>\n#include <string_view>\n\n")
@@ -59,29 +74,28 @@ def main():
         for n in order:
             f.write('    "%s",\n' % n)
         f.write("};\n\n")
-        f.write("inline constexpr std::array<double, k_channel_count> k_channel_ref_value{\n")
-        for n in order:
-            f.write("    %.17g,\n" % float(chans[n]["ref_value"]))
-        f.write("};\n\n")
-        f.write("inline constexpr std::array<double, k_channel_count * k_input_count> k_channel_coef{\n")
-        for n in order:
-            coef = chans[n]["coef"]
-            for i in range(0, len(coef), 8):
-                f.write("    " + ", ".join("%.17g" % c for c in coef[i : i + 8]) + ",\n")
-        f.write("};\n\n")
+
+        write_flags(f, "k_channel_available_pos", order, pos)
+        write_flags(f, "k_channel_available_neg", order, neg)
+        write_array(f, "k_channel_coef_pos", order, pos, n_in)
+        write_array(f, "k_channel_coef_neg", order, neg, n_in)
+
         f.write("}  // namespace doodle::maya_plug::face_map\n")
 
     with open(CPP, "w", encoding="utf-8", newline="\n") as f:
         f.write('#include "face_map_data.h"\n\n')
         f.write("namespace doodle::maya_plug::face_map {\n\n")
-        f.write("static_assert(k_input_count * k_channel_count == k_channel_coef.size());\n")
+        f.write("static_assert(k_input_count * k_channel_count == k_channel_coef_pos.size());\n")
+        f.write("static_assert(k_input_count * k_channel_count == k_channel_coef_neg.size());\n")
         f.write("static_assert(k_channel_names.size() == k_channel_count);\n\n")
         f.write("}  // namespace doodle::maya_plug::face_map\n")
 
-    errs = [chans[n]["rel_err"] for n in order]
+    ep = [pos[n]["rel_err"] for n in order if n in pos]
+    en = [neg[n]["rel_err"] for n in order if n in neg]
     log("写入 %s" % HDR)
-    log("通道 %d, 输入 %d, 系数 %d" % (len(order), n_in, len(order) * n_in))
-    log("误差 平均 %.4f 最大 %.4f" % (sum(errs) / len(errs), max(errs)))
+    log("通道 %d, 输入 %d" % (len(order), n_in))
+    log("正向 %d 通道, 误差 平均 %.4f 最大 %.4f" % (len(ep), sum(ep) / len(ep), max(ep)))
+    log("负向 %d 通道, 误差 平均 %.4f 最大 %.4f" % (len(en), sum(en) / len(en), max(en)))
     log("文件 %.1f KB" % (HDR.stat().st_size / 1024))
 
 
