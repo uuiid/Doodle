@@ -80,13 +80,13 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
   const auto l_send_and_catch = [](
                                     std::string_view in_server_url, std::string_view in_host,
                                     std::string_view in_target, std::string_view in_auth,
-                                    http_response_body_type in_response_body_type
+                                    http_response_body_type in_response_body_type, bool in_set_host = true
                                 ) -> boost::asio::awaitable<std::variant<std::string, http_response_t>> {
     http_request_t l_request{};
     l_request.method_             = boost::beast::http::verb::get;
     l_request.target_             = std::string{in_target};
     l_request.response_body_type_ = in_response_body_type;
-    l_request.header_.set(boost::beast::http::field::host, std::string{in_host});
+    if (in_set_host) l_request.header_.set(boost::beast::http::field::host, std::string{in_host});
     if (!in_auth.empty()) l_request.header_.set(boost::beast::http::field::authorization, std::string{in_auth});
     l_request.timeout_ = std::chrono::seconds{20};
 
@@ -97,6 +97,17 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
       co_return std::string{e.what()};
     }
   };
+
+  const auto l_sand_no_host_result = co_await l_send_and_catch(
+      k_sand_ssl_url, k_sand_host, k_sand_docs_target, {}, http_response_body_type::string, false
+  );
+  l_result["https_sand_docs_auto_host"] = run_case([&] {
+    const auto* l_res = std::get_if<http_response_t>(&l_sand_no_host_result);
+    DOODLE_CHICK(
+        l_res != nullptr, "未设置 host 时 sender 未自动补齐 host: {}", std::get<std::string>(l_sand_no_host_result)
+    );
+    DOODLE_CHICK(l_res->ok(), "自动 host 的请求状态码异常: {}", l_res->result_);
+  });
 
   const auto l_sand_result = co_await l_send_and_catch(
       k_sand_ssl_url, k_sand_host, k_sand_docs_target, {}, http_response_body_type::string

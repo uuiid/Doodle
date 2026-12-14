@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -47,6 +48,7 @@ struct DOODLELIB_API http_request_t {
   boost::beast::http::request_header<boost::beast::http::fields> header_{};
   http_response_body_type response_body_type_{http_response_body_type::json};
   std::chrono::seconds timeout_{doodle_config::g_timeout};
+  std::optional<std::size_t> body_limit_{};
 
   [[nodiscard]] std::string body_as_string() const;
   [[nodiscard]] bool has_body() const;
