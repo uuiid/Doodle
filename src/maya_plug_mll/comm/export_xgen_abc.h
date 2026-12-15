@@ -20,5 +20,6 @@ class xgen_abc_export : public TemplateAction<xgen_abc_export, xgen_abc_export_n
   struct impl;
   std::unique_ptr<impl> p_i;
   void parse_args(const MArgList &args);
+  MStatus measure_it();
 };
 }  // namespace doodle::maya_plug

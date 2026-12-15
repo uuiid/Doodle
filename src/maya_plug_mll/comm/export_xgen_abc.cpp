@@ -42,6 +42,7 @@
 #include <maya/MItSelectionList.h>
 #include <maya/MPointArray.h>
 #include <maya/MSelectionList.h>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -434,11 +435,10 @@ class XgenRender : public XGenRenderAPI::ProceduralCallbacks {
   std::string ir_render_cam_ratio_;
   std::shared_ptr<xgen_alembic_out> o_alembic_out_;
   XgPatch* xgen_patch_{};
+  bool measure_length_{false};
+  double* max_len_{nullptr};
 
- public:
-  xgen_abc_export* p_owner;
-  XgenRender(xgen_abc_export* in_owner, const std::shared_ptr<xgen_alembic_out>& in_out, XgPatch* in_patch)
-      : p_owner{in_owner}, o_alembic_out_(in_out), xgen_patch_{in_patch} {
+  void init_render_cam_() {
     const static auto l_b_camera_ortho{false};
     const static auto l_camera_pos{SgVec3d{-48.4233, 29.8617, -21.2033}};
     const static auto l_camera_fov{54.432224};
@@ -452,8 +452,21 @@ class XgenRender : public XGenRenderAPI::ProceduralCallbacks {
     ir_render_cam_ratio_ = fmt::format("{}", l_camera_ratio);
   }
 
+ public:
+  xgen_abc_export* p_owner;
+  XgenRender(xgen_abc_export* in_owner, const std::shared_ptr<xgen_alembic_out>& in_out, XgPatch* in_patch)
+      : p_owner{in_owner}, o_alembic_out_(in_out), xgen_patch_{in_patch} {
+    init_render_cam_();
+  }
+
+  XgenRender(xgen_abc_export* in_owner, XgPatch* in_patch, double* in_max_len)
+      : p_owner{in_owner}, xgen_patch_{in_patch}, measure_length_{true}, max_len_{in_max_len} {
+    init_render_cam_();
+  }
+
   ~XgenRender() override;
   void flush(const char* in_geom, XGenRenderAPI::PrimitiveCache* in_cache) override;
+  void measure_section(XGenRenderAPI::PrimitiveCache* in_cache);
   void log(const char* in_str) override;
   bool get(EBoolAttribute) const override;
   float get(EFloatAttribute) const override;
@@ -476,7 +489,36 @@ class XgenRender : public XGenRenderAPI::ProceduralCallbacks {
 };
 XgenRender::~XgenRender() = default;
 void XgenRender::flush(const char* in_geom, XGenRenderAPI::PrimitiveCache* in_cache) {
+  if (measure_length_) {
+    measure_section(in_cache);
+    return;
+  }
   o_alembic_out_->write_section(in_cache, xgen_patch_);
+}
+void XgenRender::measure_section(XGenRenderAPI::PrimitiveCache* in_cache) {
+  using namespace XGenRenderAPI;
+  if (!in_cache->get(PrimitiveCache::PrimIsSpline)) return;
+  if (!max_len_) return;
+
+  auto* l_pos           = in_cache->get(PrimitiveCache::Points, 0);
+  auto l_num            = in_cache->get(PrimitiveCache::NumVertices, 0);
+  const auto l_num_size = in_cache->getSize2(PrimitiveCache::NumVertices, 0);
+
+  std::size_t l_index_off{};
+  for (auto z = 0; z < l_num_size; ++z) {
+    const auto l_curve_verts = l_num[z];
+    boost::scope::scope_exit l_exit{[&]() { l_index_off += l_curve_verts; }};
+    if (l_curve_verts <= 2) continue;
+
+    const auto l_store_verts = l_curve_verts - 2;
+    double l_total{};
+    for (std::size_t j = 0; j + 1 < l_store_verts; ++j) {
+      const auto& l_prev = l_pos[l_index_off + 1 + j];
+      const auto& l_cur  = l_pos[l_index_off + 2 + j];
+      l_total += std::hypot(std::hypot(l_cur.x - l_prev.x, l_cur.y - l_prev.y), l_cur.z - l_prev.z);
+    }
+    if (l_total > *max_len_) *max_len_ = l_total;
+  }
 }
 void XgenRender::log(const char* in_str) { p_owner->displayInfo(in_str); }
 bool XgenRender::get(EBoolAttribute in_attr) const {
@@ -511,6 +553,8 @@ struct xgen_abc_export::impl {
   std::vector<palette_warp> palette_v{};
   std::set<std::string> select_des_name{};
   xgen_curve_refit_option refit_opt_{};
+  bool measure_length_{false};
+  std::map<std::string, double> max_len_map_{};
   std::string create_render_args(const palette_warp& in_, const XgDescription* in_des, const XgPatch* in_patch);
 };
 xgen_abc_export::xgen_abc_export() : p_i{std::make_unique<impl>()} {}
@@ -518,6 +562,7 @@ xgen_abc_export::~xgen_abc_export() = default;
 MSyntax xgen_abc_export_syntax() {
   MSyntax syntax;
   syntax.addFlag("-rs", "-resample_step", MSyntax::kDouble);
+  syntax.addFlag("-ml", "-measure_length", MSyntax::kNoArg);
   syntax.setObjectType(MSyntax::kSelectionList);
   syntax.useSelectionAsDefault(true);
   return syntax;
@@ -593,6 +638,8 @@ struct xgen_render_des {
   std::vector<std::unique_ptr<xgen_render_face>> face_list_{};
 };
 MStatus xgen_abc_export::redoIt() {
+  if (p_i->measure_length_) return measure_it();
+
   std::vector<std::unique_ptr<xgen_render_des>> l_render_list{};
   // 初始化渲染器
   for (auto&& i : p_i->palette_v) {
@@ -683,6 +730,50 @@ MStatus xgen_abc_export::redoIt() {
   return MStatus::kSuccess;
 }
 
+MStatus xgen_abc_export::measure_it() {
+  if (p_i->select_des_name.empty()) return MStatus::kSuccess;
+
+  for (auto&& i : p_i->palette_v) {
+    for (auto j = 0; j < i.palette_ptr->numDescriptions(); ++j) {
+      auto l_des = i.palette_ptr->description(j);
+      if (!l_des || !p_i->select_des_name.contains(l_des->name())) continue;
+
+      auto&& l_max_len = p_i->max_len_map_[l_des->name()];
+
+      for (auto&& [l_path_name, l_ptr] : l_des->patches()) {
+        if (!l_ptr) continue;
+        auto l_arg = p_i->create_render_args(i, l_des, l_ptr);
+        auto l_main_render = std::make_unique<XgenRender>(this, l_ptr, &l_max_len);
+        auto l_patch_renderer = std::unique_ptr<XGenRenderAPI::PatchRenderer>(
+            XGenRenderAPI::PatchRenderer::init(l_main_render.get(), l_arg.c_str())
+        );
+        if (!l_patch_renderer) continue;
+        auto l_parallel_renderer = std::unique_ptr<XGenRenderAPI::ParallelRenderer>(
+            XGenRenderAPI::ParallelRenderer::init(l_patch_renderer.get())
+        );
+        if (!l_parallel_renderer) continue;
+
+        XGenRenderAPI::bbox l_sub_bbox{};
+        std::uint32_t l_face_id = -1;
+        while (l_patch_renderer->nextFace(l_sub_bbox, l_face_id))
+          l_parallel_renderer->enqueue(XGenRenderAPI::FaceRenderer::init(l_patch_renderer.get(), l_face_id));
+        l_parallel_renderer->spawnAndWait();
+      }
+    }
+  }
+
+  if (p_i->max_len_map_.empty()) return MStatus::kSuccess;
+
+  MStringArray l_result{};
+  for (auto&& [l_name, l_len] : p_i->max_len_map_) {
+    displayInfo(conv::to_ms(fmt::format("描述 {} 渲染曲线最大长度 {:.3f}", l_name, l_len)));
+    l_result.append(MString{l_name.c_str()});
+    l_result.append(MString{fmt::format("{:.3f}", l_len).c_str()});
+  }
+  setResult(l_result);
+  return MStatus::kSuccess;
+}
+
 void xgen_abc_export::parse_args(const MArgList& in_arg) {
   MStatus status;
   MArgDatabase const arg_data{syntax(), in_arg, &status};
@@ -690,6 +781,7 @@ void xgen_abc_export::parse_args(const MArgList& in_arg) {
   MSelectionList list{};
   maya_chick(arg_data.getObjects(list));
   if (arg_data.isFlagSet("-rs")) p_i->refit_opt_.arc_step_ = arg_data.flagArgumentDouble("-rs", 0);
+  if (arg_data.isFlagSet("-ml")) p_i->measure_length_ = true;
 
   MItSelectionList it_list{list, MFn::kDagNode, &status};
   maya_chick(status);
