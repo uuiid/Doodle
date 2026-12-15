@@ -40,33 +40,6 @@ double point_dist(const point_t& in_lhs, const point_t& in_rhs) {
   return std::sqrt(l_d[0] * l_d[0] + l_d[1] * l_d[1] + l_d[2] * l_d[2]);
 }
 
-std::vector<float_t> solve_dense(std::vector<std::vector<float_t>> in_matrix, std::vector<float_t> in_rhs) {
-  const auto l_n = in_rhs.size();
-  for (std::size_t col = 0; col < l_n; ++col) {
-    auto l_pivot = col;
-    for (std::size_t r = col + 1; r < l_n; ++r) {
-      if (std::abs(in_matrix[r][col]) > std::abs(in_matrix[l_pivot][col])) l_pivot = r;
-    }
-    DOODLE_CHICK(std::abs(in_matrix[l_pivot][col]) > 1e-14, "xgen 曲线反解的系数矩阵奇异, 列 {}", col);
-    std::swap(in_matrix[col], in_matrix[l_pivot]);
-    std::swap(in_rhs[col], in_rhs[l_pivot]);
-    for (std::size_t r = col + 1; r < l_n; ++r) {
-      const auto l_factor = in_matrix[r][col] / in_matrix[col][col];
-      if (l_factor == 0.0) continue;
-      for (std::size_t c = col; c < l_n; ++c) in_matrix[r][c] -= l_factor * in_matrix[col][c];
-      in_rhs[r] -= l_factor * in_rhs[col];
-    }
-  }
-  std::vector<float_t> l_result(l_n);
-  for (std::size_t r = l_n; r > 0; --r) {
-    const auto l_row = r - 1;
-    auto l_sum       = in_rhs[l_row];
-    for (std::size_t c = l_row + 1; c < l_n; ++c) l_sum -= in_matrix[l_row][c] * l_result[c];
-    l_result[l_row] = l_sum / in_matrix[l_row][l_row];
-  }
-  return l_result;
-}
-
 point_t de_boor_evaluate(const std::vector<point_t>& in_cvs, float_t in_u, const std::vector<float_t>& in_knots);
 
 std::vector<float_t> make_export_knots(std::size_t in_count) {
@@ -112,50 +85,6 @@ point_t de_boor_evaluate(const std::vector<point_t>& in_cvs, float_t in_u, const
   }
   return l_d[l_degree];
 }
-
-float_t de_boor_basis(std::size_t in_index, std::size_t in_count, float_t in_u, const std::vector<float_t>& in_knots) {
-  constexpr std::size_t l_degree{3};
-  if (in_u < in_knots[0] || in_u > in_knots[in_count]) return 0.f;
-  const auto l_span = find_span(in_count, l_degree, in_u, in_knots);
-  std::array<float_t, 4> l_d{};
-  for (std::size_t j = 0; j < 4; ++j) l_d[j] = (l_span >= l_degree && l_span - l_degree + j == in_index) ? 1.f : 0.f;
-  for (std::size_t r = 1; r <= l_degree; ++r) {
-    for (std::size_t j = l_degree; j >= r; --j) {
-      const auto l_i     = j + l_span - l_degree;
-      const auto l_denom = in_knots[l_i + l_degree + 1 - r] - in_knots[l_i];
-      const auto l_alpha = l_denom == 0.f ? 0.f : (in_u - in_knots[l_i]) / l_denom;
-      l_d[j]             = (1.f - l_alpha) * l_d[j - 1] + l_alpha * l_d[j];
-      if (j == r) break;
-    }
-  }
-  return l_d[l_degree];
-}
-
-std::vector<point_t> fit_controls(const std::vector<point_t>& in_points) {
-  const auto l_n = in_points.size();
-  DOODLE_CHICK(l_n >= 4, "xgen 曲线反解至少需要 4 个型值点, 实际 {}", l_n);
-
-  const auto l_knots = make_export_knots(l_n);
-  const auto l_lo    = l_knots[3];
-  const auto l_hi    = l_knots[l_n];
-  DOODLE_CHICK(l_hi > l_lo, "xgen 曲线反解的节点区间无效 [{}, {}]", l_lo, l_hi);
-
-  std::vector<std::vector<float_t>> l_matrix(l_n, std::vector<float_t>(l_n, 0.f));
-  for (std::size_t j = 0; j < l_n; ++j) {
-    const auto l_u = l_lo + (l_hi - l_lo) * static_cast<float_t>(j) / static_cast<float_t>(l_n - 1);
-    for (std::size_t i = 0; i < l_n; ++i) l_matrix[j][i] = de_boor_basis(i, l_n, l_u, l_knots);
-  }
-
-  std::vector<point_t> l_controls(l_n);
-  for (std::size_t k = 0; k < 3; ++k) {
-    std::vector<float_t> l_rhs(l_n);
-    for (std::size_t j = 0; j < l_n; ++j) l_rhs[j] = static_cast<float_t>(in_points[j][k]);
-    const auto l_solved = solve_dense(l_matrix, l_rhs);
-    for (std::size_t j = 0; j < l_n; ++j) l_controls[j][k] = l_solved[j];
-  }
-  return l_controls;
-}
-
 
 }  // namespace
 
@@ -240,7 +169,12 @@ std::vector<point_t> xgen_curve::resample() const {
     const auto l_ratio = target_count_ == 1 ? 0.0 : static_cast<double>(i) / static_cast<double>(target_count_ - 1);
     l_points[i]        = evaluate(l_ratio * length_);
   }
-  return fit_controls(l_points);
+  // 这里只按弧长重采样, 不再把重采样点插值反解回控制点:
+  // 重采样点数往往远多于原始控制点, 反解的系数矩阵随点数增加急剧病态
+  // (十几点的主元量级约 1e-2, 上百点会掉到 1e-12), 插值会把浮点误差
+  // 放大上万倍, 控制点飞出型值点包围盒, 渲染成打圈/螺旋。
+  // 重采样点已经足够密, 直接作为控制点即可保持形态。
+  return l_points;
 }
 
 std::vector<double> xgen_curve::resample_widths(const std::vector<double>& in_widths) const {
