@@ -376,6 +376,70 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_sand_client, get) {
     );
   });
 
+  l_result["query_429_retryable"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::get, std::string{k_generations_target},
+        {make_sand_error(boost::beast::http::status::too_many_requests, "rate_limited", "too many")}
+    );
+    auto l_res = await_sync(l_client.query_task(
+        make_task(
+            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::video,
+            std::string{k_mock_generation_id}
+        )
+    ));
+    DOODLE_CHICK(
+        l_res.status_ == doodle::seedance2::task_status::failed, "429 时状态不是 failed: {}",
+        static_cast<int>(l_res.status_)
+    );
+    DOODLE_CHICK(l_res.need_retry_, "429 时应标记 need_retry");
+  });
+
+  l_result["query_500_retryable"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::get, std::string{k_generations_target},
+        {make_sand_error(boost::beast::http::status::internal_server_error, "internal_error", "偶发 500")}
+    );
+    auto l_res = await_sync(l_client.query_task(
+        make_task(
+            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::video,
+            std::string{k_mock_generation_id}
+        )
+    ));
+    DOODLE_CHICK(l_res.need_retry_, "500 时应标记 need_retry");
+  });
+
+  l_result["query_502_retryable"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::get, std::string{k_generations_target},
+        {make_sand_error(boost::beast::http::status::bad_gateway, "bad_gateway", "持续 502")}
+    );
+    auto l_res = await_sync(l_client.query_task(
+        make_task(
+            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::video,
+            std::string{k_mock_generation_id}
+        )
+    ));
+    DOODLE_CHICK(l_res.need_retry_, "502 时应标记 need_retry");
+  });
+
+  l_result["query_504_retryable"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::get, std::string{k_generations_target},
+        {make_sand_error(boost::beast::http::status::gateway_timeout, "gateway_timeout", "504 超时")}
+    );
+    auto l_res = await_sync(l_client.query_task(
+        make_task(
+            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::video,
+            std::string{k_mock_generation_id}
+        )
+    ));
+    DOODLE_CHICK(l_res.need_retry_, "504 时应标记 need_retry");
+  });
+
   l_result["query_404_throws"] = run_case([&] {
     auto l_client = make_client();
     l_client.main_sender()->add_rule(
