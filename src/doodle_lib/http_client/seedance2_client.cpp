@@ -44,8 +44,11 @@ doodle::seedance2::task_status seedance2_client::parse_status(const nlohmann::js
 }
 
 bool seedance2_client::is_retryable_error(const nlohmann::json& in_body) {
+  if (!in_body.is_object()) return false;
   if (!in_body.contains("error")) return false;
-  auto l_message = in_body.at("error").value("message", std::string{});
+  const auto& l_error = in_body.at("error");
+  if (!l_error.is_object()) return false;
+  auto l_message = l_error.value("message", std::string{});
   return l_message.find("timeout while fetching resource") != std::string::npos;
 }
 

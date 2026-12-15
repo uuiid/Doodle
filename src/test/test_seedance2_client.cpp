@@ -84,6 +84,7 @@ http_response_t make_query_response(std::string_view in_status) {
       {"model", "doubao-seedance-2-0-260128"},
       {"status", std::string{in_status}},
       {"content", nullptr},
+      {"error", nullptr},
       {"created_at", 1765764000},
   };
   if (in_status == "succeeded") {
@@ -239,6 +240,28 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_seedance2_client, get) {
     DOODLE_CHICK(l_res.result_files_.size() == 1, "查询成功时未取到视频 URL");
     DOODLE_CHICK(l_res.result_files_.front() == k_mock_video_url, "视频 URL 不匹配: {}", l_res.result_files_.front());
     DOODLE_CHICK(l_res.completion_tokens_ == 12345, "completion_tokens 不匹配: {}", l_res.completion_tokens_);
+  });
+
+  l_result["query_null_error"] = run_case([&] {
+    auto l_client = make_client();
+    nlohmann::json l_body{
+        {"id", std::string{k_mock_task_id}},
+        {"status", "queued"},
+        {"content", nullptr},
+        {"error", nullptr},
+    };
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::get, std::string{k_submit_target},
+        {make_response(boost::beast::http::status::ok, std::move(l_body))}
+    );
+    auto l_res = await_sync(
+        l_client.query_task(make_task(doodle::seedance2::task_status::queued, std::string{k_mock_task_id}))
+    );
+    DOODLE_CHICK(
+        l_res.status_ == doodle::seedance2::task_status::queued, "error 为 null 时状态不应改变: {}",
+        static_cast<int>(l_res.status_)
+    );
+    DOODLE_CHICK(!l_res.need_retry_, "error 为 null 时不应标记 need_retry");
   });
 
   l_result["query_failed"] = run_case([&] {
