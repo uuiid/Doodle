@@ -5,12 +5,14 @@ enum:
   - apipy_image
   - kmt_image
   - gemini_image
+  - sand
 description: |
   seedance2 - 豆包/火山方舟 Seedance2 后端（异步任务轮询，按 completion_tokens 计费）,
   transfer_station - 中转站后端（Grsai，按模型积分计费，失败/违规按模型策略返还）,
   apipy_image - API易（apiyi.com）图片后端（同步单次调用，无 task_id，按响应 usage 计费）,
   kmt_image - 快米兔（52pay.com）图片中转站（异步任务，提交拿任务号后轮询 /v1/images/tasks/{id}，按模型点数一口价计费，失败与违规均不扣费）,
-  gemini_image - 已下线，仅为存量任务兼容保留，不再提供创建入口
+  gemini_image - 已下线，仅为存量任务兼容保留，不再提供创建入口,
+  sand - Sand.ai（api.sand.ai）视频后端（异步任务，提交拿 generation id 后轮询 /v2/generations/{id}，按输出秒数折算 token 计费）
 
   `apipy_image` 是**同步后端**：上游不返回异步 task id、也没有查询接口，一次
   `/v1/images/generations`（无参考图）或 `/v1/images/edits`（有参考图）调用会占用连接
@@ -30,3 +32,29 @@ description: |
 
   `gemini_image` 枚举值保留只是为了能读出历史任务行，服务端已不再提供该后端：新建任务时
   它不会走任何图片客户端，启动清理会把它残留的 `running` 行统一置为 `failed`。
+
+  `sand` 是**视频异步后端**，与 `seedance2` 同为「提交 → 轮询」形态，但协议不同：
+
+  - 提交 `POST /v2/generations` 成功返回 `202 Accepted` 且响应体只有 `{id}`（没有 status），
+    服务端据此把任务置为 `queued`；失败按状态码决定 `need_retry`。
+  - 轮询 `GET /v2/generations/{id}`，`status` 取值 `queued` / `processing` / `succeeded` /
+    `failed` / `canceled`：前两者映射为 `running`，`canceled` 映射为 `cancelled`。
+    查询返回 429 / 500 / 502 / 504 时置 `need_retry`，其余非 200（如 404
+    `generation_not_found`）直接抛错、不重试。
+  - 只支持 `type=video`；提交 `picture` / `inference` 会直接置为 `failed`，不发出下游请求。
+  - 计费按输出时长折算：`completion_tokens = usd_per_second × 秒数 → 人民币 → token`，
+    秒数优先取 `output.duration`，缺失时用 `output.mediaDuration` 向上取整；
+    模型未登记定价时提交阶段即拒绝。
+
+  `data_request` 与 `Seedance2TaskDataRequest.yaml` 同形（`model` / `resolution` / `content`），
+  但转换到上游原生结构时只取其中一部分：
+
+  - `content` 里的 `type=text` 项按顺序拼接成**单个** `parts[type=text]`；
+    `type=image_url` 的参考图逐张转成 `parts[type=reference_image]`，最多 10 张。
+  - 参考图的 `url` 以字符串形式内联进 `parts`，因此必须是上游可访问的公网地址；
+    服务端不为其生成本站签名。
+  - **不支持参考视频与参考音频**：`content` 里出现 `type=video_url` / `type=audio_url`
+    时提交直接返回 400，不发出下游请求。
+  - `resolution` **只接受 `1080p`**（留空时也按 `1080p` 下发），其它取值提交即返回 400。
+  - `ratio` 留空或传 `adaptive` 时由模型自行选择画幅，非空则必须是 `w:h` 形式。
+  - `duration` 传 `0` 时转成上游的 `-1` 交给模型决定；否则必须是正整数秒。
