@@ -8,11 +8,13 @@
 #include <doodle_lib/logger/logger.h>
 
 #include <boost/system/system_error.hpp>
+#include <boost/uuid/uuid_io.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fmt/format.h>
+#include <ranges>
 #include <regex>
 
 namespace doodle::http {
@@ -189,8 +191,21 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::submit_ta
     co_return l_result;
   }
 
-  const auto l_req_body         = in_task.data_request_.get<doodle::seedance2::video_request_t>();
-  const request_t l_sand_req{l_req_body};
+  const auto l_req_body = in_task.data_request_.get<doodle::seedance2::video_request_t>();
+  request_t l_sand_req{l_req_body};
+
+  const auto l_has_reference_image = std::ranges::any_of(
+      l_sand_req.parts_, [](const part_t& in_part) { return in_part.type_ == part_t::part_type::image; }
+  );
+  if (l_has_reference_image) {
+    const auto l_ip  = co_await get_ip_str();
+    const auto l_uid = in_task.user_id_.is_nil() ? std::string{} : boost::uuids::to_string(in_task.user_id_);
+    for (auto& l_part : l_sand_req.parts_) {
+      if (l_part.type_ != part_t::part_type::image || l_part.image_url_.empty()) continue;
+      l_part.image_url_ = to_public_url(l_part.image_url_, l_ip, url_sign_secret_, l_uid);
+    }
+  }
+
   const nlohmann::json l_body = l_sand_req;
 
   http_request_t l_http_request{};

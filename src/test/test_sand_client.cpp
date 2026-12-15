@@ -51,6 +51,7 @@ void await_sync(boost::asio::awaitable<void>&& in_awaitable) {
 constexpr std::string_view k_generations_target{"/v2/generations"};
 constexpr std::string_view k_mock_generation_id{"987654321"};
 constexpr std::string_view k_mock_video_url{"https://files.example.com/video.mp4?signature=example"};
+constexpr std::string_view k_mock_ip{"203.0.113.7"};
 
 http_response_t make_response(boost::beast::http::status in_status, nlohmann::json in_body) {
   http_response_t l_res{};
@@ -479,6 +480,55 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_sand_client, get) {
     await_sync(l_client.download_result(l_data));
     DOODLE_CHICK(l_data.result_file_paths_.size() == 1, "下载未记录文件路径");
     DOODLE_CHICK(!l_client.download_sender()->received().empty(), "下载未经过 download sender");
+  });
+
+  l_result["submit_reference_image_signed"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.set_url_sign_secret("test-secret");
+    l_client.ip_sender()->add_rule(
+        boost::beast::http::verb::get, "/ip",
+        {make_response(boost::beast::http::status::ok, std::string{k_mock_ip})}
+    );
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::post, std::string{k_generations_target}, {make_create_accepted()}
+    );
+
+    auto l_request = make_video_request();
+    l_request["content"] = nlohmann::json::array(
+        {{{"type", "text"}, {"text", "mock"}},
+         {{"type", "image_url"}, {"image_url", {{"url", "/api/seedance2/pictures/mock.png"}}}}}
+    );
+    auto l_task          = make_task(doodle::seedance2::task_status::preparing, doodle::seedance2::task_type::video);
+    l_task.data_request_ = std::move(l_request);
+
+    auto l_res = await_sync(l_client.submit_task(l_task));
+    DOODLE_CHICK(
+        l_res.status_ == doodle::seedance2::task_status::queued, "带参考图提交后状态不是 queued: {}",
+        static_cast<int>(l_res.status_)
+    );
+
+    const auto& l_body  = std::get<nlohmann::json>(l_client.main_sender()->received().front().body_);
+    bool l_found_signed = false;
+    for (const auto& l_part : l_body.at("parts")) {
+      if (!l_part.contains("image")) continue;
+      const auto& l_url = l_part.at("image").at("url").get<std::string>();
+      DOODLE_CHICK(l_url.find(k_mock_ip) != std::string::npos, "参考图 URL 未带公网 IP: {}", l_url);
+      DOODLE_CHICK(l_url.find("sig=") != std::string::npos, "参考图 URL 未带签名: {}", l_url);
+      l_found_signed = true;
+    }
+    DOODLE_CHICK(l_found_signed, "请求体里没有 reference_image part");
+    DOODLE_CHICK(!l_client.ip_sender()->received().empty(), "带参考图时未先取 IP");
+  });
+
+  l_result["submit_without_image_skips_ip"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::post, std::string{k_generations_target}, {make_create_accepted()}
+    );
+    await_sync(l_client.submit_task(
+        make_task(doodle::seedance2::task_status::preparing, doodle::seedance2::task_type::video)
+    ));
+    DOODLE_CHICK(l_client.ip_sender()->received().empty(), "无参考图时不应请求 IP");
   });
 
   co_return std::make_unique<http_body_json_t>(std::move(l_result));

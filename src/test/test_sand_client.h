@@ -40,13 +40,16 @@ class test_sand_client_t final : public sand_client {
   test_sand_client_t() {
     main_sender_     = std::make_shared<test_sand_request_sender>();
     download_sender_ = std::make_shared<test_sand_request_sender>();
+    ip_sender_       = std::make_shared<test_sand_request_sender>();
   }
 
   [[nodiscard]] const std::shared_ptr<test_sand_request_sender>& main_sender() const { return main_sender_; }
   [[nodiscard]] const std::shared_ptr<test_sand_request_sender>& download_sender() const { return download_sender_; }
+  [[nodiscard]] const std::shared_ptr<test_sand_request_sender>& ip_sender() const { return ip_sender_; }
 
  protected:
   [[nodiscard]] std::shared_ptr<http_request_sender> make_sender() const { return main_sender_; }
+  [[nodiscard]] std::shared_ptr<http_request_sender> make_ip_sender() const override { return ip_sender_; }
   std::shared_ptr<http_request_sender> make_download_sender(std::string_view) const override {
     return download_sender_;
   }
@@ -54,6 +57,7 @@ class test_sand_client_t final : public sand_client {
  private:
   std::shared_ptr<test_sand_request_sender> main_sender_{};
   std::shared_ptr<test_sand_request_sender> download_sender_{};
+  std::shared_ptr<test_sand_request_sender> ip_sender_{};
 };
 
 }  // namespace doodle::http
