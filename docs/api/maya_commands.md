@@ -254,3 +254,112 @@ cmds.doodle_face_map_fit()
 ### 相关文档
 
 节点属性、通道对照表、关节接线方式见 [maya_dna_calib_node.md](maya_dna_calib_node.md)。
+
+---
+
+## `doodle_xgen_abc_export`
+
+把选中的 XGen 描述导出为 Alembic 曲线，或只测量其渲染曲线长度而不导出。
+
+```python
+import maya.cmds as cmds
+cmds.select("mLcwf")
+cmds.doodle_xgen_abc_export()
+```
+
+### 用途
+
+两种模式，由 `-ml` / `measure_length` 切换：
+
+| 模式 | 触发方式 | 行为 |
+| --- | --- | --- |
+| **导出**（默认） | 不传 `-ml` | 为每个选中描述写出一份 `groom/<场景名>/<描述名>.abc`，含渲染曲线与引导曲线 |
+| **测量** | 传 `-ml` | **不写任何文件**，只计算每个描述的渲染曲线最大长度并返回 |
+
+测量模式是给美术用的长度参考工具：先量出当前毛发最长有多长，再决定 `-rs` 上该给多长的一段。
+
+实现见 `src/maya_plug_mll/comm/export_xgen_abc.cpp`。
+
+### 参数
+
+| 长标志 | 短标志 | 类型 | 默认 | 含义 |
+| --- | --- | --- | --- | --- |
+| `-resample_step` | `-rs` | `double` | `0`（不重采样） | 导出时按弧长重新分布采样点的步长，单位与场景单位一致；`0` 表示保留 XGen 原始采样 |
+| `-measure_length` | `-ml` | 无值 | 关 | 只测量长度、不导出 |
+
+命令语法声明了 `setObjectType(kSelectionList)` 与 `useSelectionAsDefault(true)`，**必须先在 Maya 里选中描述节点**再调用：
+
+```python
+cmds.select("mLcwf", replace=True)
+cmds.doodle_xgen_abc_export(measure_length=True)
+```
+
+选中的对象名会作为描述名与 `XgPalette` 里的描述逐一比对（`get_node_name`），命中才参与导出或测量。
+
+### 测量模式的计算规则
+
+先读 `XGenRenderAPI::PrimitiveCache` 里的原始采样点，再对每条曲线累加相邻点的三维距离：
+
+```
+len = Σ |P[i+1] - P[i]|,  i 取 [起点+1, 起点+1+(顶点数-2))
+```
+
+- **测的是重采样之前的长度**：`-rs` 不影响测量值，量到的就是美术在 XGen 里看到的原始长度
+- 每条曲线跳过首尾各一个隐藏 CV（与导出取点窗口一致），点数 `≤ 2` 的曲线跳过
+- 一个描述可能关联多个 patch，取其中**所有渲染曲线里最长的那条**
+
+### 返回值
+
+**导出模式**无返回值。
+
+**测量模式**返回 `MStringArray`，**每个描述占连续 2 项**（描述名、长度），按描述名升序：
+
+```
+["mLcwf", "178.234", "mHcwsf", "42.701"]
+```
+
+脚本侧解析：
+
+```python
+res = cmds.doodle_xgen_abc_export(measure_length=True)
+data = dict(zip(res[::2], map(float, res[1::2])))
+```
+
+同时在脚本编辑器的「输出窗口」逐条打印：
+
+```
+描述 mLcwf 渲染曲线最大长度 178.234
+```
+
+### 失败
+
+| 条件 | 表现 |
+| --- | --- |
+| 没有选中任何对象 | **不测量、不导出**，静默返回成功，`setResult` 为空 |
+| 选中的描述在 `XgPalette` 里找不到 | 该描述被跳过；若一个都没命中则返回成功、无输出 |
+| 某个 patch 为空（未刷新 XGen 预览） | 该 patch 被跳过，其余 patch 照常处理 |
+| `XGenRenderAPI::PatchRenderer` / `ParallelRenderer` 初始化失败 | 该 patch 被跳过 |
+
+导出模式下若一个描述都没能建立渲染器，命令返回 `kFailure`。
+
+### 调用示例
+
+先量长度，再按需要导出：
+
+```python
+import maya.cmds as cmds
+
+cmds.select("mLcwf", replace=True)
+res = cmds.doodle_xgen_abc_export(measure_length=True)
+longest = max(float(v) for v in res[1::2])
+print("最长渲染曲线 %.3f" % longest)
+
+# 确认长度合理后再导出，按 0.5 单位重采样
+cmds.doodle_xgen_abc_export(measure_length=False, resample_step=0.5)
+```
+
+### 备注
+
+- 测量模式**完全不创建** `xgen_alembic_out`，因此不会生成 `.abc`、也不会创建 `groom/` 目录
+- 测量模式仍然要跑 XGen 的 `PatchRenderer` → `ParallelRenderer`（`PrimitiveCache` 的唯一来源），耗时主要在这段几何采样
+- 导出模式的曲线基函数、节点向量与宽度处理不受测量功能影响

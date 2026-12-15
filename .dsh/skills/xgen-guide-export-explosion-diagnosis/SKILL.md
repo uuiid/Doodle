@@ -1,0 +1,45 @@
+---
+name: xgen-guide-export-explosion-diagnosis
+description: Diagnoses and fixes Maya XGen groom curves that explode into spirals/loops in exported Alembic (hair flipping out, curls spiraling, "炸开" no matter what -rs is passed) by dumping real knots/numVertices/positions from the .abc or the real pipeline input, replaying make_export_knots/de_boor/fit_controls/resample in Python, quantifying the interpolation matrix condition number, and using output-bbox-vs-input-bbox overshoot as the verdict.
+whenToUse: Use when an XGen description (hair/guide curves, class xgen_abc_export) renders fine in Maya but its exported .abc is wrong — spiraling, looped, or exploding curves — or when a diagnosis already decided "bad knot vector" rendered no visual/data change and the real cause must be re-established from real Alembic data.
+---
+
+# XGen groom → Alembic curve explosion: layered diagnosis and fix
+
+Keep the declaration in [scope-and-out-of-scope.md](references/scope-and-out-of-scope.md) in mind: this skill is diagnostics + a code fix for the Doodle XGen ABC curve export path; it does not touch UV/width logic or CLI flags the caller owns.
+
+The failure mode this skill exists for: `resample()` fits control points by **interpolating** dense resampled points (`fit_controls` → `solve_dense` with B-spline basis rows). As the point count grows the coefficient matrix becomes ill-conditioned, the solved controls leave the input bbox by orders of magnitude, and the curve renders as a spiral or a spiky burst.
+
+## Steps
+
+1. **Pin the target and stay read-only first.** Locate the description node in the `.ma` and the matching `Patches\t<desc>` block in the `.xgen` (the block holds `Guides\t<type>\t<count>` followed by per-guide `id`/`loc`/`CVs` records). Record the exact source files, their mtimes, and `git log -1 --date=iso` for both the repo HEAD and any commit that touched the curve code.
+2. **Try the cheap Alembic CLI first, expect it to be insufficient.** `abcls` / `abcechobounds` / `abcecho` confirm object paths, schema and bounding boxes, but **`abcecho` does not print array contents** and `-h` can emit HDF5-DIAG noise. If you need knots or positions, go to step 3.
+3. **Build a self-written Alembic reader** from the tested source in [abcread-main.cpp](references/abcread-main.cpp) plus the build recipe in [windows-build-recipe.md](references/windows-build-recipe.md). This is the main time sink; follow that recipe rather than improvising.
+4. **Dump per-curve geometry and verify the knot spec before drawing any conclusion.** Print `getFullName()`, basis, wrap, type, `numCurves`, `numPoints`, and, for each of the first N curves, `nVerts`, the knot count and the full knot sequence. Check: knots count == `nVerts + 4`, first 4 equal, last 4 equal, internal nodes the successive integers without gaps. If this check passes for every curve, the knot vector is **not** the cause — say so and move on. Do the same horizontal dump on another `.abc` from the same shot as a baseline, and check the `.abc` mtime against the commit history so you do not diagnose stale on-disk output as current behaviour.
+5. **Identify which stream is wrong: guides or render.** Read guide control points by path (`getFullName()` already carries the leading `/`; compare it directly against `"/root_curve/guide_curve/curve_guide"`, do not prepend another `/`). Compare against the CVs parsed out of the `.xgen` to decide whether the groom source or the export-side refit is at fault.
+6. **Replay the C++ pipeline in Python with real data.** Read `make_export_knots` / `find_span` / `de_boor` / `fit_controls` / `solve_dense` / `resample` from the source (`xgen_curve.cpp`, `export_xgen_abc.cpp`) and re-implement them line for line, then feed the **real** resampled point sequence (from the `.abc`, or from the real resample output) — never a synthetic curve alone. Guidance and the failed-direction list: [python-replay.md](references/python-replay.md).
+7. **Quantify conditioning with pivot ratios.** Report per-`n` min/max pivots and their ratio for the point counts you actually have (e.g. 23, 58, 171). A ratio collapsing toward ~1e11 for the real count is the mechanism behind "any `-rs` explodes": smaller `-rs` → more points → worse matrix.
+8. **Apply the bbox overshoot verdict.** Solve, then compare solved control-point ranges against the input point ranges per axis. Overshoot outside the input bbox (report the absolute numbers, e.g. `y=18531 / -8696 / 2759` for an input range of 77..197) reproduces the explosion and proves the disease is interpolation inverse-solving, **not** the knot writer. Log both matrices' min pivots alongside, so a singular-direction attempt is visible too.
+9. **Discard directions that fail their own test, then revert cleanly.** A failure verdict (singular solve on chord-length parameterisation; regularisation reducing the 1.8e4 overshoot only to ~4.9 with fidelity lost) means abandon it — do not tune parameters further. After each abandoned attempt run `git diff --stat src/maya_plug/data/xgen_curve.cpp` and `git checkout -- src/maya_plug/data/xgen_curve.cpp` until the tree is clean before the next change. Details and the decision table: [failed-directions.md](references/failed-directions.md).
+10. **Fix at the source of the ill-conditioning:** in `resample()` return the arc-length resampled points directly as linear control points and stop calling `fit_controls`; then `grep -rn "fit_controls\|de_boor_basis\|solve_dense" src/` to prove there are no external callers and delete the dead helpers. Do not change CLI flags such as `-rs` (the caller's script owns them) or UV/width logic.
+11. **Rebuild and re-verify with real data.** Build through the project's normal CMake/Ninja flow, then rerun the step 6 replay against the same real input and report the new bbox: overshoot must be exactly 0 (output range inside the input range on every axis). Clean up temporary probe scripts by listing what actually exists (`ls <pattern>`) instead of deleting a guessed file list.
+
+## Pitfalls
+
+- **Concluding from formulas.** Several rounds were spent "proving" a missing knot value and a `nv`/knots mismatch; the real dump later showed every curve had `nv` points plus `nv+4` legal knots. No conclusion without a dumped `.abc` line or a real-pipeline replay behind it.
+- **Knot counting by eye.** When reading `0 0 0 0 1..56 57 57 57 57`, the trailing `57` repeats *are* the clamp — `57` is not "missing". Count the whole vector (e.g. 64 == 60+4) and test continuity of internal nodes instead of judging the tail.
+- **Stale artifacts.** An `.abc` newer/older than the curve code explains contradictory dumps; always stamp the dump with file mtime and commit time.
+- **Alembic tooling limits.** `abcecho` prints metadata only; HDF5-DIAG errors on `-h` are noise, not the fault.
+- **Reader API traps.** `IArchive` must come from `AbcCoreFactory::IFactory::getArchive`; `getKnots()`/`getPositions()`/`getCurvesNumVertices()` return sample proxies whose arrays must be pulled into holder objects (`ArraySamplePtr` via `->get()`, or a copied `vector`) before `.size()` or indexing — otherwise `C2228` / `C7732`. `getFullName()` includes the leading `/`, so never build `"/" + fullName` for a comparison.
+- **MSVC link errors.** `LNK1104: cannot open file 'msvcprt.lib'` after vcvars means you clobbered `LIB` with `set LIB=<vcpkg lib>`; keep vcpkg paths in separate variables (`VCPKG_INC`/`VCPKG_LIB`) and call `vcvarsall.bat x64` before building. Adding only the vcvars directory to `PATH` is not enough. Verify the environment by echoing `LIB` before blaming the toolchain.
+- **Fragile parsing of dump text.** Heredoc-one-liners and header-count-as-stride parsing produced repeated `ValueError`s and off-by-one overruns. Write probe scripts to a file, detect point rows by "exactly three floats", and prefer dumping numbers from the abc reader over re-parsing the `.xgen`. Delete the probes afterwards by globbing, not from memory.
+- **Tuning instead of re-modeling.** Chord-length parameterisation, denser knots and regularisation were all parameter tweaks on a method that was wrong; each cost a cycle and had to be reverted.
+- **Changing caller-owned flags.** `-rs` is supplied by the scripting caller and was explicitly correct; a fix that shifts `-rs` semantics is out of scope.
+
+## Verification
+
+- Dump from a reader built in this session shows, for real curves, `numKnots == numVertices + 4` and reported per-axis min/max that sit inside the expected head/groom bbox.
+- Python replay of the exact C++ functions, fed the real point sequence, prints the input bbox, the solved control bbox and the overshoot per axis; before the fix it is large (orders of magnitude), after the fix it is `0.000`.
+- Pivot-ratio table (min/max per `n`) is printed and explained in one sentence.
+- `git diff --stat` shows only the intended source file changed (no leftover experiment), `grep` finds no callers of the deleted helpers, and the project compiles through the normal build flow.
+- No temporary probe scripts remain in the working tree (`ls` the probe directories).
