@@ -98,31 +98,34 @@ ai_client_base::request_info_t seedance2_client::collect_request_info(const nloh
       l_req.text_items().size() <= k_max_text_items, bad_request, "文本项最多 {} 条, 收到 {}", k_max_text_items,
       l_req.text_items().size()
   );
+  const auto l_resolution = l_req.resolution_.value_or(std::string{});
   DOODLE_CHICK_HTTP(
-      l_req.resolution_.empty() ||
-          std::ranges::find(k_supported_resolutions, l_req.resolution_) != std::end(k_supported_resolutions),
-      bad_request, "分辨率只支持 480p / 720p / 1080p / 4k, 收到 {}", l_req.resolution_
+      l_resolution.empty() ||
+          std::ranges::find(k_supported_resolutions, l_resolution) != std::end(k_supported_resolutions),
+      bad_request, "分辨率只支持 480p / 720p / 1080p / 4k, 收到 {}", l_resolution
   );
+  const auto l_ratio = l_req.ratio_.value_or(std::string{});
   DOODLE_CHICK_HTTP(
-      l_req.ratio_.empty() || std::ranges::find(k_supported_ratios, l_req.ratio_) != std::end(k_supported_ratios),
-      bad_request, "宽高比只支持 16:9 / 4:3 / 1:1 / 3:4 / 9:16 / 21:9 / adaptive, 收到 {}", l_req.ratio_
+      l_ratio.empty() || std::ranges::find(k_supported_ratios, l_ratio) != std::end(k_supported_ratios), bad_request,
+      "宽高比只支持 16:9 / 4:3 / 1:1 / 3:4 / 9:16 / 21:9 / adaptive, 收到 {}", l_ratio
   );
-  DOODLE_CHICK_HTTP(
-      l_req.duration_ >= k_min_duration && l_req.duration_ <= k_max_duration, bad_request,
-      "时长必须在 [{}, {}] 秒内, 收到 {}", k_min_duration, k_max_duration, l_req.duration_
-  );
+  if (l_req.duration_) {
+    DOODLE_CHICK_HTTP(
+        l_req.duration_ >= k_min_duration && l_req.duration_ <= k_max_duration, bad_request,
+        "时长必须在 [{}, {}] 秒内, 收到 {}", k_min_duration, k_max_duration, *l_req.duration_
+    );
+  }
   return l_info;
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::submit_task(
     const doodle::seedance2::task& in_task
 ) {
-  auto l_ip            = co_await get_ip_str();
+  auto l_ip          = co_await get_ip_str();
 
-  auto l_request       = in_task.data_request_;
-  auto l_video_request = l_request.get<doodle::seedance2::video_request_t>();
-  if (l_video_request.model_.starts_with("doubao-seedance-2-5")) {
-    for (auto& l_content : l_video_request.content_) {
+  auto l_gen_request = in_task.data_request_.get<generation_request_t>();
+  if (l_gen_request.model_.starts_with("doubao-seedance-2-5")) {
+    for (auto& l_content : l_gen_request.content_) {
       if (l_content.type_ != doodle::seedance2::video_content_type::video) continue;
       auto& l_url           = l_content.url_;
       const auto l_is_video = l_url.ends_with(".mp4") || l_url.ends_with(".mov") || l_url.ends_with(".avi");
@@ -131,13 +134,14 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::subm
           std::string_view{l_url}.substr(l_url.size() < k_pictures.size() ? l_url.size() : k_pictures.size());
       l_url = fmt::format("{}{}", k_pictures_8n_1, l_path);
     }
-    l_request = l_video_request;
   }
 
-  auto l_req = add_ip_to_req(
-      l_request, l_ip, url_sign_secret_,
-      in_task.user_id_.is_nil() ? std::string{} : boost::uuids::to_string(in_task.user_id_)
-  );
+  const auto l_uid = in_task.user_id_.is_nil() ? std::string{} : boost::uuids::to_string(in_task.user_id_);
+  for (auto& l_content : l_gen_request.content_)
+    if (l_content.type_ != doodle::seedance2::video_content_type::draft_task && !l_content.url_.empty())
+      l_content.url_ = to_public_url(l_content.url_, l_ip, url_sign_secret_, l_uid);
+
+  auto l_req = nlohmann::json{} = l_gen_request;
 
   http_request_t l_request_body{};
   l_request_body.method_             = boost::beast::http::verb::post;

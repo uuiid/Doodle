@@ -103,10 +103,10 @@ void to_json(nlohmann::json& j, const sand_client::part_t& in_part) {
 
 sand_client::request_t::request_t(const doodle::seedance2::video_request_t& in_req)
     : model_(in_req.model_),
-      duration_(in_req.duration_ == 0 ? g_model_decided_duration : in_req.duration_),
-      aspect_ratio_(normalize_aspect_ratio(in_req.ratio_)),
-      resolution_(normalize_resolution(in_req.resolution_)),
-      generate_audio_(in_req.generate_audio_) {
+      duration_(in_req.duration_.value_or(0) == 0 ? g_model_decided_duration : in_req.duration_.value_or(0)),
+      aspect_ratio_(normalize_aspect_ratio(in_req.ratio_.value_or(std::string{}))),
+      resolution_(normalize_resolution(in_req.resolution_.value_or(std::string{}))),
+      generate_audio_(in_req.generate_audio_.value_or(true)) {
   const auto l_prompts = in_req.text_items();
   std::string l_prompt{};
   for (const auto& l_text : l_prompts) {
@@ -156,7 +156,7 @@ ai_client_base::request_info_t sand_client::collect_request_info(const nlohmann:
   const auto l_prompts = l_req.text_items();
   request_info_t l_info{};
   l_info.model_      = l_req.model_;
-  l_info.resolution_ = normalize_resolution(l_req.resolution_);
+  l_info.resolution_ = normalize_resolution(l_req.resolution_.value_or(std::string{}));
   for (const auto& l_text : l_prompts) {
     if (!l_info.text_prompt_.empty()) l_info.text_prompt_ += "\n";
     l_info.text_prompt_ += l_text;
@@ -164,13 +164,14 @@ ai_client_base::request_info_t sand_client::collect_request_info(const nlohmann:
 
   DOODLE_CHICK_HTTP(!l_info.model_.empty(), bad_request, "缺少模型名称");
   DOODLE_CHICK_HTTP(!l_info.text_prompt_.empty(), bad_request, "缺少提示词");
+  const auto l_duration = l_req.duration_.value_or(g_model_decided_duration);
   DOODLE_CHICK_HTTP(
-      l_req.duration_ == g_model_decided_duration || l_req.duration_ > 0, bad_request, "时长必须是正整数秒或 -1, 收到 {}",
-      l_req.duration_
+      l_duration == g_model_decided_duration || l_duration > 0, bad_request, "时长必须是正整数秒或 -1, 收到 {}",
+      l_duration
   );
 
   find_pricing(l_info.model_);
-  normalize_aspect_ratio(l_req.ratio_);
+  normalize_aspect_ratio(l_req.ratio_.value_or(std::string{}));
   return l_info;
 }
 

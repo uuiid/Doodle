@@ -4,6 +4,7 @@
 #include <doodle_core/metadata/base.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,7 @@ enum class video_content_type {
   image,
   video,
   audio,
+  draft_task,
 };
 DOODLE_JSON_SERIALIZE_ENUM_STRICT(
     video_content_type, {
@@ -21,6 +23,7 @@ DOODLE_JSON_SERIALIZE_ENUM_STRICT(
                             {video_content_type::image, "image_url"},
                             {video_content_type::video, "video_url"},
                             {video_content_type::audio, "audio_url"},
+                            {video_content_type::draft_task, "draft_task"},
                         }
 )
 
@@ -39,9 +42,10 @@ DOODLE_JSON_SERIALIZE_ENUM_STRICT(
 
 struct DOODLE_CORE_API video_content_t {
   video_content_type type_;
-  video_image_role role_{video_image_role::reference};
+  std::optional<video_image_role> role_;
   std::string text_;
   std::string url_;
+  std::string draft_task_id_;
 
   friend void to_json(nlohmann::json& j, const video_content_t& p) {
     j["type"] = p.type_;
@@ -50,16 +54,19 @@ struct DOODLE_CORE_API video_content_t {
         j["text"] = p.text_;
         break;
       case video_content_type::image:
-        j["role"]      = p.role_;
+        if (p.role_) j["role"] = *p.role_;
         j["image_url"] = nlohmann::json{{"url", p.url_}};
         break;
       case video_content_type::video:
-        j["role"]      = video_image_role::reference;
+        if (p.role_) j["role"] = *p.role_;
         j["video_url"] = nlohmann::json{{"url", p.url_}};
         break;
       case video_content_type::audio:
-        j["role"]      = video_image_role::reference;
+        if (p.role_) j["role"] = *p.role_;
         j["audio_url"] = nlohmann::json{{"url", p.url_}};
+        break;
+      case video_content_type::draft_task:
+        j["draft_task"] = nlohmann::json{{"id", p.draft_task_id_}};
         break;
     }
   }
@@ -70,22 +77,23 @@ struct DOODLE_CORE_API video_content_t {
       throw nlohmann::json::type_error::create(302, "content 项缺少字符串键 type", &j);
     j.at("type").get_to(p.type_);
 
+    if (j.contains("role")) p.role_ = j.at("role").get<video_image_role>();
+
     switch (p.type_) {
       case video_content_type::text:
-        if (j.contains("text") && j.at("text").is_string()) j.at("text").get_to(p.text_);
+        if (j.contains("text")) p.text_ = j.at("text").get<std::string>();
         break;
       case video_content_type::image:
-        if (j.contains("role") && j.at("role").is_string()) j.at("role").get_to(p.role_);
-        if (j.contains("image_url") && j.at("image_url").is_object())
-          p.url_ = j.at("image_url").value("url", std::string{});
+        if (j.contains("image_url")) p.url_ = j.at("image_url").value("url", std::string{});
         break;
       case video_content_type::video:
-        if (j.contains("video_url") && j.at("video_url").is_object())
-          p.url_ = j.at("video_url").value("url", std::string{});
+        if (j.contains("video_url")) p.url_ = j.at("video_url").value("url", std::string{});
         break;
       case video_content_type::audio:
-        if (j.contains("audio_url") && j.at("audio_url").is_object())
-          p.url_ = j.at("audio_url").value("url", std::string{});
+        if (j.contains("audio_url")) p.url_ = j.at("audio_url").value("url", std::string{});
+        break;
+      case video_content_type::draft_task:
+        if (j.contains("draft_task")) p.draft_task_id_ = j.at("draft_task").value("id", std::string{});
         break;
     }
   }
@@ -94,11 +102,12 @@ struct DOODLE_CORE_API video_content_t {
 struct DOODLE_CORE_API video_request_t {
   std::string model_;
   std::vector<video_content_t> content_;
-  std::string resolution_;
-  std::string ratio_;
-  std::int32_t duration_{-1};
-  bool generate_audio_{true};
-  bool watermark_{false};
+  std::optional<std::string> resolution_;
+  std::optional<std::string> ratio_;
+  std::optional<std::int32_t> duration_;
+  std::optional<bool> generate_audio_;
+  std::optional<bool> watermark_;
+  std::optional<bool> draft_;
 
   [[nodiscard]] std::vector<std::string> text_items() const {
     std::vector<std::string> l_result{};
@@ -117,7 +126,7 @@ struct DOODLE_CORE_API video_request_t {
   [[nodiscard]] std::vector<std::string> image_urls(video_image_role in_role) const {
     std::vector<std::string> l_result{};
     for (const auto& l_content : content_)
-      if (l_content.type_ == video_content_type::image && l_content.role_ == in_role)
+      if (l_content.type_ == video_content_type::image && l_content.role_.value_or(video_image_role::reference) == in_role)
         l_result.push_back(l_content.url_);
     return l_result;
   }
@@ -125,11 +134,12 @@ struct DOODLE_CORE_API video_request_t {
   friend void to_json(nlohmann::json& j, const video_request_t& p) {
     j["model"]   = p.model_;
     j["content"] = p.content_;
-    if (!p.resolution_.empty()) j["resolution"] = p.resolution_;
-    if (!p.ratio_.empty()) j["ratio"] = p.ratio_;
-    j["duration"]       = p.duration_;
-    j["generate_audio"] = p.generate_audio_;
-    j["watermark"]      = p.watermark_;
+    if (p.resolution_) j["resolution"] = *p.resolution_;
+    if (p.ratio_) j["ratio"] = *p.ratio_;
+    if (p.duration_) j["duration"] = *p.duration_;
+    if (p.generate_audio_) j["generate_audio"] = *p.generate_audio_;
+    if (p.watermark_) j["watermark"] = *p.watermark_;
+    if (p.draft_) j["draft"] = *p.draft_;
   }
 
   friend void from_json(const nlohmann::json& j, video_request_t& p) {
@@ -143,12 +153,12 @@ struct DOODLE_CORE_API video_request_t {
       throw nlohmann::json::type_error::create(302, "视频请求体缺少必填的数组键 content", &j);
     j.at("content").get_to(p.content_);
 
-    if (j.contains("resolution") && j.at("resolution").is_string()) j.at("resolution").get_to(p.resolution_);
-    if (j.contains("ratio") && j.at("ratio").is_string()) j.at("ratio").get_to(p.ratio_);
-    if (j.contains("duration") && j.at("duration").is_number_integer()) j.at("duration").get_to(p.duration_);
-    if (j.contains("generate_audio") && j.at("generate_audio").is_boolean())
-      j.at("generate_audio").get_to(p.generate_audio_);
-    if (j.contains("watermark") && j.at("watermark").is_boolean()) j.at("watermark").get_to(p.watermark_);
+    if (j.contains("resolution")) p.resolution_ = j.at("resolution").get<std::string>();
+    if (j.contains("ratio")) p.ratio_ = j.at("ratio").get<std::string>();
+    if (j.contains("duration")) p.duration_ = j.at("duration").get<std::int32_t>();
+    if (j.contains("generate_audio")) p.generate_audio_ = j.at("generate_audio").get<bool>();
+    if (j.contains("watermark")) p.watermark_ = j.at("watermark").get<bool>();
+    if (j.contains("draft")) p.draft_ = j.at("draft").get<bool>();
   }
 };
 

@@ -287,6 +287,47 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_seedance2_client, get) {
     await_sync(l_client.cancel_task(std::string{k_mock_task_id}));
   });
 
+  l_result["submit_draft_task_passthrough"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.ip_sender()->add_rule(
+        boost::beast::http::verb::get, "/ip", {make_response(boost::beast::http::status::ok, std::string{k_mock_ip})}
+    );
+    l_client.main_sender()->add_rule(boost::beast::http::verb::post, std::string{k_submit_target}, {make_submit_ok()});
+
+    auto l_task          = make_task(doodle::seedance2::task_status::preparing);
+    l_task.data_request_ = nlohmann::json{
+        {"model", "doubao-seedance-2-5-pro"},
+        {"content",
+         nlohmann::json::array(
+             {{{"type", "text"}, {"text", "基于样片继续"}},
+                     {{"type", "draft_task"}, {"draft_task", {{"id", "cgt-20261109154702-oyf6i"}}}}}
+         )},
+        {"omni_reference_task_type", "extend"},
+        {"draft", true},
+    };
+
+    await_sync(l_client.submit_task(l_task));
+
+    const auto& l_body = std::get<nlohmann::json>(l_client.main_sender()->received().front().body_);
+    DOODLE_CHICK(
+        l_body.value("omni_reference_task_type", std::string{}) == "extend", "omni_reference_task_type 未透传"
+    );
+    DOODLE_CHICK(l_body.value("draft", false), "draft 未透传");
+    DOODLE_CHICK(!l_body.contains("ratio"), "未传的 ratio 不应被凭空补上");
+    DOODLE_CHICK(!l_body.contains("duration"), "未传的 duration 不应被凭空补上");
+    DOODLE_CHICK(!l_body.contains("generate_audio"), "未传的 generate_audio 不应被凭空补上");
+    DOODLE_CHICK(!l_body.contains("watermark"), "未传的 watermark 不应被凭空补上");
+
+    const auto& l_content = l_body.at("content");
+    DOODLE_CHICK(l_content.size() == 2, "content 项数不匹配: {}", l_content.size());
+    DOODLE_CHICK(l_content.at(1).at("type") == "draft_task", "draft_task 项类型丢失");
+    DOODLE_CHICK(
+        l_content.at(1).at("draft_task").value("id", std::string{}) == "cgt-20261109154702-oyf6i",
+        "draft_task.id 未透传"
+    );
+    DOODLE_CHICK(!l_content.at(1).contains("role"), "draft_task 项不应被补上 role");
+  });
+
   co_return std::make_unique<http_body_json_t>(std::move(l_result));
 }
 

@@ -36,6 +36,27 @@ class DOODLELIB_API seedance2_client : public ai_client_base {
 
   std::shared_ptr<http_request_sender> sender_{};
 
+  struct generation_request_t : doodle::seedance2::video_request_t {
+    std::optional<std::string> omni_reference_task_type_;
+
+    using doodle::seedance2::video_request_t::video_request_t;
+
+    explicit generation_request_t(const doodle::seedance2::video_request_t& in_base) : video_request_t{in_base} {}
+
+    friend void to_json(nlohmann::json& j, const generation_request_t& in_req) {
+      nlohmann::json l_base = static_cast<const doodle::seedance2::video_request_t&>(in_req);
+      if (in_req.omni_reference_task_type_)
+        l_base["omni_reference_task_type"] = *in_req.omni_reference_task_type_;
+      j = std::move(l_base);
+    }
+
+    friend void from_json(const nlohmann::json& j, generation_request_t& in_req) {
+      static_cast<doodle::seedance2::video_request_t&>(in_req) = j.get<doodle::seedance2::video_request_t>();
+      if (j.contains("omni_reference_task_type"))
+        in_req.omni_reference_task_type_ = j.at("omni_reference_task_type").get<std::string>();
+    }
+  };
+
   /// 提交任务。生成类走异步生成接口(返回 queued), 推理类走 Responses API(一次调用即终态)。
   boost::asio::awaitable<run_task_result_t> submit_task(const doodle::seedance2::task& in_task) override;
   boost::asio::awaitable<run_task_result_t> run_infer_task(const doodle::seedance2::task& in_task) override;
