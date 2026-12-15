@@ -306,6 +306,22 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kmt_image_client::quer
 
   sender_           = make_sender();
   const auto l_res  = co_await sender_->send(l_http_request);
+
+  if (l_res.result_ == boost::beast::http::status::internal_server_error ||
+      l_res.result_ == boost::beast::http::status::bad_gateway ||
+      l_res.result_ == boost::beast::http::status::gateway_timeout) {
+    l_result.status_     = doodle::seedance2::task_status::failed;
+    l_result.need_retry_ = true;
+    if (const auto* l_body = std::get_if<nlohmann::json>(&l_res.body_); l_body != nullptr)
+      l_result.data_response_ = *l_body;
+    else
+      l_result.data_response_ = nlohmann::json{{"error", l_res.body_as_string()}};
+    SPDLOG_LOGGER_ERROR(
+        logger_, "快米兔 图片查询失败(可重试): HTTP {} body {}", l_res.result_, l_result.data_response_.dump()
+    );
+    co_return l_result;
+  }
+
   DOODLE_CHICK(
       l_res.result_ == boost::beast::http::status::ok, "kmt query_task error: {} {}", l_res.result_,
       std::get<nlohmann::json>(l_res.body_).dump()

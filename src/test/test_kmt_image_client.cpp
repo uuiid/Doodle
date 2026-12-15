@@ -333,6 +333,75 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
     DOODLE_CHICK(!l_client.download_sender()->received().empty(), "下载未经过 download sender");
   });
 
+  l_result["query_500_retryable"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::get, std::string{k_tasks_target},
+        {make_kmt_error(boost::beast::http::status::internal_server_error, "偶发 500")}
+    );
+    auto l_res = await_sync(l_client.query_task(
+        make_task(
+            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+            std::string{k_mock_task_id}
+        )
+    ));
+    DOODLE_CHICK(
+        l_res.status_ == doodle::seedance2::task_status::failed, "500 时状态不是 failed: {}",
+        static_cast<int>(l_res.status_)
+    );
+    DOODLE_CHICK(l_res.need_retry_, "500 时应标记 need_retry");
+  });
+
+  l_result["query_502_retryable"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::get, std::string{k_tasks_target},
+        {make_kmt_error(boost::beast::http::status::bad_gateway, "持续 502")}
+    );
+    auto l_res = await_sync(l_client.query_task(
+        make_task(
+            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+            std::string{k_mock_task_id}
+        )
+    ));
+    DOODLE_CHICK(l_res.need_retry_, "502 时应标记 need_retry");
+  });
+
+  l_result["query_504_retryable"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::get, std::string{k_tasks_target},
+        {make_kmt_error(boost::beast::http::status::gateway_timeout, "504 超时")}
+    );
+    auto l_res = await_sync(l_client.query_task(
+        make_task(
+            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+            std::string{k_mock_task_id}
+        )
+    ));
+    DOODLE_CHICK(l_res.need_retry_, "504 时应标记 need_retry");
+  });
+
+  l_result["query_400_not_retryable"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::get, std::string{k_tasks_target},
+        {make_kmt_error(boost::beast::http::status::bad_request, "模型不存在")}
+    );
+    bool l_threw = false;
+    try {
+      await_sync(l_client.query_task(
+          make_task(
+              doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+              std::string{k_mock_task_id}
+          )
+      ));
+    } catch (const std::exception&) {
+      l_threw = true;
+    }
+    DOODLE_CHICK(l_threw, "400 时应抛异常(不可重试)");
+  });
+
   co_return std::make_unique<http_body_json_t>(std::move(l_result));
 }
 
