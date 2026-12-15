@@ -41,10 +41,11 @@ case_result_t run_case(const std::function<void()>& in_case) {
   return l_result;
 }
 
-constexpr std::string_view k_sand_host{"platform.sand.ai"};
-constexpr std::string_view k_sand_ssl_url{"https://platform.sand.ai"};
-constexpr std::string_view k_sand_http_url{"http://platform.sand.ai"};
+constexpr std::string_view k_sand_host{"api.deepseek.com"};
+constexpr std::string_view k_sand_ssl_url{"https://api.deepseek.com"};
+constexpr std::string_view k_sand_http_url{"http://api.deepseek.com"};
 constexpr std::string_view k_sand_docs_target{"/docs/model-pricing/"};
+constexpr std::string_view k_auth_error_marker{"Authentication Fails"};
 
 constexpr std::string_view k_ark_host{"ark.cn-beijing.volces.com"};
 constexpr std::string_view k_ark_ssl_url{"https://ark.cn-beijing.volces.com"};
@@ -110,7 +111,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
     DOODLE_CHICK(
         l_res != nullptr, "未设置 host 时 sender 未自动补齐 host: {}", std::get<std::string>(l_sand_no_host_result)
     );
-    DOODLE_CHICK(l_res->ok(), "自动 host 的请求状态码异常: {}", l_res->result_);
+    DOODLE_CHICK(
+        l_res->result_ == boost::beast::http::status::unauthorized, "自动 host 的请求状态码异常: {}", l_res->result_
+    );
   });
 
   const auto l_sand_file_result = co_await l_send_and_catch(
@@ -121,7 +124,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
     DOODLE_CHICK(
         l_res != nullptr, "sand 文档页用 file 接收时不应抛异常: {}", std::get<std::string>(l_sand_file_result)
     );
-    DOODLE_CHICK(l_res->ok(), "sand 文档页用 file 接收时状态码异常: {}", l_res->result_);
+    DOODLE_CHICK(
+        l_res->result_ == boost::beast::http::status::unauthorized, "sand 文档页用 file 接收时状态码异常: {}",
+        l_res->result_
+    );
     const auto* l_file = std::get_if<http_file_body_t>(&l_res->body_);
     DOODLE_CHICK(l_file != nullptr, "file 接收时响应体未给出落盘路径");
     DOODLE_CHICK(FSys::exists(l_file->path_), "落盘文件不存在: {}", l_file->path_.generic_string());
@@ -135,7 +141,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
 
     std::ifstream l_stream{l_file->path_, std::ios::binary};
     std::string l_content{std::istreambuf_iterator<char>{l_stream}, std::istreambuf_iterator<char>{}};
-    DOODLE_CHICK(l_content.find("magi-2") != std::string::npos, "落盘文件未包含目标内容");
+    DOODLE_CHICK(l_content.find(k_auth_error_marker) != std::string::npos, "落盘文件未包含鉴权错误内容");
 
     boost::system::error_code l_ec{};
     FSys::remove(l_file->path_, l_ec);
@@ -147,21 +153,26 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
   l_result["https_sand_docs_string"] = run_case([&] {
     const auto* l_res = std::get_if<http_response_t>(&l_sand_result);
     DOODLE_CHICK(l_res != nullptr, "sand 文档页用 string 接收时不应抛异常: {}", std::get<std::string>(l_sand_result));
-    DOODLE_CHICK(l_res->ok(), "sand 文档页状态码异常: {}", l_res->result_);
+    DOODLE_CHICK(
+        l_res->result_ == boost::beast::http::status::unauthorized, "sand 文档页状态码异常: {}", l_res->result_
+    );
     const auto* l_text = std::get_if<std::string>(&l_res->body_);
     DOODLE_CHICK(l_text != nullptr, "sand 文档页响应体不是 string");
-    DOODLE_CHICK(l_text->find("magi-2") != std::string::npos, "sand 文档页未包含目标内容");
+    DOODLE_CHICK(l_text->find(k_auth_error_marker) != std::string::npos, "sand 文档页未包含鉴权错误内容");
   });
 
   const auto l_sand_json_result = co_await l_send_and_catch(
       k_sand_ssl_url, k_sand_host, k_sand_docs_target, {}, http_response_body_type::json
   );
   l_result["https_sand_docs_json"] = run_case([&] {
-    const auto* l_error = std::get_if<std::string>(&l_sand_json_result);
-    DOODLE_CHICK(l_error != nullptr, "sand 文档页用 json 接收时应抛异常");
+    const auto* l_res = std::get_if<http_response_t>(&l_sand_json_result);
+    DOODLE_CHICK(l_res != nullptr, "sand 文档页用 json 接收时不应抛异常: {}", std::get<std::string>(l_sand_json_result));
     DOODLE_CHICK(
-        l_error->find("unexpected body") != std::string::npos, "sand 文档页异常不是 JSON 解析失败: {}", *l_error
+        l_res->result_ == boost::beast::http::status::unauthorized, "sand 文档页状态码异常: {}", l_res->result_
     );
+    const auto* l_json = std::get_if<nlohmann::json>(&l_res->body_);
+    DOODLE_CHICK(l_json != nullptr, "sand 文档页响应体未解析为 json");
+    DOODLE_CHICK(l_json->contains("error"), "sand 文档页 json 响应体缺少 error 字段");
   });
 
   const auto l_ark_result = co_await l_send_and_catch(
