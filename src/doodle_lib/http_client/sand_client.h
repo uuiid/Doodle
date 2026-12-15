@@ -12,7 +12,7 @@
 
 namespace doodle::http {
 
-class DOODLELIB_API sand_client final : public ai_client_base {
+class DOODLELIB_API sand_client : public ai_client_base {
   constexpr static std::string_view g_default_host{"https://api.sand.ai"};
 
  public:
