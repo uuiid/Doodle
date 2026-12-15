@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | 后端服务 | `doodle_kitsu_supplement.exe` | [src/exe_gui](src/exe_gui/) | HTTP / WebSocket 服务端，提供制作数据（项目 / 剧集 / 镜头 / 任务）、资产与 AI 生成能力 |
 | Maya 插件 | `doodle_maya_20xx.mll` | [src/maya_plug](src/maya_plug/) | Maya 内的导入导出、解算准备、绑定 / 模型检查、面部捕捉导入等命令 |
-| UE 插件 | `Doodle.uplugin` | [script/uePlug/Doodle](script/uePlug/Doodle/) | 导入、灯光、集群渲染、AI 灯光、MetaHuman 面部捕捉等编辑器与运行时模块 |
+| UE 插件 | `Doodle.uplugin` | [unreal_plug/Doodle](unreal_plug/Doodle/) | 导入、灯光、集群渲染、AI 灯光、MetaHuman 面部捕捉等编辑器与运行时模块 |
 
 后端与两个插件共用同一套业务代码（`doodle_core` + `doodle_lib`），API 契约见 [docs/api/openapi.yaml](docs/api/openapi.yaml)。
 许可证为 AGPL-3.0，见 [LICENSE](LICENSE)。
@@ -71,7 +71,7 @@ Release 打包走 `build_release` workflow（[build_script/build_all.ps1](build_
 
 - Maya：`debug_maya`（`Maya_Version` 由 CMake 变量驱动，默认 2024；新版本优先改 [CMake/FindMaya.cmake](CMake/FindMaya.cmake)）。
   安装目录见 `src/maya_plug_mll/doodle.mod.in`，加载时需要 `MAYA_MODULE_PATH` 指向插件的 `plug` 目录。
-- UE：`script/uePlug/build_ue_plug*.cmd` 或 [build_script/Build_UE.ps1](build_script/Build_UE.ps1)（RunUAT `BuildPlugin`）。
+- UE：[build_script/Build_UE.ps1](build_script/Build_UE.ps1)（RunUAT `BuildPlugin`，源码在 `unreal_plug/Doodle`）。
   在 DSH 环境中，UE 目标的编译与编辑器启动一律走 `dsh-ue` 插件工具。
 
 ## 目录结构
@@ -85,8 +85,9 @@ src/
   maya_plug_mll/      Maya 插件（模块与 .mod 定义）
   test/               C++ 单元测试与测试用可执行程序
 docs/                 设计文档；docs/api/ 为 OpenAPI 契约
-script/               部署、调试、SQL 升级与 UE 插件源码
-  uePlug/Doodle/      UE 插件（junction 自 UnrealEngine/Engine/Plugins/Doodle）
+script/               部署、调试、SQL 升级
+unreal_plug/
+  Doodle/             UE 插件源码（独立的引擎级插件）
 build_script/         PowerShell 构建 / 部署 / 升级脚本
 test_js/              基于 Playwright 的 HTTP 契约测试
 CMake/                Find 模块与打包辅助（Maya / FBX / XGen / Inno / WiX 等）

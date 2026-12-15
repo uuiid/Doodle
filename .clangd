@@ -45,6 +45,6 @@ Diagnostics:
   Suppress: "*"
 ---
 If:
-  PathMatch: "script/uePlug/Doodle/Source/.*" # 使用正则表达式匹配整个 legacy_code 目录
+  PathMatch: "unreal_plug/Doodle/Source/.*" # 使用正则表达式匹配整个 legacy_code 目录
 Diagnostics:
   Suppress: "*"

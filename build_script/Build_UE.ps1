@@ -5,10 +5,11 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 
 $UEVersion = '5.7'
 $UatPath = "D:\Program Files\Epic Games\UE_$UEVersion\Engine\Build\BatchFiles\RunUAT.bat"
+$PluginDir = Join-Path $PSScriptRoot '../unreal_plug/Doodle'
 $WorkDir = Join-Path $PSScriptRoot '../script/uePlug'
-$PluginPath = Join-Path $WorkDir 'Doodle/Doodle.uplugin'
+$PluginPath = Join-Path $PluginDir 'Doodle.uplugin'
 $PackageDir = Join-Path $WorkDir "$UEVersion/Plugins/Doodle"
-$ThirdPartySrc = Join-Path $WorkDir 'Doodle/ThirdParty'
+$ThirdPartySrc = Join-Path $PluginDir 'ThirdParty'
 $ThirdPartyDst = Join-Path $PackageDir 'ThirdParty'
 $BackupRoot = Join-Path $WorkDir "$UEVersion/Plugins"
 $DistPlugins = Join-Path $PSScriptRoot '../build/pack/dist/Plugins'

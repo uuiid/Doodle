@@ -15,7 +15,7 @@ C++ 规范的完整版（豁免清单、正反例、踩坑记录）在 [docs/cpp
 - `external/`、`vcpkg/`：第三方内容（USD、libtorch 等），**不要改动**。
 - [`build_script/`](../build_script/)：构建/部署脚本；`build_script/build/set_env.ps1` 是激活 vcvars64 并调用 cmake 的 wrapper。
 - [`docs/`](../docs/)：领域文档；`docs/api/` 是接口文档。
-- `UnrealEngine/Engine/Plugins/Doodle` 与 `script/uePlug/Doodle` 是同一份文件（前者是后者的目录链接），改一次即可。
+- [`unreal_plug/Doodle/`](../unreal_plug/Doodle/)：UE 插件源码，独立的引擎级插件（`Doodle.uplugin`）。
 
 ## 硬约束
 
@@ -52,6 +52,6 @@ C++ 规范的完整版（豁免清单、正反例、踩坑记录）在 [docs/cpp
 | 路径 | 规则 |
 | --- | --- |
 | `src/doodle_lib/http_method/**` | [http-fun-macro-signature.instructions.md](instructions/http-fun-macro-signature.instructions.md)（声明/实现用宏）<br>[http-put-update-standard.instructions.md](instructions/http-put-update-standard.instructions.md)（`put` 用 `orm::update` 链式 + `run_sql`） |
-| `UnrealEngine/Engine/Plugins/Doodle/**` | 与 `script/uePlug/Doodle` 是同一份文件（目录链接），改动只需做一次 |
+| `unreal_plug/Doodle/**` | 独立的引擎级插件，源码即唯一一份（仓库根 `unreal_plug/Doodle`） |
 
 新增或修改 HTTP 路由后，确认它在 `kitsu.cpp` 一类的注册表里有对应 `reg_t<>`：未注册的 route 在运行期不可达，改了也不生效。

@@ -5,7 +5,7 @@
 //   - 存进 ai_light_candidate.rig 这个 JSON 列
 //   - 作为 server_task_info.command_ 里下发给 UE 工作机的载荷
 //   - 落盘成工件供回归测试
-// UE 插件侧（E:\Doodle\script\uePlug\Doodle）有自己的一份镜像实现，两端靠 JSON Schema 对齐，
+// UE 插件侧（E:\Doodle\unreal_plug\Doodle）有自己的一份镜像实现，两端靠 JSON Schema 对齐，
 // 不共享 C++ 代码。
 //
 // 枚举取值约定（重要）：本库的 ORM 把枚举按 magic_enum 的 **C++ 名** 存成 TEXT
