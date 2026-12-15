@@ -5,6 +5,7 @@
 #include "test_cte.h"
 #include "test_http_sender.h"
 #include "test_seedance2_client_route.h"
+#include "test_apipy_image_client_route.h"
 #include "test_sql_shape.h"
 #include <doodle_lib/http_method/kitsu.h>
 
@@ -21,6 +22,7 @@ http_route_ptr create_test_route() {
   l_route->reg_c<test_sql_shape>();
   l_route->reg_c<test_http_sender>();
   l_route->reg_c<test_seedance2_client>();
+  l_route->reg_c<test_apipy_image_client>();
   return l_route;
 }
 
