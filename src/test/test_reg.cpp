@@ -1,14 +1,14 @@
 #include "test_reg.h"
 
-#include "test_debug_sql.h"
-#include "test_column_name.h"
-#include "test_cte.h"
-#include "test_http_sender.h"
-#include "test_seedance2_client_route.h"
-#include "test_apipy_image_client_route.h"
-#include "test_kmt_image_client_route.h"
-#include "test_sand_client_route.h"
-#include "test_sql_shape.h"
+#include "sql/test_debug_sql.h"
+#include "sql/test_column_name.h"
+#include "sql/test_cte.h"
+#include "http/test_http_sender.h"
+#include "ai_client/test_seedance2_client_route.h"
+#include "ai_client/test_apipy_image_client_route.h"
+#include "ai_client/test_kmt_image_client_route.h"
+#include "ai_client/test_sand_client_route.h"
+#include "sql/test_sql_shape.h"
 #include <doodle_lib/http_method/kitsu.h>
 
 namespace doodle::http {

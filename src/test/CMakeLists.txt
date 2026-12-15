@@ -4,19 +4,19 @@ add_executable(
         kitsu_supplement_test.cpp
         test_exe_runner.cpp
         test_reg.cpp
-        test_debug_sql.cpp
-        test_cte.cpp
-        test_column_name.cpp
-        test_sql_shape.cpp
-        test_http_sender.cpp
-        test_seedance2_request_sender.cpp
-        test_seedance2_client.cpp
-        test_apipy_request_sender.cpp
-        test_apipy_image_client.cpp
-        test_kmt_request_sender.cpp
-        test_kmt_image_client.cpp
-        test_sand_request_sender.cpp
-        test_sand_client.cpp
+        sql/test_debug_sql.cpp
+        sql/test_cte.cpp
+        sql/test_column_name.cpp
+        sql/test_sql_shape.cpp
+        http/test_http_sender.cpp
+        ai_client/test_seedance2_request_sender.cpp
+        ai_client/test_seedance2_client.cpp
+        ai_client/test_apipy_request_sender.cpp
+        ai_client/test_apipy_image_client.cpp
+        ai_client/test_kmt_request_sender.cpp
+        ai_client/test_kmt_image_client.cpp
+        ai_client/test_sand_request_sender.cpp
+        ai_client/test_sand_client.cpp
         ${PROJECT_SOURCE_DIR}/src/DoodleExe.manifest
         ${PROJECT_SOURCE_DIR}/src/icon.ico
         ${PROJECT_SOURCE_DIR}/src/win_exe.rc
