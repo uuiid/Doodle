@@ -64,7 +64,7 @@ ai_client_base::request_info_t seedance2_client::collect_request_info(const nloh
         l_info.text_prompt_ += l_value.at("text").get<std::string>() + "\n";
 
   if (!in_request.contains("content")) return l_info;
-  const auto l_req = in_request.get<doodle::seedance2::video_request_t>();
+  const auto l_req          = in_request.get<doodle::seedance2::video_request_t>();
 
   const auto l_first_frames = l_req.image_urls(doodle::seedance2::video_image_role::first_frame);
   const auto l_last_frames  = l_req.image_urls(doodle::seedance2::video_image_role::last_frame);
@@ -82,26 +82,22 @@ ai_client_base::request_info_t seedance2_client::collect_request_info(const nloh
       l_first_frames.empty() || l_references.empty(), bad_request,
       "首帧生视频与全模态参考生视频互斥, 不可同时传入首帧与参考图"
   );
-  DOODLE_CHICK_HTTP(
-      l_last_frames.empty() || !l_first_frames.empty(), bad_request, "传入尾帧时必须同时传入首帧"
-  );
+  DOODLE_CHICK_HTTP(l_last_frames.empty() || !l_first_frames.empty(), bad_request, "传入尾帧时必须同时传入首帧");
   DOODLE_CHICK_HTTP(
       l_req.count(doodle::seedance2::video_content_type::video) <= k_max_reference_video, bad_request,
-      "参考视频最多 {} 个, 收到 {}", k_max_reference_video,
-      l_req.count(doodle::seedance2::video_content_type::video)
+      "参考视频最多 {} 个, 收到 {}", k_max_reference_video, l_req.count(doodle::seedance2::video_content_type::video)
   );
   DOODLE_CHICK_HTTP(
       l_req.count(doodle::seedance2::video_content_type::audio) <= k_max_reference_audio, bad_request,
-      "参考音频最多 {} 段, 收到 {}", k_max_reference_audio,
-      l_req.count(doodle::seedance2::video_content_type::audio)
+      "参考音频最多 {} 段, 收到 {}", k_max_reference_audio, l_req.count(doodle::seedance2::video_content_type::audio)
   );
   DOODLE_CHICK_HTTP(
       l_req.text_items().size() <= k_max_text_items, bad_request, "文本项最多 {} 条, 收到 {}", k_max_text_items,
       l_req.text_items().size()
   );
   DOODLE_CHICK_HTTP(
-      l_req.resolution_.empty() || std::ranges::find(k_supported_resolutions, l_req.resolution_) !=
-                                       std::end(k_supported_resolutions),
+      l_req.resolution_.empty() ||
+          std::ranges::find(k_supported_resolutions, l_req.resolution_) != std::end(k_supported_resolutions),
       bad_request, "分辨率只支持 480p / 720p / 1080p / 4k, 收到 {}", l_req.resolution_
   );
   DOODLE_CHICK_HTTP(
@@ -118,9 +114,9 @@ ai_client_base::request_info_t seedance2_client::collect_request_info(const nloh
 boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::submit_task(
     const doodle::seedance2::task& in_task
 ) {
-  auto l_ip      = co_await get_ip_str();
+  auto l_ip            = co_await get_ip_str();
 
-  auto l_request = in_task.data_request_;
+  auto l_request       = in_task.data_request_;
   auto l_video_request = l_request.get<doodle::seedance2::video_request_t>();
   if (l_video_request.model_.starts_with("doubao-seedance-2-5")) {
     for (auto& l_content : l_video_request.content_) {
@@ -154,15 +150,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::subm
   );
 
   http_response_t l_res{};
-  try {
-    l_res = co_await sender_->send(l_request_body);
-  } catch (...) {
-    throw_exception(
-        http_request_error{
-            boost::beast::http::status::internal_server_error, boost::current_exception_diagnostic_information()
-        }
-    );
-  }
+  l_res = co_await sender_->send(l_request_body);
 
   run_task_result_t l_result;
   l_result.data_response_ = std::get<nlohmann::json>(l_res.body_);
@@ -231,9 +219,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::run_
     l_request.header_.set(boost::beast::http::field::content_type, "application/json");
     l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
     l_request.header_.set(boost::beast::http::field::accept, "application/json");
-    l_request.header_.set(
-        boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
-    );
+    l_request.header_.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
 
     const auto l_res         = co_await sender_->send(l_request);
     const auto l_status_code = static_cast<int>(l_res.result_);
@@ -253,14 +239,12 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::quer
   l_request.header_.set(boost::beast::http::field::content_type, "application/json");
   l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
   l_request.header_.set(boost::beast::http::field::accept, "application/json");
-  l_request.header_.set(
-      boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
-  );
+  l_request.header_.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
 
   const auto l_res = co_await sender_->send(l_request);
   DOODLE_CHICK(
-      l_res.result_ == boost::beast::http::status::ok, "query_task error: {} {}",
-      l_res.result_, std::get<nlohmann::json>(l_res.body_).dump()
+      l_res.result_ == boost::beast::http::status::ok, "query_task error: {} {}", l_res.result_,
+      std::get<nlohmann::json>(l_res.body_).dump()
   );
 
   run_task_result_t l_result;
@@ -283,9 +267,7 @@ boost::asio::awaitable<void> seedance2_client::cancel_task(const std::string& in
   l_request.response_body_type_ = http_response_body_type::empty;
   l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
   l_request.header_.set(boost::beast::http::field::accept, "application/json");
-  l_request.header_.set(
-      boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
-  );
+  l_request.header_.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
   const auto l_res = co_await sender_->send(l_request);
   DOODLE_CHICK(l_res.result_ == boost::beast::http::status::ok, "cancel_task error: {}", l_res.result_);
 }
