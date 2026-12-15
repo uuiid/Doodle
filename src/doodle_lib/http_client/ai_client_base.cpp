@@ -19,6 +19,14 @@ std::shared_ptr<http_request_sender> ai_client_base::make_sender() const {
   return std::make_shared<beast_request_sender>(host_url_);
 }
 
+std::shared_ptr<http_request_sender> ai_client_base::make_ip_sender() const {
+  return std::make_shared<beast_request_sender>("https://api.ip.sb");
+}
+
+std::shared_ptr<http_request_sender> ai_client_base::make_download_sender(std::string_view in_url) const {
+  return std::make_shared<beast_request_sender>(std::string{in_url});
+}
+
 boost::asio::awaitable<ai_client_base::run_task_result_t> ai_client_base::run_task(
     const doodle::seedance2::task& in_task
 ) {
@@ -80,7 +88,7 @@ boost::asio::awaitable<std::string> ai_client_base::get_ip_str() {
 
   if (!cached_ip_.empty() && std::chrono::steady_clock::now() < cached_ip_expire_) co_return cached_ip_;
 
-  auto l_sender = std::make_shared<beast_request_sender>("https://api.ip.sb");
+  auto l_sender = make_ip_sender();
 
   for (int i = 0; i < 3; ++i) {
     try {
@@ -119,7 +127,7 @@ boost::asio::awaitable<FSys::path> ai_client_base::download_raw_file(std::string
   auto l_url_target = std::string{l_url.encoded_target()};
   if (l_url_target.empty() || l_url_target.front() != '/') l_url_target = l_url_path + l_url_target;
 
-  auto l_sender = std::make_shared<beast_request_sender>(std::string{in_file_url});
+  auto l_sender = make_download_sender(in_file_url);
 
   FSys::path l_path;
   for (int i = 0; i < 3; ++i) try {

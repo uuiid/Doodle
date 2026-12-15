@@ -107,6 +107,9 @@ class DOODLELIB_API ai_client_base : public std::enable_shared_from_this<ai_clie
   }
 
  protected:
+  [[nodiscard]] virtual std::shared_ptr<http_request_sender> make_ip_sender() const;
+  [[nodiscard]] virtual std::shared_ptr<http_request_sender> make_download_sender(std::string_view in_url) const;
+
   boost::asio::awaitable<std::string> get_ip_str();
   boost::asio::awaitable<FSys::path> download_raw_file(std::string_view in_file_url);
 

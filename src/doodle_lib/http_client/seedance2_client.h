@@ -28,7 +28,7 @@ namespace doodle::http {
  * model/store 定稿后原样发给方舟 —— 中间不经过任何结构体往返(那个 inference_request_t
  * 已删除), 定稿逻辑也只有那一个调用点, 因此直接写在调用处, 不再单开一个头文件。
  */
-class DOODLELIB_API seedance2_client final : public ai_client_base {
+class DOODLELIB_API seedance2_client : public ai_client_base {
   constexpr static std::string_view g_sd2_host_url{"https://ark.cn-beijing.volces.com"};
 
  public:
