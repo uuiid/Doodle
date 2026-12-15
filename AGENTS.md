@@ -67,10 +67,10 @@ C++ 规范的完整版（豁免清单、正反例、踩坑记录）在 [docs/cpp
 - 不要用 `ue_editor` 启动另一个 `ue_editor`，也不要同时开两个编辑器操作同一个工程；启动前先确认编辑器目标已用 `ue_build` 编译通过。
 - 相关路径解析与工程配置见 [dsh_plug/dsh-ue/cordis.patch.yml](dsh_plug/dsh-ue/cordis.patch.yml)（只读参考，不要改插件文件）。
 
-- **没有 C++ 单元测试**：数据库 ORM 与升级（`sqlite_*` 系列）、视频图片文件解码、网络客户端 `src/doodle_lib/http_client/**`、HTTP 处理器、Maya 插件等路径**都没有**单元测试，改动后不要期待 `doodle_kitsu_supplement_test` 会替你验证。
+- **C++ 单元测试分两块**：数据库 ORM 与升级（`sqlite_*` 系列）、视频图片文件解码、HTTP 处理器、Maya 插件等路径**没有**单元测试，改动后不要期待 `doodle_kitsu_supplement_test` 会替你验证。
+  `src/test` 下另有 `sqlite_orm` 的 SQL 生成测试、真实出网的 `test_http_sender`、以及 `ai_client_base` 各子类的 mock 测试，见 §2.2；`src/doodle_lib/http_client/**` 的客户端改动优先补 mock 测试。
   HTTP 契约测试走 §2「按需测试流程」拉起的 `doodle_kitsu_supplement_test` 服务 + `test_js/` 下的 Playwright 用例。
-  `src/test/**` 的既有内容不要改动，也不要为了新功能往那里加测试；该目录里唯一允许维护的是测试启动器与
-  [test_exe_runner.h](src/test/test_exe_runner.h) / [test_exe_runner.cpp](src/test/test_exe_runner.cpp) 这一对 Maya / UE stub。
+  `src/test` 的测试分类与新增规则见 §2.2。
 - Maya 版本由 CMake 变量 `Maya_Version` 驱动，条件分支见 `src/CMakeLists.txt`；扩展新版本优先改 `CMake/FindMaya.cmake`。
 - **两个 `build` 不要混。** 仓库里的 `build/`（`${CMAKE_SOURCE_DIR}/build`，已被 `.gitignore` 收录）是我放临时文件的**唯一**去处，
   见 §1；CMake 的构建目录则是 `${sourceParentDir}/build/<分支>/<preset>`，即工作区**上一级**，由 preset 决定，我改不了也不用管。
@@ -93,7 +93,7 @@ C++ 规范的完整版（豁免清单、正反例、踩坑记录）在 [docs/cpp
    - 返回的 `port` / `baseUrl` 取自进程 stdout 的真实监听端口，**测试脚本一律引用它**，不要猜端口。
    - 端口被占时工具默认失败并报占用 PID；确认那是上一次的残留才传 `killExisting: true` 强杀。
    - 服务起不来看 `kitsu_server_start` 的返回诊断与 `<root>\log`；测试 exe 的初始化日志里应有 stub 生效的痕迹，Maya / UE 相关依赖报错说明跑错了 exe。
-2. **写测试放到 [`test_js/`](test_js/)。** Playwright + `request` fixture 打 HTTP 契约，不启浏览器；`baseURL` 取环境变量 `DOODLE_BASE_URL`（`playwright.config.js`、`test/config.js` 都读它），把它设成上一步的 `baseUrl`。目录约定、环境变量与既有文件清单见 [test_js/README.md](test_js/README.md)。**不要往 `src/test/**` 加测试**（那是 C++ 单元测试）。
+2. **写测试放到 [`test_js/`](test_js/)。** Playwright + `request` fixture 打 HTTP 契约，不启浏览器；`baseURL` 取环境变量 `DOODLE_BASE_URL`（`playwright.config.js`、`test/config.js` 都读它），把它设成上一步的 `baseUrl`。目录约定、环境变量与既有文件清单见 [test_js/README.md](test_js/README.md)。路由级契约测试一律放这里；C++ 层的 mock 测试见 §2.2。
 3. **数据不足时按 §2.1 补数据**，**不要为它停服或重启**。
 4. **测完停服。** `kitsu_server_stop` 停掉本次拉起的实例，别把监听端口和进程留给下一次。
 5. **编译前必须先停服。** 服务进程持有 `bin\doodle_lib.dll`，不停服直接 `cmake_build` 会在链接阶段报
@@ -130,6 +130,50 @@ curl -X POST "$BASE/api/doodle/debug/sql" -H "Content-Type: application/json" \
   本身不存原文；三个触发器负责同步索引，直接写它会和 `entity` 对不上。
 - **外键必须真实存在**，否则整批回滚（错误码 787 `FOREIGN KEY constraint failed`）。空库里没有 project / entity_type
   记录时，先在同一个请求里造父行，或改用独立 FTS 表验证分词器本身。
+
+### 2.2 `src/test` 里的测试
+
+`src/test` 编出一个 exe：`doodle_kitsu_supplement_test`。它和生产 exe 共用同一份 `doodle_lib`、同一套路由，只在启动器里把 Maya / UE 子进程换成 stub。测试**不是**独立进程跑断言，而是挂成 HTTP 路由，由外部 `curl` 触发、返回 JSON 结果——所以"跑测试"就是"起服务 + 打 URL"。
+
+按用途分四类，新增测试前先想清楚落在哪一类：
+
+| 文件 | 测什么 | 怎么读结果 |
+| --- | --- | --- |
+| `test_cte` / `test_column_name` / `test_sql_shape` | `sqlite_orm` 的 SQL 生成：CTE、列名限定、`select`/`insert`/`create_index` 的语句形状 | `GET /api/doodle/test/cte` 等，返回 SQL 原文与 `assert_*` 布尔 |
+| `test_debug_sql` | **不是测试**，是给测试灌数据的 debug 路由，见 §2.1 | `POST /api/doodle/debug/sql` |
+| `test_http_sender` | 真实出网的 HTTP 层：SSL 判定、自动补 Host 头、`string`/`json`/`file` 三种接收、真实站点的状态码与解析失败 | `GET /api/doodle/test/http-sender` |
+| `test_<name>_client` + `test_<name>_request_sender` | **在 `src/test` 新增测试只做这一类**：`ai_client_base` 子类的 mock 测试，不出网 | `GET /api/doodle/test/<name>` |
+
+基础设施不随测试改动：[test_main.cpp](src/test/test_main.cpp) 入口、[kitsu_supplement_test.cpp](src/test/kitsu_supplement_test.cpp) 启动器（装 stub runner、调 `create_test_route()`）、[test_exe_runner.h](src/test/test_exe_runner.h) 的 Maya / UE stub、[test_reg.cpp](src/test/test_reg.cpp) 的路由注册表。
+
+**新路由的登记**：`.h` 里写 `DOODLE_HTTP_FUN` + `DOODLE_HTTP_FUN_OVERRIDE(get)` + `DOODLE_HTTP_ROUTE`，`.cpp` 里 `DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT`，然后在 `test_reg.cpp` 的 `create_test_route()` 里 `reg_c<>`，还要把 `.cpp` 加进 [src/test/CMakeLists.txt](src/test/CMakeLists.txt)。少任何一步路由都不存在，或者连不进 exe。
+
+#### AI 客户端 mock 测试的具体做法
+
+`seedance2_client`、`apipy_image_client`、`kmt_image_client`、`sand_client` 都已有这套测试。客户端持有真实 host（如 `/v2/generations`），测试用规则表替身接管 `http_request_sender`，按传入值直接返回构造好的响应，不发网络请求。
+
+**生产侧前置条件**（新增客户端测试时先确认这几条成立，缺哪条就先补哪条）：
+
+- `ai_client_base` 提供三个 `protected virtual` 工厂：`make_sender()` / `make_ip_sender()` / `make_download_sender(std::string_view)`。子类若在协程里写 `sender_ = make_sender();`（每次都重建），**只能靠 override 这三个工厂注入替身**，直接给 `sender_` 成员赋值会被覆盖、请求会真的出网。
+- 被测客户端不能是 `final`，否则派生不出测试类。测试类名用 `test_<name>_client_t`，避开与 `DOODLE_HTTP_FUN(test_<name>_client)` 生成的处理类重名。
+- 协程方法（`submit_task` / `query_task` / `download_result`）在同步用例里用 `boost::asio::co_spawn(g_io_context(), ..., use_future).get()` 等待，项目里没有现成的 `run_awaitable`。
+
+**每个客户端三件套**（文件名以客户端名对齐）：
+
+| 文件 | 内容 |
+| --- | --- |
+| `test_<name>_request_sender.{h,cpp}` | 规则表替身：`add_rule(verb, target 前缀, 响应队列, fallback)` 逐次出队，并记录收到的请求供断言。失败**一律用返回值表达**（错误状态码 / `error_` 字段），不要抛异常 |
+| `test_<name>_client.{h,cpp}` | 用例文件，走 `DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT`，每条用例包在 `run_case()` 里返回 `{pass, detail}` |
+| `test_<name>_client_route.h` | `DOODLE_HTTP_ROUTE("/api/doodle/test/<name>")` |
+
+**写用例时的坑**：
+
+- 规则表返回的 `http_response_t` 必须按调用点期望的 variant 分支填充：`std::get<nlohmann::json>` 取的位置要填 `nlohmann::json`，`std::get<http_file_body_t>` 取的位置要填带真实路径的 `http_file_body_t`，否则抛 `bad_variant_access`。
+- 只要响应里带 `url`，客户端就会去 `download_raw_file`，必须同时给 `make_download_sender` 的替身配一条 `file` 分支的规则。
+- `get_ip_str()` 有 1 秒 TTL 的 IP 缓存，多次提交时注意第一次已经命中。
+- 响应体要按上游文档的真实形态构造：例如 Ark 任务成功时 `error` 是 `null` 而不是缺失，这类形态往往正是客户端没处理的分支。
+
+跑法同其他测试路由：`kitsu_server_start`（`mode: "local"`）拉起 `doodle_kitsu_supplement_test.exe`，`curl <baseUrl>/api/doodle/test/<name>` 拿到每条用例的 `{pass, detail}`，跑完 `kitsu_server_stop`。按 §1，**没有用户明确要求时不要执行这一步**。
 
 ### vcpkg 全量重编的三个诱因
 
