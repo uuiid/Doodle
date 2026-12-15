@@ -577,21 +577,6 @@ std::string xgen_abc_export::impl::create_render_args(
       xgutil::stripNameSpace(in_patch->name()), l_current_frame.as(MTime::uiUnit()), l_file_path, l_geom_file_path,
       !l_namespace.empty() ? " -nameSpace " : "", details::fps()
   );
-
-  {
-    const FSys::path l_xgen_file_path{l_file_path.generic_string() + "__" + l_palette_name + ".xgen"};
-    displayInfo(conv::to_ms(fmt::format("xgen args: {}", l_str)));
-    displayInfo(
-        conv::to_ms(
-            fmt::format(
-                "xgen geom: {} exists={} | file: {} exists={} | unit_conv={}", l_geom_file_path,
-                FSys::exists(l_geom_file_path) ? "yes" : "no", l_xgen_file_path,
-                FSys::exists(l_xgen_file_path) ? "yes" : "no", l_unit_conv
-            )
-        )
-    );
-  }
-
   return l_str;
 }
 
