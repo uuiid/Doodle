@@ -22,8 +22,8 @@ For every mayapy invocation set exactly these three variables, or the plugin fai
 ```bash
 cd "E:/Doodle/build/maya/_scan" \
   && export MAYA_APPDATA="E:/Doodle/build/maya/_scan/maya_prefs" \
-  && export MAYA_MODULE_PATH="E:/build/master/Ninja_RelWithDebInfo/plug/maya" \
-  && export PATH="E:/build/master/Ninja_RelWithDebInfo/bin:$PATH" \
+  && export MAYA_MODULE_PATH="<工作区上一级>/build/<分支>/Ninja_RelWithDebInfo/plug/maya" \
+  && export PATH="<工作区上一级>/build/<分支>/Ninja_RelWithDebInfo/bin:$PATH" \
   && "C:/Program Files/Autodesk/Maya2024/bin/mayapy.exe" <script.py>
 ```
 

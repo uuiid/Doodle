@@ -12,15 +12,18 @@ version: 1
 ## Steps
 
 1. **摸目录**：`ops_glob`，`pattern=["**/*"]`，`path=E:/Doodle/dsh_plug/dsh-tool-everything`，`limit=100`。记住 `cwd: resolvedFrom` 提示的当前工作目录（如 `E:\Doodle`）。
-2. **读文件用 `ops_inspect_local_file`**，本环境**没有 `read` 工具**（调用即 `Error: unknown tool "read"`）。依次读：`lib/index.js`（`limit=400`，文件常有 500+ 行，按需再读尾段）、`cordis.patch.yml`、`README.md`、`test/pure.mjs`、`test/e2e.ps1`。
-3. **确认插件是 link 而非副本**：
-   ```bash
-   ls /c/Users/TD/.dsh/profiles/ ; echo --- ; grep -n -A8 "tool-everything" /c/Users/TD/.dsh/profiles/web/cordis.patch.yml | head -30
-   ls -la /c/Users/TD/.dsh/profiles/web/node_modules/ | grep -i everything
-   grep -rn "dsh-tool-everything" /c/Users/TD/.dsh/profiles/web/*.yml /c/Users/TD/.dsh/profiles/web/*.json 2>/dev/null | head
-   ```
-   期望 `node_modules/dsh-tool-everything -> E:\Doodle\dsh_plug\dsh-tool-everything`（symlink ⇒ 改源码即时生效，无需重装）。若不是 link，先停下来向用户确认。
-4. **读通用设计参考**（可选）：`ops_inspect_local_file` 读 `C:/Users/TD/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-doc/references/tool-design.md`。
+2. **读文件用 `ops_inspect_local_file`**（分段，`offset` + `limit`；`read` 在部分会话里不存在，以当前工具表为准）。依次读：`lib/index.js`（`limit=400`，文件常有 500+ 行，按需再读尾段）、`cordis.patch.yml`、`README.md`、`test/pure.mjs`、`test/e2e.ps1`。
+3. **确认插件是 link 而非副本**。**不要写死 profile 路径**（每台机器的 profile 目录与名字都可能不同）：
+
+   1. 先用 `plugin_manager` 的 `list_plugins` 找到该插件的 `entryId`，确认它 `enabled`、且 `readOnlyReason` 为空（只读条目改不了）；
+   2. 再用运行时上下文给出的 DSH 安装位置或 `dsh-doc` 技能确认 profile 根目录，然后用变量引用，不要写绝对路径：
+      ```bash
+      PROFILE=<当前 profile 目录>
+      ls "$PROFILE" ; echo --- ; grep -n -A8 "tool-everything" "$PROFILE"/cordis.patch.yml | head -30
+      ls -la "$PROFILE"/node_modules/ | grep -i everything
+      ```
+   3. 期望 `node_modules/dsh-tool-everything -> E:\\Doodle\\dsh_plug\\dsh-tool-everything`（symlink ⇒ 改源码即时生效，无需重装）。若不是 link，先停下来向用户确认。
+4. **读通用设计参考**（可选）：用 `dsh-doc` 技能附带的工具设计参考（`skills/dsh-doc/references/tool-design.md`），路径以当前 DSH checkout 为准，不要写死绝对路径。
 5. **定位真实范围配置**：
    ```bash
    cd /c/Users/TD/AppData/Roaming/Everything && grep -n "content_indexing_include_only_folders" Everything.ini

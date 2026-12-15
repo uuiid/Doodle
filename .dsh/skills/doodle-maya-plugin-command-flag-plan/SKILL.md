@@ -88,7 +88,7 @@ Before delivering the plan, check each box against the code you read:
 
 In scope: read-only planning for a new boolean/argument flag on a Maya plugin command under `src/maya_plug_mll/comm/`, including the result channel and script compatibility.
 
-Out of scope: implementing the flag, refactoring core_set factories (`doodle-refactor-plan-before-code`), DNA facial rig wiring (`maya-dna-facial-rig-wiring`), and adding commands to other Maya plugins.
+Out of scope: implementing the flag, refactoring core_set factories, DNA facial rig wiring (`maya-dna-facial-rig-wiring`), and adding commands to other Maya plugins.
 
 ## Notes / open gaps
 

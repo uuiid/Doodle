@@ -211,7 +211,7 @@ version: 10
 
 ### V. 校验（八类改动都做，且必须贴真实输出）
 
-1. **先 `Test-Path` 探测、再 `read` 确认检查项、最后才跑** `python build/tmp/check_openapi.py`（workdir 为仓库根）；输出 `total paths: N` 与两个空的缺失列表。只有 `Test-Path` 为 False 才按 V.1 从 `E:\Doodle_old\build\tmp` 重建。
+1. **先 `Test-Path` 探测、再 `read` 确认检查项、最后才跑** `python build/tmp/check_openapi.py`（workdir 为仓库根）；输出 `total paths: N` 与两个空的缺失列表。只有 `Test-Path` 为 False 时才重建：把脚本写到工作区 `build/tmp/check_openapi.py`（临时文件只进 `build/`，见 AGENTS.md §1），让它遍历 `docs/api/openapi.yaml` 里每个 `paths:` 条目的 `$ref`、逐条确认分片文件存在，并汇总各分片引用的 `components/schemas/*.yaml` 是否存在，最后打印 `total paths` 与两个缺失列表。**不要**从仓库外的旧 checkout 复制。
 2. 对每个改动过的 YAML 逐个 `yaml.safe_load`，报告 `YAML OK`。
 3. **断言分片结构不只解析**：打印 `properties` 键清单 / `parameters` 的 `name` / 两个方法的 `responses.200.schema` 与两段 description 长度和关键字。
 4. `glob` / `grep` 核对分片清单与 `openapi.yaml` 的 `$ref` 一一对应，新建 schema 至少被一个分片引用。
