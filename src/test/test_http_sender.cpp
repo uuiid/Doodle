@@ -51,6 +51,10 @@ constexpr std::string_view k_ark_host{"ark.cn-beijing.volces.com"};
 constexpr std::string_view k_ark_ssl_url{"https://ark.cn-beijing.volces.com"};
 constexpr std::string_view k_ark_invalid_task_target{"/api/v3/contents/generations/tasks/invalid-test-id"};
 
+constexpr std::string_view k_html_host{"www.baidu.com"};
+constexpr std::string_view k_html_ssl_url{"https://www.baidu.com"};
+constexpr std::string_view k_html_target{"/"};
+
 }  // namespace
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
@@ -185,6 +189,29 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
         l_res->result_ == boost::beast::http::status::unauthorized, "ark 无效 key 未返回 401: {}", l_res->result_
     );
     DOODLE_CHICK(std::holds_alternative<nlohmann::json>(l_res->body_), "ark 401 响应体未被解析为 json");
+  });
+
+  const auto l_html_string_result = co_await l_send_and_catch(
+      k_html_ssl_url, k_html_host, k_html_target, {}, http_response_body_type::string
+  );
+  l_result["https_html_string"] = run_case([&] {
+    const auto* l_res = std::get_if<http_response_t>(&l_html_string_result);
+    DOODLE_CHICK(l_res != nullptr, "HTML 页用 string 接收时不应抛异常: {}", std::get<std::string>(l_html_string_result));
+    DOODLE_CHICK(l_res->result_ == boost::beast::http::status::ok, "HTML 页状态码异常: {}", l_res->result_);
+    const auto* l_text = std::get_if<std::string>(&l_res->body_);
+    DOODLE_CHICK(l_text != nullptr, "HTML 页响应体不是 string");
+    DOODLE_CHICK(l_text->find("<html") != std::string::npos, "HTML 页响应体未包含 html 标签");
+  });
+
+  const auto l_html_json_result = co_await l_send_and_catch(
+      k_html_ssl_url, k_html_host, k_html_target, {}, http_response_body_type::json
+  );
+  l_result["https_html_json"] = run_case([&] {
+    const auto* l_error = std::get_if<std::string>(&l_html_json_result);
+    DOODLE_CHICK(l_error != nullptr, "HTML 页用 json 接收时应抛异常");
+    DOODLE_CHICK(
+        l_error->find("unexpected body") != std::string::npos, "HTML 页异常不是 JSON 解析失败: {}", *l_error
+    );
   });
 
   co_return std::make_unique<http_body_json_t>(std::move(l_result));
