@@ -25,8 +25,6 @@ class DOODLELIB_API ai_client_base : public std::enable_shared_from_this<ai_clie
  public:
   explicit ai_client_base(std::string in_host_url) : host_url_(std::move(in_host_url)) {}
 
-  [[nodiscard]] std::shared_ptr<http_request_sender> make_sender() const;
-
   void set_logger(logger_ptr in_logger) { logger_ = in_logger ? std::move(in_logger) : spdlog::default_logger(); }
   void set_token(const std::string& in_token) { token_ = in_token; }
   const std::string& get_token() const { return token_; }
@@ -107,6 +105,7 @@ class DOODLELIB_API ai_client_base : public std::enable_shared_from_this<ai_clie
   }
 
  protected:
+  [[nodiscard]] virtual std::shared_ptr<http_request_sender> make_sender() const;
   [[nodiscard]] virtual std::shared_ptr<http_request_sender> make_ip_sender() const;
   [[nodiscard]] virtual std::shared_ptr<http_request_sender> make_download_sender(std::string_view in_url) const;
 
