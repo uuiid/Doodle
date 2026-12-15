@@ -13,6 +13,8 @@ add_executable(
         test_seedance2_client.cpp
         test_apipy_request_sender.cpp
         test_apipy_image_client.cpp
+        test_kmt_request_sender.cpp
+        test_kmt_image_client.cpp
         ${PROJECT_SOURCE_DIR}/src/DoodleExe.manifest
         ${PROJECT_SOURCE_DIR}/src/icon.ico
         ${PROJECT_SOURCE_DIR}/src/win_exe.rc
