@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
-$UEVersion = '5.7'
+$UEVersion = '5.8'
 $UatPath = "D:\Program Files\Epic Games\UE_$UEVersion\Engine\Build\BatchFiles\RunUAT.bat"
 $PluginDir = Join-Path $PSScriptRoot '../unreal_plug/Doodle'
 $WorkDir = Join-Path $PSScriptRoot '../build/unreal_plug'
