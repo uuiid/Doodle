@@ -714,6 +714,7 @@ UGeometryCache* import_abc(const FString& in_abc, const FString& in_content_dir,
 	l_settings->ConversionSettings.Rotation = FVector(0.0, 0.0, 0.0);
 	l_settings->MaterialSettings.bFindMaterials = true;
 	l_settings->GeometryCacheSettings.bFlattenTracks = true;
+	l_settings->GeometryCacheSettings.CompressedTextureCoordinatesNumberOfBits = 24;
 	l_settings->SamplingSettings.bSkipEmpty = false;
 	l_settings->SamplingSettings.FrameStart = 0;
 	l_settings->SamplingSettings.FrameEnd = FMath::Max(0, in_frame_count - 1);

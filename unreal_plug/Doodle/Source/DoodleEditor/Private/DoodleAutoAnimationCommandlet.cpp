@@ -852,6 +852,7 @@ UGeometryCache* UDoodleAutoAnimationCommandlet::CreateGeometryImportTask(const F
 	k_abc_stting->MaterialSettings.bFindMaterials = true;
 	//--------------------------
 	k_abc_stting->GeometryCacheSettings.bFlattenTracks = true;
+	k_abc_stting->GeometryCacheSettings.CompressedTextureCoordinatesNumberOfBits = 24;
 	k_abc_stting->SamplingSettings.bSkipEmpty = false; //
 	k_abc_stting->SamplingSettings.FrameStart = L_Start.Value; //
 	k_abc_stting->SamplingSettings.FrameEnd = L_End.Value; // 

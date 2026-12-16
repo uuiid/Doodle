@@ -606,6 +606,7 @@ void UDoodleBaseImport::ImportFileAbc(const FDoodleListViewData& In_Path)
 	k_abc_stting->MaterialSettings.bFindMaterials = true;
 
 	k_abc_stting->GeometryCacheSettings.bFlattenTracks = true; // 合并轨道
+	k_abc_stting->GeometryCacheSettings.CompressedTextureCoordinatesNumberOfBits = 24;
 	k_abc_stting->SamplingSettings.bSkipEmpty = false; // 跳过空白帧
 	k_abc_stting->SamplingSettings.FrameStart = In_Path.StartTime; // 开始帧
 	k_abc_stting->SamplingSettings.FrameEnd = In_Path.EndTime; // 结束帧
