@@ -445,7 +445,7 @@ FMetaHumanFaceCaptureDataBuilder::BuildWithTimecode(
     TArray<FString> Errors;
 
     const UFootageCaptureData::FVerifyResult VerifyResult =
-        CaptureData->VerifyData(UCaptureData::EInitializedCheck::ImageSequencesOnly);
+        CaptureData->VerifyData(ECaptureDataInitializedCheck::ImageSequencesOnly);
     if (VerifyResult.HasError())
     {
         Errors.Add(FString::Printf(TEXT("capture data verification failed: %s"), *VerifyResult.GetError()));

@@ -339,14 +339,19 @@ void FNewProcessCapture1::Start()
     // Ensure game session is correctly set up 
     EditorCommandLine += FString::Printf(TEXT(" -messaging -SessionName=\"%s\""), MovieCaptureSessionName);
 
+    TStringBuilder<64> SubprocessCommandLine;
+    FCommandLine::BuildSubprocessCommandLine(
+        ECommandLineArgumentFlags::GameContexts, false, SubprocessCommandLine
+    );
+
     FString Params;
     if (FPaths::IsProjectFilePathSet())
     {
-        Params = FString::Printf(TEXT("\"%s\" %s %s"), *FPaths::GetProjectFilePath(), *EditorCommandLine, *FCommandLine::GetSubprocessCommandline());
+        Params = FString::Printf(TEXT("\"%s\" %s %s"), *FPaths::GetProjectFilePath(), *EditorCommandLine, *SubprocessCommandLine);
     }
     else
     {
-        Params = FString::Printf(TEXT("%s %s %s"), FApp::GetProjectName(), *EditorCommandLine, *FCommandLine::GetSubprocessCommandline());
+        Params = FString::Printf(TEXT("%s %s %s"), FApp::GetProjectName(), *EditorCommandLine, *SubprocessCommandLine);
     }
 
     FString GamePath = FPlatformProcess::GenerateApplicationPath(FApp::GetName(), FApp::GetBuildConfiguration());
@@ -1247,7 +1252,7 @@ void UDoodleEffectLibraryEditWidget::OnSaveAndCreate()
     {
         EffectTagStr = TEXT("###") + L_Tag->Name + EffectTagStr;
     }
-    JsonData->SetStringField("EffectTags", EffectTagStr);
+    JsonData->SetStringField(TEXT("EffectTags"), EffectTagStr);
     FString JsonText;
     TSharedRef< TJsonWriter< TCHAR, TPrettyJsonPrintPolicy<TCHAR> > > JsonWriter = TJsonWriterFactory< TCHAR, TPrettyJsonPrintPolicy<TCHAR> >::Create(&JsonText);
     if (FJsonSerializer::Serialize(JsonData.ToSharedRef(), JsonWriter))
@@ -1300,7 +1305,7 @@ void UDoodleEffectLibraryEditWidget::OnSaveAndCreate()
                 if (BPObject)
                 {
                     FArchiveReplaceObjectAndStructPropertyRef<UObject> ReplaceInBPClassObject_Ar(BPObject->GeneratedClass, ReplacementMap, EArchiveReplaceObjectFlags::IncludeClassGeneratedByRef);
-                    FArchiveReplaceObjectAndStructPropertyRef<UObject> ReplaceInBPClassDefaultObject_Ar(BPObject->GeneratedClass->ClassDefaultObject, ReplacementMap, EArchiveReplaceObjectFlags::IncludeClassGeneratedByRef);
+                    FArchiveReplaceObjectAndStructPropertyRef<UObject> ReplaceInBPClassDefaultObject_Ar(GetMutableDefault<UObject>(BPObject->GeneratedClass), ReplacementMap, EArchiveReplaceObjectFlags::IncludeClassGeneratedByRef);
                     //---------
                 }
                 FArchiveReplaceObjectAndStructPropertyRef<UObject> ReplaceAr(TargetObj1, ReplacementMap, EArchiveReplaceObjectFlags::IncludeClassGeneratedByRef);

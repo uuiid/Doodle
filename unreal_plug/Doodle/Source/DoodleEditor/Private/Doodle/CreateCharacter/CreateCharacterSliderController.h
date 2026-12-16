@@ -52,7 +52,7 @@ public:
 	virtual FReply OnMouseWheel(SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	override;
 	virtual FCursorReply OnCursorQuery(
-		TSharedRef<const SWidget> WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent
+		const SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent
 	) const override;
 	virtual void SetViewRange(double NewRangeMin, double NewRangeMax, EViewRangeInterpolation Interpolation) override;
 	virtual void SetClampRange(double NewRangeMin, double NewRangeMax) override;

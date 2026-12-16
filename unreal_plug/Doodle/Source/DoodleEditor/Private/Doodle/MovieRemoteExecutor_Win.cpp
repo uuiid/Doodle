@@ -51,13 +51,13 @@ void UDoodleMovieRemoteExecutor::FindRegServerAddress() {
       ::RegOpenKeyExW(HKEY_CURRENT_USER, TEXT("Software\\Doodle\\RenderFarm"), REG_NONE, KEY_READ, &L_Key);
 
   if (L_RetCode != ERROR_SUCCESS) {
-    UE_LOG(LogTemp, Log, TEXT("RemoteClientRender Reg Erroe"), L_RetCode);
+    UE_LOG(LogTemp, Log, TEXT("RemoteClientRender Reg Erroe %d"), static_cast<int32>(L_RetCode));
     return;
   }
   DWORD datasize = 0;
   L_RetCode      = ::RegGetValueW(L_Key, nullptr, TEXT("server_address"), RRF_RT_REG_SZ, nullptr, nullptr, &datasize);
   if (L_RetCode != ERROR_SUCCESS) {
-    UE_LOG(LogTemp, Log, TEXT("RemoteClientRender Reg Erroe"), L_RetCode);
+    UE_LOG(LogTemp, Log, TEXT("RemoteClientRender Reg Erroe %d"), static_cast<int32>(L_RetCode));
 
     return;
   }
@@ -68,7 +68,7 @@ void UDoodleMovieRemoteExecutor::FindRegServerAddress() {
       &datasize
   );
   if (L_RetCode != ERROR_SUCCESS) {
-    UE_LOG(LogTemp, Log, TEXT("RemoteClientRender Reg Erroe"), L_RetCode);
+    UE_LOG(LogTemp, Log, TEXT("RemoteClientRender Reg Erroe %d"), static_cast<int32>(L_RetCode));
     return;
   }
   Remote_Server_Ip = L_ServerAddress;

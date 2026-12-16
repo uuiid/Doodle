@@ -746,7 +746,7 @@ FReply FCreateCharacterSliderController::OnMouseWheel(
 }
 
 FCursorReply FCreateCharacterSliderController::OnCursorQuery(
-    TSharedRef<const SWidget> WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent
+    const SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent
 ) const {
   FScrubRangeToScreen RangeToScreen(TimeSliderArgs.ViewRange.Get(), MyGeometry.Size);
 

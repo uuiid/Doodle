@@ -238,7 +238,7 @@ TValueOrError<FMetaHumanFaceBuiltPerformance, FMetaHumanFaceSolverError> FMetaHu
     }
 
     const UFootageCaptureData::FVerifyResult VerifyResult =
-        InCaptureData->VerifyData(UCaptureData::EInitializedCheck::ImageSequencesOnly);
+        InCaptureData->VerifyData(ECaptureDataInitializedCheck::ImageSequencesOnly);
     if (VerifyResult.HasError())
     {
         return MakeSolverError<FMetaHumanFaceBuiltPerformance>(
@@ -303,7 +303,7 @@ TValueOrError<FMetaHumanFaceBuiltPerformance, FMetaHumanFaceSolverError> FMetaHu
         );
         if (RigBlueprint != nullptr)
         {
-            Performance->ControlRigClass = RigBlueprint->GetRigVMBlueprintGeneratedClass();
+            Performance->SetControlRigAssetReference(FControlRigAssetStrongReference(RigBlueprint));
         }
     }
 
@@ -586,7 +586,8 @@ TValueOrError<FMetaHumanFaceSolverResult, FMetaHumanFaceSolverError> FMetaHumanF
         );
     }
 
-    if (!Performance->ContainsAnimationData() || Performance->GetNumberOfProcessedFrames() == 0)
+    if (!Performance->ContainsAnimationDataType(EFrameAnimationDataType::Face) ||
+        Performance->GetNumberOfProcessedFrames() == 0)
     {
         return MakeSolverError<FMetaHumanFaceSolverResult>(
             EMetaHumanFaceSolverErrorCode::NoAnimationData, TEXT("the performance produced no animation data")
@@ -724,7 +725,8 @@ TValueOrError<TArray<FFrameAnimationData>, FMetaHumanFaceSolverError> FMetaHuman
         );
     }
 
-    if (!Performance->ContainsAnimationData() || Performance->GetNumberOfProcessedFrames() == 0)
+    if (!Performance->ContainsAnimationDataType(EFrameAnimationDataType::Face) ||
+        Performance->GetNumberOfProcessedFrames() == 0)
     {
         return MakeSolverError<TArray<FFrameAnimationData>>(
             EMetaHumanFaceSolverErrorCode::NoAnimationData, TEXT("the performance produced no animation data")

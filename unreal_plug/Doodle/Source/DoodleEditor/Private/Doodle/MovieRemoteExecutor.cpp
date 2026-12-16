@@ -256,12 +256,16 @@ void UDoodleMovieRemoteExecutor::GenerateCommandLineArguments(UMoviePipelineQueu
     }
 
     TMap<FString, FStringFormatArg> NamedArguments;
+    TStringBuilder<64> SubprocessCommandLine;
+    FCommandLine::BuildSubprocessCommandLine(
+        ECommandLineArgumentFlags::GameContexts, false, SubprocessCommandLine
+    );
 
     NamedArguments.Add(
         TEXT("PlayWorld"), TEXT("MoviePipelineEntryMap")
     );  // Boot up on an empty map, the executor will immediately transition to the correct one.
     NamedArguments.Add(TEXT("UnrealURL"), UnrealURLParams);  // Pass the command line arguments for this job
-    NamedArguments.Add(TEXT("SubprocessCommandLine"), FCommandLine::GetSubprocessCommandline());
+    NamedArguments.Add(TEXT("SubprocessCommandLine"), *SubprocessCommandLine);
     TArray<FString> OutUrlParams;
     TArray<FString> OutCommandLineArgs;
     TArray<FString> OutDeviceProfileCVars;

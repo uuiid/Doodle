@@ -131,7 +131,7 @@ namespace DNACharacterImporterInternal
 			bool bCreatePhysicsAsset = true;
 			float MorphThresholdPosition = 0.015f;
 
-			TWeakObjectPtr<USkeleton> Skeleton = nullptr;
+			TSoftObjectPtr<USkeleton> Skeleton = nullptr;
 			bool bAddCurveMetadataToSkeleton = false;
 
 			bool bImportAnimations = true;

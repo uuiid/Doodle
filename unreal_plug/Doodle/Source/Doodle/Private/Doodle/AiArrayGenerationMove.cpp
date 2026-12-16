@@ -111,7 +111,7 @@ void ADoodleAiArrayGenerationMove::BeginPlay() {
     auto L_Loc                                         = i.GetLocation();
     // L_Loc.Z += 70;
 
-    L_ActorSpawnParameters.CustomPreSpawnInitalization = [this, L_Loc](AActor* InActor) {
+    L_ActorSpawnParameters.CustomPreSpawnInitialization = [this, L_Loc](AActor* InActor) {
       ADoodleAiCrowd* L_DoodleAiCrowd = Cast<ADoodleAiCrowd>(InActor);
       if (!L_DoodleAiCrowd) return;
       UDoodleAiMoveToComponent* L_Com = Cast<ADoodleAiCrowd>(InActor)->GetDoodleMoveToComponent();
