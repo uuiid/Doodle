@@ -8,6 +8,7 @@
 #include <doodle_lib/core/co_queue.h>
 #include <doodle_lib/core/core_set.h>
 #include <doodle_lib/core/global_function.h>
+#include <doodle_lib/core/http/sse_body.h>
 #include <doodle_lib/doodle_lib_fwd.h>
 #include <doodle_lib/lib_warp/boost_fmt_asio.h>
 #include <doodle_lib/lib_warp/boost_fmt_error.h>
@@ -16,8 +17,11 @@
 #include <boost/algorithm/string.hpp>
 #include <boost/asio.hpp>
 #include <boost/asio/compose.hpp>
+#include <boost/asio/deferred.hpp>
 #include <boost/asio/experimental/channel.hpp>
+#include <boost/asio/experimental/coro.hpp>
 #include <boost/asio/ts/netfwd.hpp>
+#include <boost/asio/use_awaitable.hpp>
 #include <boost/beast.hpp>
 #include <boost/beast/http.hpp>
 #include <boost/beast/http/file_body_fwd.hpp>
@@ -43,6 +47,9 @@ class http_stream_base {
 
   template <typename SelfType, typename RequestType, typename ResponseBody>
   class read_and_write_compose_parser;
+
+  template <typename SelfType, typename RequestType>
+  class read_and_write_sse_parser;
 
   buffer_type buffer_{};
   socket_type_ptr socket_;
@@ -167,6 +174,62 @@ class http_stream_base {
   http_stream_base& operator=(http_stream_base&&)      = delete;
 };
 
+template <typename SocketType>
+template <typename SelfType, typename RequestType>
+class http_stream_base<SocketType>::read_and_write_sse_parser {
+  struct socket_reset_guard {
+    SelfType* self_;
+    bool done_{false};
+
+    ~socket_reset_guard() {
+      if (!done_) self_->reset_socket();
+    }
+  };
+
+ public:
+  static boost::asio::experimental::generator<sse_event_t> run(
+      [[maybe_unused]] boost::asio::any_io_executor in_executor, SelfType* in_self,
+      boost::beast::http::request<RequestType> in_req
+  ) {
+    socket_reset_guard l_guard{in_self};
+    boost::beast::http::response_parser<sse_body> l_parser{};
+    if (in_self->body_limit_) l_parser.body_limit(*in_self->body_limit_);
+    in_self->set_request_timeout(in_req);
+    in_req.prepare_payload();
+
+    if (in_self->is_timeout()) in_self->reset_socket();
+    in_self->expires_after(in_self->timeout_);
+    if (!in_self->is_open()) {
+      auto l_deferred = boost::asio::deferred;
+      co_await in_self->resolve_and_connect(std::move(l_deferred));
+    }
+    in_self->expires_after(900s);
+
+    co_await boost::beast::http::async_write(*in_self->socket_, in_req, boost::asio::deferred);
+    co_await boost::beast::http::async_read_header(
+        *in_self->socket_, in_self->buffer_, l_parser, boost::asio::deferred
+    );
+    in_self->parse_response_timeout(l_parser.get());
+
+    while (!l_parser.is_done()) {
+      in_self->expires_after(in_self->timeout_);
+      auto l_bytes = co_await boost::beast::http::async_read_some(
+          *in_self->socket_, in_self->buffer_, l_parser, boost::asio::deferred
+      );
+      (void)l_bytes;
+      auto& l_queue = l_parser.get().body();
+      while (!l_queue.empty()) {
+        auto l_event = std::move(l_queue.front());
+        l_queue.pop_front();
+        co_yield std::move(l_event);
+      }
+    }
+
+    l_guard.done_ = true;
+    in_self->expires_after(in_self->timeout_);
+  }
+};
+
 class DOODLELIB_API http_client : public http_stream_base<boost::beast::tcp_stream> {
   class resolve_and_connect_compose {
    public:
@@ -239,6 +302,15 @@ class DOODLELIB_API http_client : public http_stream_base<boost::beast::tcp_stre
             in_req, this, boost::asio::coroutine{}, out_res
         },
         in_handle
+    );
+  }
+
+  template <typename RequestType>
+  boost::asio::experimental::generator<sse_event_t> read_and_write_sse(
+      boost::beast::http::request<RequestType> in_req
+  ) {
+    return read_and_write_sse_parser<http_client, RequestType>::run(
+        boost::asio::any_io_executor{socket_->get_executor()}, this, std::move(in_req)
     );
   }
 };
@@ -344,6 +416,15 @@ class DOODLELIB_API http_client_ssl : public http_stream_base<boost::beast::ssl_
             in_req, this, boost::asio::coroutine{}, out_res
         },
         in_handle
+    );
+  }
+
+  template <typename RequestType>
+  boost::asio::experimental::generator<sse_event_t> read_and_write_sse(
+      boost::beast::http::request<RequestType> in_req
+  ) {
+    return read_and_write_sse_parser<http_client_ssl, RequestType>::run(
+        boost::asio::any_io_executor{socket_->get_executor()}, this, std::move(in_req)
     );
   }
 };

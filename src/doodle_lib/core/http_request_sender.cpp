@@ -130,4 +130,35 @@ boost::asio::awaitable<http_response_t> beast_request_sender::send(const http_re
   return do_send(*l_plain, in_request, l_plain->server_ip_and_port_);
 }
 
+boost::asio::experimental::generator<sse_event_t> http_request_sender::send_stream(
+    const http_request_t& in_request
+) {
+  throw_exception(doodle_error{"当前 http_request_sender 不支持流式请求: {}", in_request.target_});
+}
+
+boost::asio::experimental::generator<sse_event_t> beast_request_sender::send_stream(
+    const http_request_t& in_request
+) {
+  if (auto* l_ssl = std::get_if<std::shared_ptr<http_client_ssl>>(&client_); l_ssl != nullptr) {
+    (*l_ssl)->set_timeout(in_request.timeout_);
+    (*l_ssl)->body_limit_ = in_request.body_limit_;
+    boost::beast::http::request<boost::beast::http::string_body> l_req{
+        in_request.method_, in_request.target_, 11
+    };
+    copy_headers(in_request, l_req, (*l_ssl)->server_ip_and_port_);
+    l_req.body() = in_request.body_as_string();
+    return (*l_ssl)->read_and_write_sse(std::move(l_req));
+  }
+
+  auto& l_plain = std::get<std::shared_ptr<http_client>>(client_);
+  l_plain->set_timeout(in_request.timeout_);
+  l_plain->body_limit_ = in_request.body_limit_;
+  boost::beast::http::request<boost::beast::http::string_body> l_req{
+      in_request.method_, in_request.target_, 11
+  };
+  copy_headers(in_request, l_req, l_plain->server_ip_and_port_);
+  l_req.body() = in_request.body_as_string();
+  return l_plain->read_and_write_sse(std::move(l_req));
+}
+
 }  // namespace doodle::http

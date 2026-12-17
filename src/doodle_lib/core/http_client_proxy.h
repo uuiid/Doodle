@@ -42,6 +42,15 @@ class DOODLELIB_API http_client_ssl_via_proxy : public http_client_ssl {
     );
   }
 
+  template <typename RequestType>
+  boost::asio::experimental::generator<sse_event_t> read_and_write_sse(
+      boost::beast::http::request<RequestType> in_req
+  ) {
+    return read_and_write_sse_parser<http_client_ssl_via_proxy, RequestType>::run(
+        boost::asio::any_io_executor{socket_->get_executor()}, this, std::move(in_req)
+    );
+  }
+
   void resolve_and_connect_sync() override;
 
   [[nodiscard]] const std::string& get_proxy_host() const { return proxy_host_; }
