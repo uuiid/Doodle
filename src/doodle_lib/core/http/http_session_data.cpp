@@ -71,31 +71,40 @@ boost::asio::awaitable<void> session_data::run() {
     callback_ = (*route_ptr_)(method_verb_, url_.segments(), shared_from_this());
     logger_->info("请求 url {} {}", method_verb_, url_);
 
-    http_body_ptr l_gen{};
+    http_body_ptr l_err_body{};
     try {
       // 解析发现是 websocket 后,会直接启动新的携程, 本次携程直接返回
       if (co_await parse_body()) co_return;
-      l_gen = co_await callback_->callback(shared_from_this());
+      auto l_gen = co_await callback_->callback(shared_from_this());
+      if (!l_gen) co_return logger_->error("回复生成器为空 {}", url_);
+      if (!stream_) co_return logger_->error("stream_ 已失效, 无法回复 {}", url_);
+      logger_->info("回复 url {} {}", method_verb_, url_);
+      co_await l_gen->send(*this);
     } catch (const http_request_error& e) {
       logger_->log(log_loc(), level::err, "回复错误 {}", e.what());
-      l_gen = std::make_unique<http_body_error_t>(e.code_status_(), e.what());
+      l_err_body = std::make_unique<http_body_error_t>(e.code_status_(), e.what());
     } catch (const orm::sqlite_orm_exception& e) {
       logger_->log(log_loc(), level::err, "数据库错误 {} {}", e.code_status_(), e.what());
-      l_gen = std::make_unique<http_body_error_t>(e.code_status_(), e.what());
+      l_err_body = std::make_unique<http_body_error_t>(e.code_status_(), e.what());
     } catch (const nlohmann::json::exception& e) {
       logger_->log(log_loc(), level::err, "请求体解析错误 {}", e.what());
-      l_gen = std::make_unique<http_body_error_t>(boost::beast::http::status::bad_request, e.what());
+      l_err_body = std::make_unique<http_body_error_t>(boost::beast::http::status::bad_request, e.what());
     } catch (...) {
       auto l_err_str = boost::current_exception_diagnostic_information();
       logger_->log(log_loc(), level::err, "回复错误 {}", l_err_str);
       SPDLOG_LOGGER_ERROR(g_logger_ctrl().get_main_error(), l_err_str);
-      l_gen = std::make_unique<http_body_error_t>(boost::beast::http::status::internal_server_error, l_err_str);
+      l_err_body = std::make_unique<http_body_error_t>(boost::beast::http::status::internal_server_error, l_err_str);
     }
-    if (!l_gen) co_return logger_->error("回复生成器为空 {}", url_);
-    if (!stream_) co_return logger_->error("stream_ 已失效, 无法回复 {}", url_);
-
-    logger_->info("回复 url {} {}", method_verb_, url_);
-    co_await send_body(std::move(l_gen));
+    if (l_err_body) {
+      if (response_started_) {
+        logger_->log(log_loc(), level::err, "响应已开始, 无法回复错误 {}", url_);
+        keep_alive_ = false;
+        co_return;
+      }
+      if (!stream_) co_return logger_->error("stream_ 已失效, 无法回复 {}", url_);
+      logger_->info("回复 url {} {}", method_verb_, url_);
+      co_await l_err_body->send(*this);
+    }
     if (!keep_alive_) co_return;
     stream_->expires_after(timeout_);
   }
@@ -240,34 +249,6 @@ boost::asio::awaitable<void> session_data::async_write_header(
 ) {
   response_started_ = true;
   co_await boost::beast::http::async_write_header(*stream_, in_serializer);
-}
-
-boost::asio::awaitable<void> session_data::send_body(http_body_ptr in_body) {
-  http_body_ptr l_err_body{};
-  try {
-    co_await in_body->send(*this);
-  } catch (const http_request_error& e) {
-    logger_->log(log_loc(), level::err, "回复错误 {}", e.what());
-    l_err_body = std::make_unique<http_body_error_t>(e.code_status_(), e.what());
-  } catch (const orm::sqlite_orm_exception& e) {
-    logger_->log(log_loc(), level::err, "数据库错误 {} {}", e.code_status_(), e.what());
-    l_err_body = std::make_unique<http_body_error_t>(e.code_status_(), e.what());
-  } catch (const nlohmann::json::exception& e) {
-    logger_->log(log_loc(), level::err, "请求体解析错误 {}", e.what());
-    l_err_body = std::make_unique<http_body_error_t>(boost::beast::http::status::bad_request, e.what());
-  } catch (...) {
-    auto l_err_str = boost::current_exception_diagnostic_information();
-    logger_->log(log_loc(), level::err, "回复错误 {}", l_err_str);
-    SPDLOG_LOGGER_ERROR(g_logger_ctrl().get_main_error(), l_err_str);
-    l_err_body = std::make_unique<http_body_error_t>(boost::beast::http::status::internal_server_error, l_err_str);
-  }
-  if (!l_err_body) co_return;
-  if (response_started_) {
-    logger_->log(log_loc(), level::err, "响应已开始, 无法回复错误 {}", url_);
-    keep_alive_ = false;
-    co_return;
-  }
-  co_await l_err_body->send(*this);
 }
 
 nlohmann::json session_data::get_json() const {

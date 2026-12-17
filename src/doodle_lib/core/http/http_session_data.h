@@ -58,7 +58,6 @@ class DOODLELIB_API session_data : public std::enable_shared_from_this<session_d
   boost::asio::awaitable<void> async_websocket_session();
   boost::asio::awaitable<void> save_bode_file(const std::string& in_ext);
   boost::asio::awaitable<void> save_multipart_form_data_file();
-  boost::asio::awaitable<void> send_body(http_body_ptr in_body);
   std::variant<std::string, nlohmann::json, FSys::path, multipart_body_impl::value_type_impl>
       body_;  // std::variant<std::string, nlohmann::json>
 
