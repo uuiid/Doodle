@@ -7,6 +7,7 @@
 #include <doodle_lib/core/http/json_body.h>
 #include <doodle_lib/core/http_request_sender.h>
 #include <doodle_lib/doodle_lib_fwd.h>
+#include <doodle_lib/http_client/scripted_request_sender.h>
 
 #include <boost/asio/awaitable.hpp>
 #include <boost/asio/this_coro.hpp>
@@ -251,6 +252,52 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
     DOODLE_CHICK(l_text != nullptr, "本地 SSE 字符串响应体不是 string");
     DOODLE_CHICK(*l_text == k_local_sse_payload, "本地 SSE 字符串内容与预期不一致");
   });
+
+  const auto l_check_stream_events = [](const std::vector<sse_event_t>& in_events) {
+    DOODLE_CHICK(in_events.size() == 3, "send_stream 事件数不一致: {} != 3", in_events.size());
+    DOODLE_CHICK(in_events[0].event_ == "response.output_text.delta", "send_stream 第一个事件类型不匹配");
+    DOODLE_CHICK(
+        nlohmann::json::parse(in_events[0].data_).at("delta") == "hello", "send_stream 第一个事件 delta 不匹配"
+    );
+    DOODLE_CHICK(in_events[1].event_ == "response.completed", "send_stream 第二个事件类型不匹配");
+    DOODLE_CHICK(in_events[2].data_ == "[DONE]", "send_stream 最后一个事件不是 [DONE]");
+  };
+
+  case_result_t l_local_stream_result{.pass_ = true};
+  try {
+    const auto l_events = co_await request_local_sse_stream(split_chunks(k_local_sse_payload, {5, 13, 7, 29}));
+    l_check_stream_events(l_events);
+  } catch (const std::exception& e) {
+    l_local_stream_result.pass_   = false;
+    l_local_stream_result.detail_ = e.what();
+  }
+  l_result["local_sse_send_stream"] = l_local_stream_result;
+
+  case_result_t l_bytewise_stream_result{.pass_ = true};
+  try {
+    const auto l_events = co_await request_local_sse_stream(split_chunks(k_local_sse_payload, {1}));
+    l_check_stream_events(l_events);
+  } catch (const std::exception& e) {
+    l_bytewise_stream_result.pass_   = false;
+    l_bytewise_stream_result.detail_ = e.what();
+  }
+  l_result["local_sse_send_stream_bytewise"] = l_bytewise_stream_result;
+
+  case_result_t l_default_stream_result{.pass_ = false};
+  try {
+    scripted_request_sender l_sender{};
+    http_request_t l_request{};
+    l_request.method_ = boost::beast::http::verb::post;
+    l_request.target_ = "/api/v3/responses";
+    auto l_stream     = l_sender.send_stream(l_request);
+    (void)co_await l_stream.async_resume(boost::asio::use_awaitable);
+    l_default_stream_result.detail_ = "默认 send_stream 未抛出异常";
+  } catch (const std::exception& e) {
+    l_default_stream_result.pass_ =
+        std::string{e.what()}.find("不支持流式请求") != std::string::npos;
+    l_default_stream_result.detail_ = e.what();
+  }
+  l_result["sender_send_stream_default_unsupported"] = l_default_stream_result;
 
   co_return std::make_unique<http_body_json_t>(std::move(l_result));
 }

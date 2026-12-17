@@ -3,6 +3,7 @@
 #include <doodle_lib/core/http_request.h>
 
 #include <boost/asio/awaitable.hpp>
+#include <boost/asio/experimental/coro.hpp>
 #include <boost/asio/ip/tcp.hpp>
 
 #include <cstddef>
@@ -31,6 +32,14 @@ boost::asio::awaitable<void> serve_chunked_sse(
 
 boost::asio::awaitable<http_response_t> request_local_sse(
     std::vector<std::string> in_chunks, http_response_body_type in_response_body_type
+);
+
+boost::asio::awaitable<std::vector<sse_event_t>> consume_sse_stream(
+    boost::asio::experimental::generator<sse_event_t> in_stream
+);
+
+boost::asio::awaitable<std::vector<sse_event_t>> request_local_sse_stream(
+    std::vector<std::string> in_chunks
 );
 
 }  // namespace doodle::http

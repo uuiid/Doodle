@@ -86,4 +86,36 @@ boost::asio::awaitable<http_response_t> request_local_sse(
   co_return co_await (serve_chunked_sse(l_acceptor, std::move(in_chunks)) && l_sender.send(l_request));
 }
 
+boost::asio::awaitable<std::vector<sse_event_t>> consume_sse_stream(
+    boost::asio::experimental::generator<sse_event_t> in_stream
+) {
+  std::vector<sse_event_t> l_events{};
+  while (auto l_event = co_await in_stream.async_resume(boost::asio::use_awaitable)) {
+    l_events.push_back(std::move(*l_event));
+  }
+  co_return l_events;
+}
+
+boost::asio::awaitable<std::vector<sse_event_t>> request_local_sse_stream(
+    std::vector<std::string> in_chunks
+) {
+  boost::asio::ip::tcp::acceptor l_acceptor{
+      g_io_context(), boost::asio::ip::tcp::endpoint{boost::asio::ip::address_v4::loopback(), 0}
+  };
+  const auto l_port = l_acceptor.local_endpoint().port();
+
+  http_request_t l_request{};
+  l_request.method_ = boost::beast::http::verb::post;
+  l_request.target_ = "/api/v3/responses";
+  l_request.body_   = std::string{R"({"model":"test","input":"hello","stream":true})"};
+  l_request.header_.set(boost::beast::http::field::content_type, "application/json");
+  l_request.timeout_ = std::chrono::seconds{20};
+
+  beast_request_sender l_sender{std::string{"http://127.0.0.1:"} + std::to_string(l_port)};
+  http_request_sender& l_sender_ref = l_sender;
+  auto l_stream                     = l_sender_ref.send_stream(l_request);
+  using namespace boost::asio::experimental::awaitable_operators;
+  co_return co_await (serve_chunked_sse(l_acceptor, std::move(in_chunks)) && consume_sse_stream(std::move(l_stream)));
+}
+
 }  // namespace doodle::http
