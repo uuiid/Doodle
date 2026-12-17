@@ -1,4 +1,5 @@
 #include "test_http_sender.h"
+#include "test_sse_util.h"
 
 #include <doodle_core/exception/exception.h>
 
@@ -212,6 +213,43 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
     DOODLE_CHICK(
         l_error->find("unexpected body") != std::string::npos, "HTML 页异常不是 JSON 解析失败: {}", *l_error
     );
+  });
+
+  const auto l_local_sse_result = co_await request_local_sse(
+      split_chunks(k_local_sse_payload, {5, 13, 7, 29}), http_response_body_type::sse
+  );
+  l_result["local_sse_loopback"] = run_case([&] {
+    DOODLE_CHICK(
+        l_local_sse_result.result_ == boost::beast::http::status::ok, "本地 SSE 状态码异常: {}",
+        l_local_sse_result.result_
+    );
+    DOODLE_CHICK(
+        l_local_sse_result.header_value(boost::beast::http::field::content_type) == "text/event-stream",
+        "本地 SSE Content-Type 异常: {}",
+        l_local_sse_result.header_value(boost::beast::http::field::content_type)
+    );
+    const auto* l_events = std::get_if<std::deque<sse_event_t>>(&l_local_sse_result.body_);
+    DOODLE_CHICK(l_events != nullptr, "本地 SSE 响应体不是 SSE 事件队列");
+    DOODLE_CHICK(l_events->size() == 3, "本地 SSE 事件数不一致: {} != 3", l_events->size());
+    DOODLE_CHICK((*l_events)[0].event_ == "response.output_text.delta", "本地 SSE 第一个事件类型不匹配");
+    DOODLE_CHICK(
+        nlohmann::json::parse((*l_events)[0].data_).at("delta") == "hello", "本地 SSE 第一个事件 delta 不匹配"
+    );
+    DOODLE_CHICK((*l_events)[1].event_ == "response.completed", "本地 SSE 第二个事件类型不匹配");
+    DOODLE_CHICK((*l_events)[2].data_ == "[DONE]", "本地 SSE 最后一个事件不是 [DONE]");
+  });
+
+  const auto l_local_string_result = co_await request_local_sse(
+      split_chunks(k_local_sse_payload, {5, 13, 7, 29}), http_response_body_type::string
+  );
+  l_result["local_sse_as_string"] = run_case([&] {
+    DOODLE_CHICK(
+        l_local_string_result.result_ == boost::beast::http::status::ok, "本地 SSE 字符串状态码异常: {}",
+        l_local_string_result.result_
+    );
+    const auto* l_text = std::get_if<std::string>(&l_local_string_result.body_);
+    DOODLE_CHICK(l_text != nullptr, "本地 SSE 字符串响应体不是 string");
+    DOODLE_CHICK(*l_text == k_local_sse_payload, "本地 SSE 字符串内容与预期不一致");
   });
 
   co_return std::make_unique<http_body_json_t>(std::move(l_result));

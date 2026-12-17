@@ -4,12 +4,14 @@
 #include <doodle_core/doodle_core_fwd.h>
 #include <doodle_core/lib_warp/json_warp.h>
 
+#include <doodle_lib/core/http/sse_body.h>
 #include <doodle_lib/doodle_lib_fwd.h>
 
 #include <boost/beast/http.hpp>
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -26,13 +28,16 @@ struct DOODLELIB_API http_file_body_t {
   }
 };
 
-using http_body_variant_t = std::variant<std::string, nlohmann::json, http_file_body_t>;
+using http_body_variant_t          = std::variant<std::string, nlohmann::json, http_file_body_t>;
+using http_response_body_variant_t =
+    std::variant<std::string, nlohmann::json, http_file_body_t, std::deque<sse_event_t>>;
 
 enum class http_response_body_type {
   string,
   json,
   file,
   empty,
+  sse,
 };
 DOODLE_JSON_SERIALIZE_ENUM_STRICT(
     http_response_body_type, {
@@ -40,6 +45,7 @@ DOODLE_JSON_SERIALIZE_ENUM_STRICT(
                                  {http_response_body_type::json, "json"},
                                  {http_response_body_type::file, "file"},
                                  {http_response_body_type::empty, "empty"},
+                                 {http_response_body_type::sse, "sse"},
                              }
 )
 
@@ -59,7 +65,7 @@ struct DOODLELIB_API http_request_t {
 
 struct DOODLELIB_API http_response_t {
   boost::beast::http::status result_{boost::beast::http::status::ok};
-  http_body_variant_t body_{std::string{}};
+  http_response_body_variant_t body_{std::string{}};
   boost::beast::http::response_header<boost::beast::http::fields> header_{};
   std::string error_{};
 

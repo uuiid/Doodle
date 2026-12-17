@@ -1,4 +1,5 @@
 #include "test_sse_body.h"
+#include "test_sse_util.h"
 
 #include <doodle_core/exception/exception.h>
 
@@ -177,49 +178,6 @@ void check_responses_stream(
   DOODLE_CHICK(in_events.back().data_ == "[DONE]", "最后一个事件不是 [DONE]");
 }
 
-std::vector<std::string> split_chunks(std::string_view in_data, const std::vector<std::size_t>& in_sizes) {
-  std::vector<std::string> l_chunks{};
-  std::size_t l_pos = 0;
-  std::size_t l_idx = 0;
-  while (l_pos < in_data.size()) {
-    const auto l_size = std::min(in_sizes[l_idx % in_sizes.size()], in_data.size() - l_pos);
-    l_chunks.emplace_back(in_data.substr(l_pos, l_size));
-    l_pos += l_size;
-    ++l_idx;
-  }
-  return l_chunks;
-}
-
-boost::asio::awaitable<void> serve_chunked_sse(
-    boost::asio::ip::tcp::acceptor& in_acceptor, std::vector<std::string> in_chunks
-) {
-  auto l_socket = co_await in_acceptor.async_accept(boost::asio::use_awaitable);
-  boost::beast::flat_buffer l_buffer{};
-  beast_http::request_parser<beast_http::string_body> l_parser{};
-  co_await beast_http::async_read(l_socket, l_buffer, l_parser, boost::asio::use_awaitable);
-
-  constexpr std::string_view l_head{
-      "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
-  };
-  co_await boost::asio::async_write(
-      l_socket, boost::asio::buffer(l_head.data(), l_head.size()), boost::asio::use_awaitable
-  );
-  for (const auto& l_chunk : in_chunks) {
-    const auto l_frame =
-        fmt::format("{:x}\r\n{}\r\n", l_chunk.size(), std::string_view{l_chunk.data(), l_chunk.size()});
-    co_await boost::asio::async_write(l_socket, boost::asio::buffer(l_frame), boost::asio::use_awaitable);
-    boost::asio::steady_timer l_timer{g_io_context()};
-    l_timer.expires_after(std::chrono::milliseconds{1});
-    co_await l_timer.async_wait(boost::asio::use_awaitable);
-  }
-  constexpr std::string_view l_end{"0\r\n\r\n"};
-  co_await boost::asio::async_write(
-      l_socket, boost::asio::buffer(l_end.data(), l_end.size()), boost::asio::use_awaitable
-  );
-  boost::system::error_code l_ec{};
-  l_socket.shutdown(boost::asio::ip::tcp::socket::shutdown_both, l_ec);
-}
-
 boost::asio::awaitable<std::vector<sse_event_t>> read_chunked_sse(std::uint16_t in_port) {
   boost::asio::ip::tcp::socket l_socket{g_io_context()};
   co_await l_socket.async_connect(
@@ -296,6 +254,29 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_sse_body, get) {
     l_stream_result.detail_ = e.what();
   }
   l_result["responses_async_read_some_loopback"] = l_stream_result;
+
+  case_result_t l_sender_result{.pass_ = true};
+  try {
+    const auto l_res = co_await request_local_sse(
+        split_chunks(k_local_sse_payload, {5, 13, 7, 29}), http_response_body_type::sse
+    );
+    DOODLE_CHICK(
+        l_res.result_ == boost::beast::http::status::ok, "sender SSE 请求状态码异常: {}", l_res.result_
+    );
+    const auto* l_events = std::get_if<std::deque<sse_event_t>>(&l_res.body_);
+    DOODLE_CHICK(l_events != nullptr, "sender 返回的响应体不是 SSE 事件队列");
+    DOODLE_CHICK(l_events->size() == 3, "sender SSE 事件数不一致: {} != 3", l_events->size());
+    DOODLE_CHICK((*l_events)[0].event_ == "response.output_text.delta", "第一个事件类型不匹配");
+    DOODLE_CHICK(
+        nlohmann::json::parse((*l_events)[0].data_).at("delta") == "hello", "第一个事件的 delta 不匹配"
+    );
+    DOODLE_CHICK((*l_events)[1].event_ == "response.completed", "第二个事件类型不匹配");
+    DOODLE_CHICK((*l_events)[2].data_ == "[DONE]", "最后一个事件不是 [DONE]");
+  } catch (const std::exception& e) {
+    l_sender_result.pass_   = false;
+    l_sender_result.detail_ = e.what();
+  }
+  l_result["responses_sender_sse_loopback"] = l_sender_result;
 
   co_return std::make_unique<http_body_json_t>(std::move(l_result));
 }

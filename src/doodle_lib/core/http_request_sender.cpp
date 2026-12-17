@@ -70,6 +70,14 @@ boost::asio::awaitable<http_response_t> do_send(
       l_result.body_   = http_file_body_t{.path_ = l_path};
       break;
     }
+    case http_response_body_type::sse: {
+      boost::beast::http::response<sse_body> l_res{};
+      co_await in_client.read_and_write(in_req, l_res, boost::asio::use_awaitable);
+      l_result.result_ = l_res.result();
+      l_result.header_ = l_res.base();
+      l_result.body_   = std::move(l_res.body());
+      break;
+    }
   }
   co_return l_result;
 }
