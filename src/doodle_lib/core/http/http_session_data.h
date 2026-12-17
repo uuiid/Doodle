@@ -58,11 +58,13 @@ class DOODLELIB_API session_data : public std::enable_shared_from_this<session_d
   boost::asio::awaitable<void> async_websocket_session();
   boost::asio::awaitable<void> save_bode_file(const std::string& in_ext);
   boost::asio::awaitable<void> save_multipart_form_data_file();
+  boost::asio::awaitable<void> send_body(http_body_ptr in_body);
   std::variant<std::string, nlohmann::json, FSys::path, multipart_body_impl::value_type_impl>
       body_;  // std::variant<std::string, nlohmann::json>
 
   //  http 计数守卫
   http_connection_guard http_connection_guard_{};
+  bool response_started_{false};
 
  public:
   session_data() = default;
@@ -99,7 +101,15 @@ class DOODLELIB_API session_data : public std::enable_shared_from_this<session_d
 
   void async_run_detached();
 
-  boost::beast::http::message_generator make_message(const http_body_ptr& in_body) const;
+  boost::asio::awaitable<void> async_write(boost::beast::http::message_generator in_message);
+  boost::asio::awaitable<void> async_write_header(
+      boost::beast::http::response_serializer<boost::beast::http::empty_body>& in_serializer
+  );
+  template <typename ConstBufferSequence>
+  boost::asio::awaitable<void> async_write_buffers(ConstBufferSequence in_buffers) {
+    response_started_ = true;
+    co_await boost::asio::async_write(*stream_, in_buffers, boost::asio::use_awaitable);
+  }
 };
 
 class http_websocket_data {

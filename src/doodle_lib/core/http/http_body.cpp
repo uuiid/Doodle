@@ -95,6 +95,14 @@ boost::beast::http::status http_body_base_t::body_status(const detail::session_d
              : status_;
 }
 
+boost::beast::http::message_generator http_body_base_t::make_message(const detail::session_data&) const {
+  throw_exception(http_request_error{boost::beast::http::status::internal_server_error, "响应体不支持生成完整消息"});
+}
+
+boost::asio::awaitable<void> http_body_base_t::send(detail::session_data& io_session) {
+  co_await io_session.async_write(make_message(io_session));
+}
+
 http_body_json_t::http_body_json_t(nlohmann::json in_body, boost::beast::http::status in_status)
     : http_body_base_t(in_status, "application/json; charset=utf-8"), body_(std::move(in_body)) {}
 
@@ -283,6 +291,55 @@ boost::beast::http::message_generator http_body_error_t::make_message(
   l_response.body() = nlohmann::json{{"error", message_}, {"code", l_msg_code}}.dump();
   l_response.prepare_payload();
   return l_response;
+}
+
+http_body_stream_t::http_body_stream_t()
+    : http_body_base_t(boost::beast::http::status::ok, "text/event-stream; charset=utf-8") {}
+
+http_body_stream_t::http_body_stream_t(
+    std::string_view in_mime_type, boost::beast::http::status in_status
+)
+    : http_body_base_t(in_status, in_mime_type) {}
+
+boost::asio::awaitable<void> http_body_stream_t::send(detail::session_data& io_session) {
+  const auto l_status = body_status(io_session);
+  const bool l_no_body =
+      io_session.method() == boost::beast::http::verb::head || l_status == boost::beast::http::status::no_content ||
+      l_status == boost::beast::http::status::not_modified ||
+      boost::beast::http::to_status_class(l_status) == boost::beast::http::status_class::informational;
+  boost::beast::http::response<boost::beast::http::empty_body> l_res{l_status, io_session.version_};
+  for (auto const& l_field : headers_) l_res.insert(l_field.name(), l_field.value());
+  set_response_header(l_res, get_mine_type(), io_session.access_control_allow_origin_, io_session.timeout_);
+  l_res.keep_alive(io_session.keep_alive_);
+  if (l_no_body) {
+    l_res.chunked(false);
+    boost::beast::http::response_serializer<boost::beast::http::empty_body> l_serializer{l_res};
+    co_await io_session.async_write_header(l_serializer);
+    co_return;
+  }
+  const bool l_chunked = io_session.version_ >= 11;
+  if (l_chunked) {
+    l_res.chunked(true);
+  } else {
+    l_res.chunked(false);
+    l_res.keep_alive(false);
+    io_session.keep_alive_ = false;
+  }
+  boost::beast::http::response_serializer<boost::beast::http::empty_body> l_serializer{l_res};
+  co_await io_session.async_write_header(l_serializer);
+  for (;;) {
+    auto l_chunk = co_await next_chunk();
+    if (!l_chunk.has_value()) break;
+    if (l_chunk->empty()) continue;
+    if (l_chunked) {
+      co_await io_session.async_write_buffers(
+          boost::beast::http::make_chunk(boost::asio::buffer(l_chunk->data(), l_chunk->size()))
+      );
+    } else {
+      co_await io_session.async_write_buffers(boost::asio::const_buffer{l_chunk->data(), l_chunk->size()});
+    }
+  }
+  if (l_chunked) co_await io_session.async_write_buffers(boost::beast::http::make_chunk_last());
 }
 
 }  // namespace doodle::http

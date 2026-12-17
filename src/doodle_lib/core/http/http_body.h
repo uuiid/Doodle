@@ -8,6 +8,7 @@
 
 #include <doodle_lib/configure/doodle_lib_export.h>
 
+#include <boost/asio/awaitable.hpp>
 #include <boost/beast.hpp>
 #include <boost/beast/http/message_fwd.hpp>
 #include <boost/url.hpp>
@@ -17,6 +18,7 @@
 #include <cstdint>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,7 +31,7 @@ namespace detail {
 class session_data;
 }
 
-struct http_body_base_t {
+struct DOODLELIB_API http_body_base_t {
  private:
   boost::beast::http::status status_{boost::beast::http::status::ok};
   std::string mine_type_{"application/json; charset=utf-8"};
@@ -87,7 +89,8 @@ struct http_body_base_t {
   [[nodiscard]] const std::string& get_attachment_filename() const;
   [[nodiscard]] const boost::beast::http::response_header<>& get_headers() const;
 
-  virtual boost::beast::http::message_generator make_message(const detail::session_data& in_session_data) const = 0;
+  virtual boost::beast::http::message_generator make_message(const detail::session_data& in_session_data) const;
+  virtual boost::asio::awaitable<void> send(detail::session_data& io_session);
 };
 
 using http_body_ptr = std::unique_ptr<http_body_base_t>;
@@ -157,6 +160,16 @@ struct http_body_error_t : http_body_base_t {
   explicit http_body_error_t(boost::beast::http::status in_status, std::string in_message, std::int32_t in_code = -1);
 
   boost::beast::http::message_generator make_message(const detail::session_data& in_session_data) const override;
+};
+
+struct http_body_stream_t : http_body_base_t {
+  http_body_stream_t();
+  explicit http_body_stream_t(
+      std::string_view in_mime_type, boost::beast::http::status in_status = boost::beast::http::status::ok
+  );
+
+  virtual boost::asio::awaitable<std::optional<std::string>> next_chunk() = 0;
+  boost::asio::awaitable<void> send(detail::session_data& io_session) override;
 };
 
 using http_body_variant = std::variant<

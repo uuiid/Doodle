@@ -59,6 +59,7 @@ session_data::session_data(boost::asio::ip::tcp::socket in_socket, http_route_pt
 
 boost::asio::awaitable<void> session_data::run() {
   while ((co_await boost::asio::this_coro::cancellation_state).cancelled() == boost::asio::cancellation_type::none) {
+    response_started_ = false;
     request_parser_ = std::make_shared<empty_request_parser_type>();
     std::visit([](auto&& in_ptr) { in_ptr->body_limit(g_body_limit); }, request_parser_);
     co_await std::visit(
@@ -94,7 +95,7 @@ boost::asio::awaitable<void> session_data::run() {
     if (!stream_) co_return logger_->error("stream_ 已失效, 无法回复 {}", url_);
 
     logger_->info("回复 url {} {}", method_verb_, url_);
-    co_await boost::beast::async_write(*stream_, make_message(l_gen));
+    co_await send_body(std::move(l_gen));
     if (!keep_alive_) co_return;
     stream_->expires_after(timeout_);
   }
@@ -229,24 +230,44 @@ void session_data::async_run_detached() {
   boost::asio::co_spawn(g_io_context(), run(), boost::asio::consign(boost::asio::detached, shared_from_this()));
 }
 
-boost::beast::http::message_generator session_data::make_message(const http_body_ptr& in_body) const {
+boost::asio::awaitable<void> session_data::async_write(boost::beast::http::message_generator in_message) {
+  response_started_ = true;
+  co_await boost::beast::async_write(*stream_, std::move(in_message));
+}
+
+boost::asio::awaitable<void> session_data::async_write_header(
+    boost::beast::http::response_serializer<boost::beast::http::empty_body>& in_serializer
+) {
+  response_started_ = true;
+  co_await boost::beast::http::async_write_header(*stream_, in_serializer);
+}
+
+boost::asio::awaitable<void> session_data::send_body(http_body_ptr in_body) {
+  http_body_ptr l_err_body{};
   try {
-    return in_body->make_message(*this);
+    co_await in_body->send(*this);
   } catch (const http_request_error& e) {
     logger_->log(log_loc(), level::err, "回复错误 {}", e.what());
-    return http_body_error_t{e.code_status_(), e.what()}.make_message(*this);
+    l_err_body = std::make_unique<http_body_error_t>(e.code_status_(), e.what());
   } catch (const orm::sqlite_orm_exception& e) {
     logger_->log(log_loc(), level::err, "数据库错误 {} {}", e.code_status_(), e.what());
-    return http_body_error_t{e.code_status_(), e.what()}.make_message(*this);
+    l_err_body = std::make_unique<http_body_error_t>(e.code_status_(), e.what());
   } catch (const nlohmann::json::exception& e) {
     logger_->log(log_loc(), level::err, "请求体解析错误 {}", e.what());
-    return http_body_error_t{boost::beast::http::status::bad_request, e.what()}.make_message(*this);
+    l_err_body = std::make_unique<http_body_error_t>(boost::beast::http::status::bad_request, e.what());
   } catch (...) {
     auto l_err_str = boost::current_exception_diagnostic_information();
     logger_->log(log_loc(), level::err, "回复错误 {}", l_err_str);
     SPDLOG_LOGGER_ERROR(g_logger_ctrl().get_main_error(), l_err_str);
-    return http_body_error_t{boost::beast::http::status::internal_server_error, l_err_str}.make_message(*this);
+    l_err_body = std::make_unique<http_body_error_t>(boost::beast::http::status::internal_server_error, l_err_str);
   }
+  if (!l_err_body) co_return;
+  if (response_started_) {
+    logger_->log(log_loc(), level::err, "响应已开始, 无法回复错误 {}", url_);
+    keep_alive_ = false;
+    co_return;
+  }
+  co_await l_err_body->send(*this);
 }
 
 nlohmann::json session_data::get_json() const {
