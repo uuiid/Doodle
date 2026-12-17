@@ -111,6 +111,16 @@ cmds.setAttr(node + ".use_face_map", False)   # 切到直接模式
 
 **接控制器时用映射模式**（默认值，无需设置），通道定义见 5.2–5.3。直接模式留给外部已算出 174 个 GUI 值的场景。
 
+直接模式下要给某个下标填值时，先用命令查出它对应哪个通道：
+
+```python
+cmds.select(node)
+names = cmds.doodle_dna_gui_names()      # 174 个名称，下标与 gui_control_list 一一对应
+print(names[0])                          # CTRL_L_brow_down.ty
+```
+
+命令说明见 [maya_commands.md](maya_commands.md) 的 `doodle_dna_gui_names`。
+
 > **接线前先核对目标场景里是否存在同名属性。** 通道表里的控制器名来自 G（简单绑定源）。目标场景（如 `Ch001F_rig_zsf_ma`）若缺少某个属性，该通道静默失效——不会报错，但对应表情不会动。已知缺失见 5.6。
 
 ### 5.2 `g_ctrl` 通道对照表（52 个，索引 0–51）

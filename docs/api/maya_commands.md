@@ -363,3 +363,105 @@ cmds.doodle_xgen_abc_export(measure_length=False, resample_step=0.5)
 - 测量模式**完全不创建** `xgen_alembic_out`，因此不会生成 `.abc`、也不会创建 `groom/` 目录
 - 测量模式仍然要跑 XGen 的 `PatchRenderer` → `ParallelRenderer`（`PrimitiveCache` 的唯一来源），耗时主要在这段几何采样
 - 导出模式的曲线基函数、节点向量与宽度处理不受测量功能影响
+
+---
+
+## `doodle_dna_gui_names`
+
+返回 `doodle_dna_calib_node` 所用 DNA 文件里全部 GUI control 的名称。
+
+```python
+import maya.cmds as cmds
+cmds.select("doodle_dna_calib1")
+names = cmds.doodle_dna_gui_names()
+```
+
+### 用途
+
+节点的 `gui_control_list` 是 `double` 数组，只有值为 0..1，看不到每个下标代表哪个表情通道。本命令把 DNA 里的名称按同一顺序取出来，用于对账、写配置、排查某个索引该给什么值。
+
+名称来自 DNA 文件本身（`getGUIControlName(index)`），下标与 `gui_control_list` **一一对应**。
+
+实现见 `src/maya_plug/command/dna_gui_names_command.cpp`。
+
+### 参数
+
+不使用命令行标志，**只读当前选择**。
+
+命令语法声明了 `setObjectType(kSelectionList, 1)` 与 `useSelectionAsDefault(true)`，因此必须先在 Maya 里选中一个节点再调用：
+
+```python
+cmds.select("doodle_dna_calib1")
+names = cmds.doodle_dna_gui_names()
+```
+
+### 数据来源
+
+命令通过 `MFnDependencyNode::userNode()` 取到 `dna_calib_node` 指针，直接复用其 `impl()` 中已打开的 DNA reader：
+
+- 节点尚未加载过 DNA 时，命令会调用 `open_dna_file()` 打开 `dna_file_path` 指向的文件
+- 已加载过则直接读，不重复打开文件
+
+因此 `gui_control_list` 的顺序与本命令返回的顺序天然一致，不存在两套编号。
+
+### 返回值
+
+`MStringArray`，长度等于 DNA 的 `getGUIControlCount()`（`head_06.dna` 为 **174**）。
+
+```
+['CTRL_L_brow_down.ty', 'CTRL_R_brow_down.ty', 'CTRL_L_brow_lateral.ty', ...,
+ 'CTRL_C_teethD.ty', 'CTRL_C_teethD.tx', 'CTRL_C_teeth_fwdBackD.ty']
+```
+
+| 下标 | 名称 |
+| --- | --- |
+| 0 | `CTRL_L_brow_down.ty` |
+| 1 | `CTRL_R_brow_down.ty` |
+| 2 | `CTRL_L_brow_lateral.ty` |
+| … | … |
+| 173 | `CTRL_C_teeth_fwdBackD.ty` |
+
+### 失败
+
+| 条件 | 表现 |
+| --- | --- |
+| 没有选中任何对象 | 命令失败（`RuntimeError`），消息 `此命令要求至少指定或选择 1 个参数` |
+| 选中的不是 `doodle_dna_calib_node` | 命令失败，消息 `节点 <名> 不是 doodle_dna_calib_node` |
+| `dna_file_path` 为空或文件不存在 | 命令失败，消息来自 `open_dna_file()`（如 `dna文件不存在: <路径>`） |
+
+### 调用示例
+
+```python
+import maya.cmds as cmds
+
+node = "doodle_dna_calib1"
+cmds.select(node)
+names = cmds.doodle_dna_gui_names()
+
+for i, name in enumerate(names):
+    print("%3d  %s" % (i, name))
+```
+
+按名称反查下标：
+
+```python
+idx = names.index("CTRL_C_jaw.ty")
+print(cmds.getAttr("%s.gui_control_list[%d]" % (node, idx)))
+```
+
+MEL 侧：
+
+```mel
+select doodle_dna_calib1;
+string $names[] = `doodle_dna_gui_names`;
+```
+
+### 备注
+
+- 返回数量由 DNA 决定，不同 DNA 文件可能不是 174
+- 这是 **GUI control** 名称，不是官方 `MetaHumanDNACalib.Input_Controls` 的编号体系，两者不可按下标互相套用，见 [maya_dna_calib_node.md](maya_dna_calib_node.md) 的 5.2–5.3 通道表
+- 命令只读，不修改节点属性
+
+### 相关文档
+
+节点属性、通道对照表、关节接线方式见 [maya_dna_calib_node.md](maya_dna_calib_node.md)。
