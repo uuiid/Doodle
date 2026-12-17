@@ -9,6 +9,7 @@ add_executable(
         sql/test_column_name.cpp
         sql/test_sql_shape.cpp
         http/test_http_sender.cpp
+        http/test_sse_body.cpp
         ai_client/test_seedance2_request_sender.cpp
         ai_client/test_seedance2_client.cpp
         ai_client/test_apipy_request_sender.cpp

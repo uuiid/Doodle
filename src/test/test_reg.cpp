@@ -4,6 +4,7 @@
 #include "sql/test_column_name.h"
 #include "sql/test_cte.h"
 #include "http/test_http_sender.h"
+#include "http/test_sse_body.h"
 #include "ai_client/test_seedance2_client_route.h"
 #include "ai_client/test_apipy_image_client_route.h"
 #include "ai_client/test_kmt_image_client_route.h"
@@ -23,6 +24,7 @@ http_route_ptr create_test_route() {
   l_route->reg_c<test_column_name>();
   l_route->reg_c<test_sql_shape>();
   l_route->reg_c<test_http_sender>();
+  l_route->reg_c<test_sse_body>();
   l_route->reg_c<test_seedance2_client>();
   l_route->reg_c<test_apipy_image_client>();
   l_route->reg_c<test_kmt_image_client>();

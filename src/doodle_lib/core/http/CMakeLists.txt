@@ -10,6 +10,7 @@ target_sources(
         http_websocket_client.h
         http_body.h
         multipart_body.h
+        sse_body.h
         http_content_type.h
         http_listener_port_shm.h
 
