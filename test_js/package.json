@@ -13,7 +13,8 @@
     "test:canvas": "playwright test canvas.js",
     "test:ai_light": "playwright test ai_light.js",
     "test:casting": "playwright test casting.js",
-    "test:face_capture": "playwright test face_capture.js"
+    "test:face_capture": "playwright test face_capture.js",
+    "test:chunked_body": "playwright test chunked_body.js"
   },
   "author": "",
   "license": "ISC",

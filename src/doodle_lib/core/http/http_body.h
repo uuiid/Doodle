@@ -162,7 +162,7 @@ struct http_body_error_t : http_body_base_t {
   boost::beast::http::message_generator make_message(const detail::session_data& in_session_data) const override;
 };
 
-struct http_body_stream_t : http_body_base_t {
+struct DOODLELIB_API http_body_stream_t : http_body_base_t {
   http_body_stream_t();
   explicit http_body_stream_t(
       std::string_view in_mime_type, boost::beast::http::status in_status = boost::beast::http::status::ok
