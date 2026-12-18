@@ -23,7 +23,6 @@
 #include <string>
 #include <vector>
 
-
 namespace doodle::http::local {
 
 class face_capture_transcode_tasks;
@@ -47,14 +46,9 @@ class face_capture_transcode_tasks : public std::enable_shared_from_this<face_ca
 
   std::vector<std::shared_ptr<face_capture_transcode_task>> find_all() const;
 
-  void start_next();
-
-  void finish(const boost::uuids::uuid& in_preview_id);
-
  private:
   mutable std::mutex mtx_{};
   std::vector<std::shared_ptr<face_capture_transcode_task>> tasks_{};
-  std::optional<boost::uuids::uuid> running_{};
 };
 
 DOODLE_HTTP_FUN_C(face_capture_recordings, local_http_fun)

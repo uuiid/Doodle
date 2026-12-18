@@ -118,7 +118,6 @@ boost::asio::awaitable<void> face_capture_transcode_task::run() {
   }
   task_info_->end_time_ = server_task_info::zoned_time{chrono::current_zone(), std::chrono::system_clock::now()};
   socket_io::broadcast(socket_io::local_server_task_info_update_broadcast_t{.main_info_ = *task_info_});
-  if (auto l_task_manager = task_manager.lock(); l_task_manager) l_task_manager->finish(task_info_->uuid_id_);
 }
 
 std::shared_ptr<face_capture_transcode_task> face_capture_transcode_tasks::enqueue(
@@ -129,8 +128,11 @@ std::shared_ptr<face_capture_transcode_task> face_capture_transcode_tasks::enque
   l_ptr->task_info_   = std::move(in_task_info);
   l_ptr->task_manager = shared_from_this();
 
-  std::lock_guard<std::mutex> _(mtx_);
-  tasks_.emplace_back(l_ptr);
+  {
+    std::lock_guard<std::mutex> _(mtx_);
+    tasks_.emplace_back(l_ptr);
+  }
+  start_task(l_ptr);
   return l_ptr;
 }
 
@@ -146,29 +148,6 @@ std::shared_ptr<face_capture_transcode_task> face_capture_transcode_tasks::find(
 std::vector<std::shared_ptr<face_capture_transcode_task>> face_capture_transcode_tasks::find_all() const {
   std::lock_guard<std::mutex> _(mtx_);
   return tasks_;
-}
-
-void face_capture_transcode_tasks::start_next() {
-  std::shared_ptr<face_capture_transcode_task> l_ptr{};
-  {
-    std::lock_guard<std::mutex> _(mtx_);
-    if (running_.has_value()) return;
-    auto l_itr = std::ranges::find_if(tasks_, [](const auto& in_ptr) {
-      return in_ptr && in_ptr->task_info_ && in_ptr->task_info_->status_ == server_task_info_status::submitted;
-    });
-    if (l_itr == tasks_.end()) return;
-    l_ptr    = *l_itr;
-    running_ = l_ptr->task_info_->uuid_id_;
-  }
-  start_task(l_ptr);
-}
-
-void face_capture_transcode_tasks::finish(const uuid_t& in_preview_id) {
-  {
-    std::lock_guard<std::mutex> _(mtx_);
-    if (running_ == in_preview_id) running_ = std::nullopt;
-  }
-  start_next();
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_transcode, post) {
@@ -200,7 +179,6 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_transcode, post) {
   l_info->command_ = nlohmann::json{} = *l_arg;
 
   auto l_ptr                          = tasks_->enqueue(l_arg, l_info);
-  tasks_->start_next();
   co_return std::make_unique<http_body_json_t>(nlohmann::json{} = *l_ptr->task_info_);
 }
 
@@ -213,9 +191,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_transcode, get) {
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_transcode_log, get) {
   auto l_path = transcode_log_path(session_id_);
   DOODLE_CHICK_HTTP(FSys::exists(l_path), not_found, "该会话没有转码日志: {}", l_path.generic_string());
-  co_return std::make_unique<http_body_file_t>(
-      l_path, fmt::format("{}; charset=utf-8", mime_type(l_path.extension()))
-  );
+  co_return std::make_unique<http_body_file_t>(l_path, fmt::format("{}; charset=utf-8", mime_type(l_path.extension())));
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(face_capture_transcode_tasks_all, get) {
