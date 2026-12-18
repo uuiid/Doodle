@@ -248,6 +248,7 @@ void reg_kitsu_urls(http_route& in_route) {
       .reg_c<preset_route>()
       .reg_c<preset_instance_route>()
       .reg_c<ai_entity_session_route>()
+      .reg_c<ai_session_inference_route>()
 
       .reg_c<seedance2_thumbnail>()
       .reg_c<seedance2_pictures>()

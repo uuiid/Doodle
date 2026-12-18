@@ -15,4 +15,10 @@ DOODLE_HTTP_ROUTE("/api/ai/entity/{id_}/session", id_)
 uuid id_{};
 DOODLE_HTTP_FUN_END()
 
+DOODLE_HTTP_JWT_FUN(ai_session_inference_route)
+DOODLE_HTTP_FUN_OVERRIDE(post)
+DOODLE_HTTP_ROUTE("/api/ai/session/{id_}", id_)
+uuid id_{};
+DOODLE_HTTP_FUN_END()
+
 }  // namespace doodle::http

@@ -9,6 +9,7 @@
 #include <doodle_lib/configure/doodle_lib_export.h>
 
 #include <boost/asio/awaitable.hpp>
+#include <boost/asio/experimental/coro.hpp>
 #include <boost/beast.hpp>
 #include <boost/beast/http/message_fwd.hpp>
 #include <boost/url.hpp>
@@ -168,7 +169,7 @@ struct DOODLELIB_API http_body_stream_t : http_body_base_t {
       std::string_view in_mime_type, boost::beast::http::status in_status = boost::beast::http::status::ok
   );
 
-  virtual boost::asio::awaitable<std::optional<std::string>> next_chunk() = 0;
+  virtual boost::asio::experimental::generator<std::string> next_chunk() = 0;
   boost::asio::awaitable<void> send(detail::session_data& io_session) override;
 };
 

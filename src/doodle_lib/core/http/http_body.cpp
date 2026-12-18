@@ -12,6 +12,7 @@
 #include <boost/iostreams/copy.hpp>
 #include <boost/iostreams/filter/zlib.hpp>
 #include <boost/iostreams/filtering_streambuf.hpp>
+#include <boost/asio/use_awaitable.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -302,7 +303,7 @@ http_body_stream_t::http_body_stream_t(
     : http_body_base_t(in_status, in_mime_type) {}
 
 boost::asio::awaitable<void> http_body_stream_t::send(detail::session_data& io_session) {
-  const auto l_status = body_status(io_session);
+  const auto l_status = get_status();
   const bool l_no_body =
       io_session.method() == boost::beast::http::verb::head || l_status == boost::beast::http::status::no_content ||
       l_status == boost::beast::http::status::not_modified ||
@@ -327,9 +328,8 @@ boost::asio::awaitable<void> http_body_stream_t::send(detail::session_data& io_s
   }
   boost::beast::http::response_serializer<boost::beast::http::empty_body> l_serializer{l_res};
   co_await io_session.async_write_header(l_serializer);
-  for (;;) {
-    auto l_chunk = co_await next_chunk();
-    if (!l_chunk.has_value()) break;
+  auto l_stream = next_chunk();
+  while (auto l_chunk = co_await l_stream.async_resume(boost::asio::use_awaitable)) {
     if (l_chunk->empty()) continue;
     if (l_chunked) {
       co_await io_session.async_write_buffers(
