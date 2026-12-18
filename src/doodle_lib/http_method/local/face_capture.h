@@ -30,7 +30,6 @@ class face_capture_transcode_tasks;
 struct face_capture_transcode_task {
   std::shared_ptr<async_task> task_{};
   std::shared_ptr<server_task_info> task_info_{};
-  std::weak_ptr<face_capture_transcode_tasks> task_manager{};
   boost::asio::awaitable<void> run();
 };
 

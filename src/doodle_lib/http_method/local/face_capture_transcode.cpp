@@ -126,7 +126,6 @@ std::shared_ptr<face_capture_transcode_task> face_capture_transcode_tasks::enque
   auto l_ptr          = std::make_shared<face_capture_transcode_task>();
   l_ptr->task_        = std::move(in_task);
   l_ptr->task_info_   = std::move(in_task_info);
-  l_ptr->task_manager = shared_from_this();
 
   {
     std::lock_guard<std::mutex> _(mtx_);
