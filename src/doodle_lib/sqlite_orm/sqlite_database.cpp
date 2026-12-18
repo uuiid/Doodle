@@ -16,6 +16,7 @@
 #include "doodle_core/metadata/seedance2/task.h"
 #include <doodle_core/exception/exception.h>
 #include <doodle_core/metadata/ai_light/ai_light.h>
+#include <doodle_core/metadata/ai_session.h>
 #include <doodle_core/metadata/assets.h>
 #include <doodle_core/metadata/assets_file.h>
 #include <doodle_core/metadata/attachment_file.h>
@@ -313,6 +314,17 @@ void sqlite_storage::regs_all() {
       .add_column("kmt_key", &ai_studio::kmt_key_)
       .add_column("sand_key", &ai_studio::sand_key_)
       .add_column("archived", &ai_studio::archived_);
+
+  reg_table<ai_session>("ai_session")
+      .add_column("id", &ai_session::id_, primary_key(), autoincrement())
+      .add_column("uuid_id", &ai_session::uuid_id_, unique(), not_null())
+      .add_column("entity_id", &ai_session::entity_id_, not_null())
+      .add_column("title", &ai_session::title_)
+      .add_column("created_by", &ai_session::created_by_)
+      .add_column("created_at", &ai_session::created_at_)
+      .add_foreign_key(&ai_session::entity_id_, &entity::uuid_id_, foreign_key_action::cascade)
+      .add_foreign_key(&ai_session::created_by_, &person::uuid_id_, foreign_key_action::set_null)
+      .add_index(&ai_session::entity_id_);
 
   reg_table<outsource_studio_authorization>("outsource_studio_authorization")
       .add_column("id", &outsource_studio_authorization::id_, primary_key(), autoincrement())

@@ -32,6 +32,7 @@
 
 #include "ai/ai_main.h"
 #include "kitsu/ai_light.h"
+#include "kitsu/ai_session.h"
 #include "kitsu/kitsu_reg_url.h"
 #include "seedance2/reg.h"
 
@@ -246,6 +247,7 @@ void reg_kitsu_urls(http_route& in_route) {
       .reg_c<candidate_movie_route>()
       .reg_c<preset_route>()
       .reg_c<preset_instance_route>()
+      .reg_c<ai_entity_session_route>()
 
       .reg_c<seedance2_thumbnail>()
       .reg_c<seedance2_pictures>()

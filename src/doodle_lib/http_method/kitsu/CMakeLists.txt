@@ -11,6 +11,7 @@ target_sources(
         computers.h
         ai_light.h
         ai_light_stats.h
+        ai_session.h
         
         PRIVATE
         kitsu_reg_url.cpp
@@ -49,5 +50,6 @@ target_sources(
         jobs.cpp
         ai_light.cpp
         ai_light_stats.cpp
+        ai_session.cpp
 )
  
