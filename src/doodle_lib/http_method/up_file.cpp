@@ -253,6 +253,8 @@ FSys::path doodle_data_shots_file_ue::gen_file_path() {
     return get_shots_effect_ue_path(episode_);
   else if (task_type_id_ == task_type::get_lighting_id())
     return get_shots_lighting_ue_path(episode_);
+  else if (task_type_id_ == task_type::get_ground_pretreatment_id())
+    return get_shots_ground_pretreatment_movie_path(episode_);
   throw_exception(http_request_error{boost::beast::http::status::bad_request, "未知的 task_type 类型"});
 }
 FSys::path doodle_data_shots_file_auto_light::gen_file_path() {
