@@ -34,6 +34,7 @@
 #include <boost/asio/consign.hpp>
 #include <boost/asio/executor.hpp>
 #include <boost/asio/this_coro.hpp>
+#include <boost/asio/use_awaitable.hpp>
 #include <boost/scope/scope_exit.hpp>
 
 #include "core/core_set.h"
@@ -317,7 +318,82 @@ std::shared_ptr<ai_client_base> make_inference_client(const ai_studio& in_studio
 boost::asio::awaitable<ai_client_base::run_task_result_t> run_inference_task(
     const sd2::task& in_task, sqlite_database& in_sql, const std::shared_ptr<ai_client_base>& in_client
 ) {
-  auto l_result         = co_await in_client->run_infer_task(in_task);
+  nlohmann::json l_response = nlohmann::json::object();
+  std::map<std::int64_t, nlohmann::json> l_items{};
+  bool l_has_terminal_event = false;
+  nlohmann::json l_usage{};
+
+  auto l_stream = in_client->run_infer_task(in_task);
+  while (auto l_item = co_await l_stream.async_resume(boost::asio::use_awaitable)) {
+    if (l_item->usage_.is_object()) l_usage = l_item->usage_;
+    if (l_item->event_.data_.empty() || l_item->event_.data_ == "[DONE]") continue;
+
+    auto l_json = nlohmann::json::parse(l_item->event_.data_);
+    const auto l_type = l_item->event_.event_;
+
+    if (l_json.contains("response") && l_json.at("response").is_object())
+      for (const auto& [l_key, l_value] : l_json.at("response").items()) l_response[l_key] = l_value;
+
+    if (l_type == "response.output_item.added" || l_type == "response.output_item.done") {
+      const auto l_idx = l_json.value("output_index", std::int64_t{0});
+      if (l_json.contains("item") && (l_type == "response.output_item.done" || !l_items.contains(l_idx)))
+        l_items[l_idx] = l_json.at("item");
+    } else if (l_type == "response.output_text.delta" || l_type == "response.output_text.done") {
+      const auto l_idx  = l_json.value("output_index", std::int64_t{0});
+      const auto l_cidx = l_json.value("content_index", std::int64_t{0});
+      auto& l_item      = l_items[l_idx];
+      if (!l_item.is_object()) l_item = nlohmann::json::object();
+      if (!l_item.contains("type")) l_item["type"] = "message";
+      if (!l_item.contains("id") && l_json.contains("item_id")) l_item["id"] = l_json.at("item_id");
+      if (!l_item.contains("content") || !l_item.at("content").is_array()) l_item["content"] = nlohmann::json::array();
+      auto& l_content = l_item["content"];
+      while (l_content.size() <= static_cast<std::size_t>(l_cidx)) l_content.push_back(nlohmann::json::object());
+      auto& l_part = l_content[l_cidx];
+      if (!l_part.is_object()) l_part = nlohmann::json::object();
+      if (!l_part.contains("type")) l_part["type"] = "output_text";
+      if (l_type == "response.output_text.done")
+        l_part["text"] = l_json.value("text", std::string{});
+      else
+        l_part["text"] = l_part.value("text", std::string{}) + l_json.value("delta", std::string{});
+    } else if (
+        l_type == "response.reasoning_summary_text.delta" || l_type == "response.reasoning_summary_text.done"
+    ) {
+      const auto l_idx  = l_json.value("output_index", std::int64_t{0});
+      const auto l_sidx = l_json.value("summary_index", std::int64_t{0});
+      auto& l_item      = l_items[l_idx];
+      if (!l_item.is_object()) l_item = nlohmann::json::object();
+      if (!l_item.contains("type")) l_item["type"] = "reasoning";
+      if (!l_item.contains("id") && l_json.contains("item_id")) l_item["id"] = l_json.at("item_id");
+      if (!l_item.contains("summary") || !l_item.at("summary").is_array()) l_item["summary"] = nlohmann::json::array();
+      auto& l_summary = l_item["summary"];
+      while (l_summary.size() <= static_cast<std::size_t>(l_sidx)) l_summary.push_back(nlohmann::json::object());
+      auto& l_part = l_summary[l_sidx];
+      if (!l_part.is_object()) l_part = nlohmann::json::object();
+      if (!l_part.contains("type")) l_part["type"] = "summary_text";
+      if (l_type == "response.reasoning_summary_text.done")
+        l_part["text"] = l_json.value("text", std::string{});
+      else
+        l_part["text"] = l_part.value("text", std::string{}) + l_json.value("delta", std::string{});
+    } else if (l_type == "error") {
+      l_response["error"] = l_json.contains("error") ? l_json.at("error") : l_json;
+    }
+
+    if (l_type == "response.completed" || l_type == "response.failed" || l_type == "response.incomplete")
+      l_has_terminal_event = true;
+  }
+
+  if (!l_items.empty()) {
+    auto l_output = nlohmann::json::array();
+    for (auto& [l_idx, l_item] : l_items) l_output.push_back(std::move(l_item));
+    l_response["output"] = std::move(l_output);
+  }
+  if (!l_has_terminal_event && !l_response.contains("error")) l_response["status"] = "failed";
+  auto l_result = seedance2_client::parse_inference_response(l_response, 200);
+  if (l_result.total_tokens_ == 0 && l_usage.is_object()) {
+    l_result.input_tokens_  = l_usage.value("input_tokens", l_result.input_tokens_);
+    l_result.output_tokens_ = l_usage.value("output_tokens", l_result.output_tokens_);
+    l_result.total_tokens_  = l_usage.value("total_tokens", l_result.total_tokens_);
+  }
 
   const bool l_ok       = l_result.status_ == sd2::task_status::succeeded;
   auto l_task           = in_task;

@@ -59,7 +59,9 @@ class DOODLELIB_API seedance2_client : public ai_client_base {
 
   /// 提交任务。生成类走异步生成接口(返回 queued), 推理类走 Responses API(一次调用即终态)。
   boost::asio::awaitable<run_task_result_t> submit_task(const doodle::seedance2::task& in_task) override;
-  boost::asio::awaitable<run_task_result_t> run_infer_task(const doodle::seedance2::task& in_task) override;
+  boost::asio::experimental::generator<run_infer_task_result_t> run_infer_task(
+      const doodle::seedance2::task& in_task
+  ) override;
   boost::asio::awaitable<run_task_result_t> query_task(const doodle::seedance2::task& in_task) override;
   boost::asio::awaitable<void> cancel_task(const std::string& in_task_id) override;
   boost::asio::awaitable<void> download_result(run_task_result_t& in_data) override;
@@ -76,6 +78,9 @@ class DOODLELIB_API seedance2_client : public ai_client_base {
 
  private:
   static doodle::seedance2::task_status parse_status(const nlohmann::json& in_body);
+  static boost::asio::experimental::generator<run_infer_task_result_t> run_infer_task_impl(
+      boost::asio::any_io_executor in_executor, seedance2_client* in_self, doodle::seedance2::task in_task
+  );
 };
 
 }  // namespace doodle::http

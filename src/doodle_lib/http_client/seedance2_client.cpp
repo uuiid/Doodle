@@ -9,6 +9,8 @@
 #include <doodle_lib/core/http/json_body.h>
 #include <doodle_lib/lib_warp/boost_fmt_beast.h>
 
+#include <boost/asio/co_spawn.hpp>
+#include <boost/asio/deferred.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/this_coro.hpp>
 #include <boost/uuid/uuid_io.hpp>
@@ -203,37 +205,48 @@ ai_client_base::run_task_result_t seedance2_client::parse_inference_response(
   return l_result;
 }
 
-boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::run_infer_task(
+boost::asio::experimental::generator<ai_client_base::run_infer_task_result_t> seedance2_client::run_infer_task(
     const doodle::seedance2::task& in_task
+) {
+  return run_infer_task_impl(boost::asio::any_io_executor{g_io_context().get_executor()}, this, in_task);
+}
+
+boost::asio::experimental::generator<ai_client_base::run_infer_task_result_t> seedance2_client::run_infer_task_impl(
+    boost::asio::any_io_executor in_executor, seedance2_client* in_self, doodle::seedance2::task in_task
 ) {
   const auto l_uid = in_task.user_id_.is_nil() ? std::string{} : boost::uuids::to_string(in_task.user_id_);
 
   auto l_body      = in_task.data_request_;
   l_body["store"]  = false;
+  l_body["stream"] = true;
 
-  run_task_result_t l_result{};
-  {
-    // 每次尝试都重新取 IP 并**重新签名**
-    auto l_ip       = co_await get_ip_str();
-    auto l_req_json = add_ip_to_req(l_body, l_ip, url_sign_secret_, l_uid);
+  // 每次尝试都重新取 IP 并**重新签名**
+  auto l_ip       = co_await boost::asio::co_spawn(in_executor, in_self->get_ip_str(), boost::asio::deferred);
+  auto l_req_json = add_ip_to_req(l_body, l_ip, in_self->url_sign_secret_, l_uid);
 
-    http_request_t l_request{};
-    l_request.method_             = boost::beast::http::verb::post;
-    l_request.target_             = std::string{g_responses_path};
-    l_request.body_               = l_req_json;
-    l_request.response_body_type_ = http_response_body_type::json;
-    l_request.timeout_            = doodle_config::g_ark_inference_timeout;
-    l_request.header_.set(boost::beast::http::field::content_type, "application/json");
-    l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
-    l_request.header_.set(boost::beast::http::field::accept, "application/json");
-    l_request.header_.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
+  http_request_t l_request{};
+  l_request.method_             = boost::beast::http::verb::post;
+  l_request.target_             = std::string{g_responses_path};
+  l_request.body_               = l_req_json;
+  l_request.timeout_            = doodle_config::g_ark_inference_timeout;
+  l_request.header_.set(boost::beast::http::field::content_type, "application/json");
+  l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", in_self->token_));
+  l_request.header_.set(boost::beast::http::field::accept, "text/event-stream");
+  l_request.header_.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
 
-    const auto l_res         = co_await sender_->send(l_request);
-    const auto l_status_code = static_cast<int>(l_res.result_);
-    l_result                 = parse_inference_response(std::get<nlohmann::json>(l_res.body_), l_status_code);
+  nlohmann::json l_usage{};
+  auto l_stream = in_self->sender_->send_stream(l_request);
+  while (auto l_event = co_await l_stream) {
+    if ((l_event->event_ == "response.completed" || l_event->event_ == "response.incomplete" ||
+         l_event->event_ == "response.failed") &&
+        !l_event->data_.empty()) {
+      auto l_json = nlohmann::json::parse(l_event->data_);
+      if (l_json.contains("response") && l_json.at("response").is_object() &&
+          l_json.at("response").contains("usage") && l_json.at("response").at("usage").is_object())
+        l_usage = l_json.at("response").at("usage");
+    }
+    co_yield run_infer_task_result_t{.event_ = std::move(*l_event), .usage_ = l_usage};
   }
-
-  co_return l_result;
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::query_task(
