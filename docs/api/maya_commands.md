@@ -465,3 +465,120 @@ string $names[] = `doodle_dna_gui_names`;
 ### 相关文档
 
 节点属性、通道对照表、关节接线方式见 [maya_dna_calib_node.md](maya_dna_calib_node.md)。
+
+---
+
+## `doodle_dna_gui_value`
+
+返回节点当前生效的 **174 个 GUI 控制值**，顺序与 `gui_control_list` 完全一致。
+
+```python
+import maya.cmds as cmds
+cmds.select("doodle_dna_calib1")
+values = cmds.doodle_dna_gui_value()
+```
+
+### 用途
+
+节点的 `gui_control_list` 只在**直接模式**下才是真实输入；**映射模式**下它被 `g_ctrl` + `semantic` 经系数矩阵算出的结果取代，用户在场景里看不到节点最终下发了什么值。
+
+本命令把节点实际会发给 RigLogic 的 174 个值取出来，用于对账、调映射、排查某个表情为什么不对。
+
+### 参数
+
+不使用命令行标志，**只读当前选择**。
+
+命令语法声明了 `setObjectType(kSelectionList, 1)` 与 `useSelectionAsDefault(true)`，因此必须先在 Maya 里选中一个节点再调用。
+
+### 数据来源
+
+按 `use_face_map` 分两种：
+
+| `use_face_map` | 返回值 |
+| --- | --- |
+| `true`（映射模式，默认） | `g_ctrl`（52）+ `semantic`（15）经系数矩阵算出的 174 个 GUI 值 |
+| `false`（直接模式） | 原样返回 `gui_control_list` 的值 |
+
+映射模式下的计算**与节点 `compute` 走的完全是同一份代码**：两者都调用 `dna_calib_node::calc_gui_values()`，因此命令返回的数值就是节点实际下发给 RigLogic 的数值，不存在“命令算一套、节点算另一套”的偏差。
+
+系数来源：
+
+- 节点上有 `face_map_coef`（元素数 ≥ 23316）时用它
+- 否则用编译期默认的 `k_channel_coef_pos` / `k_channel_coef_neg`
+
+计算规则（与节点一致）：
+
+```
+gui[i] = clamp( Σ_c ( coef_pos[c][i] · max(ctrl[c], 0) + coef_neg[c][i] · max(-ctrl[c], 0) ), 0, 1 )
+```
+
+通道定义见 [maya_dna_calib_node.md](maya_dna_calib_node.md) 的 5.2–5.3。
+
+### 返回值
+
+`MDoubleArray`，固定 **174** 项，下标与 `gui_control_list` 一一对应。
+
+```python
+# 映射模式下 g_ctrl[8] = 1.0 时
+[0.00226, 0.00346, 0.0, 0.0, 0.00317, 0.00509, 0.0, 0.00059, ...]
+```
+
+未赋值/未连线的元素按 `0` 返回。
+
+### 失败
+
+| 条件 | 表现 |
+| --- | --- |
+| 没有选中任何对象 | 命令失败（`RuntimeError`），消息 `此命令要求至少指定或选择 1 个参数` |
+| 选中的不是 `doodle_dna_calib_node` | 命令失败，消息 `节点 <名> 不是 doodle_dna_calib_node` |
+
+命令**不会**触发节点加载 DNA 文件，只读属性值，因此 DNA 文件缺失也不影响返回值。
+
+### 调用示例
+
+```python
+import maya.cmds as cmds
+
+node = "doodle_dna_calib1"
+cmds.select(node)
+
+values = cmds.doodle_dna_gui_value()
+
+# 与通道名对照，找出哪些通道有值
+names = cmds.doodle_dna_gui_names()
+for i, (name, v) in enumerate(zip(names, values)):
+    if v > 1e-9:
+        print("%3d  %-32s %.5f" % (i, name, v))
+```
+
+对比映射模式与直接模式：
+
+```python
+cmds.setAttr(node + ".use_face_map", True)
+mapped = cmds.doodle_dna_gui_value()
+
+cmds.setAttr(node + ".use_face_map", False)
+for i, v in enumerate(mapped):
+    cmds.setAttr("%s.gui_control_list[%d]" % (node, i), v)
+direct = cmds.doodle_dna_gui_value()
+
+print("一致:", all(abs(a - b) < 1e-12 for a, b in zip(mapped, direct)))
+```
+
+MEL 侧：
+
+```mel
+select doodle_dna_calib1;
+float $values[] = `doodle_dna_gui_value`;
+```
+
+### 备注
+
+- 返回值已是 `clamp(0, 1)` 之后的结果，与真正下发给 RigLogic 的数值相同
+- 直接模式下若元素不存在于 `gui_control_list`，对应位置返回 `0`
+- 命令只读，不修改节点属性，也不会因为读取而创建数组元素
+- 与 `doodle_dna_gui_names` 配合使用：一个给值、一个给名称，下标对齐
+
+### 相关文档
+
+节点属性、通道对照表、映射矩阵与拟合命令见 [maya_dna_calib_node.md](maya_dna_calib_node.md) 与本文的 [`doodle_face_map_fit`](#doodle_face_map_fit)。

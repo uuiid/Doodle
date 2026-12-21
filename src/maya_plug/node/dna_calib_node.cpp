@@ -216,15 +216,35 @@ MStatus dna_calib_node::setDependentsDirty(const MPlug& plug, MPlugArray& plugAr
   }
   return MPxNode::setDependentsDirty(plug, plugArray);
 }
+dna_calib_node::gui_value_array_t dna_calib_node::calc_gui_values(
+    const channel_value_array_t& in_channel, const coef_array_t& in_coef_pos, const coef_array_t& in_coef_neg
+) {
+  gui_value_array_t l_sum{};
+  for (std::size_t l_c = 0; l_c < in_channel.size(); ++l_c) {
+    const double l_val = in_channel[l_c];
+    if (l_val == 0.0) continue;
+    const double l_pos = std::max(l_val, 0.0);
+    const double l_neg = std::max(-l_val, 0.0);
+    const double* l_row_pos = in_coef_pos.data() + l_c * face_map::k_input_count;
+    const double* l_row_neg = in_coef_neg.data() + l_c * face_map::k_input_count;
+    for (std::size_t l_in = 0; l_in < face_map::k_input_count; ++l_in) {
+      l_sum[l_in] += l_row_pos[l_in] * l_pos + l_row_neg[l_in] * l_neg;
+    }
+  }
+  for (auto&& l_value : l_sum) {
+    l_value = std::clamp(l_value, 0.0, 1.0);
+  }
+  return l_sum;
+}
+
 MStatus dna_calib_node::apply_ctrl_mapping(MDataBlock& in_data_block) {
   constexpr auto l_sem_offset    = 52;
   constexpr auto l_channel_count = face_map::k_channel_count;
   constexpr auto l_input_count   = face_map::k_input_count;
 
-  std::array<double, l_sem_offset> l_g{};
-  std::array<double, l_channel_count - l_sem_offset> l_s{};
-
   MStatus l_status{};
+  channel_value_array_t l_channel{};
+
   MArrayDataHandle l_gh = in_data_block.inputArrayValue(g_ctrl, &l_status);
   DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
   for (auto l_i = 0; l_i < l_gh.elementCount(); ++l_i, l_gh.next()) {
@@ -232,7 +252,7 @@ MStatus dna_calib_node::apply_ctrl_mapping(MDataBlock& in_data_block) {
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
     const double l_value = l_gh.inputValue(&l_status).asDouble();
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-    if (l_idx < l_g.size()) l_g[l_idx] = l_value;
+    if (l_idx < l_sem_offset) l_channel[l_idx] = l_value;
   }
 
   MArrayDataHandle l_sh = in_data_block.inputArrayValue(semantic, &l_status);
@@ -242,51 +262,40 @@ MStatus dna_calib_node::apply_ctrl_mapping(MDataBlock& in_data_block) {
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
     const double l_value = l_sh.inputValue(&l_status).asDouble();
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-    if (l_idx < l_s.size()) l_s[l_idx] = l_value;
+    if (l_idx < l_channel_count - l_sem_offset) l_channel[l_sem_offset + l_idx] = l_value;
   }
 
-  std::array<double, l_input_count> l_sum{};
+  coef_array_t l_coef_pos{};
+  coef_array_t l_coef_neg{};
+  std::copy(face_map::k_channel_coef_pos.begin(), face_map::k_channel_coef_pos.end(), l_coef_pos.begin());
+  std::copy(face_map::k_channel_coef_neg.begin(), face_map::k_channel_coef_neg.end(), l_coef_neg.begin());
 
   MArrayDataHandle l_coef_handle = in_data_block.inputArrayValue(face_map_coef, &l_status);
   DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-  const bool l_has_override =
-      l_coef_handle.elementCount() >= static_cast<unsigned int>(l_channel_count * l_input_count * 2);
-
-  for (std::size_t l_c = 0; l_c < l_channel_count; ++l_c) {
-    const double l_val = l_c < l_sem_offset ? l_g[l_c] : l_s[l_c - l_sem_offset];
-    if (l_val == 0.0) continue;
-    const double l_pos = std::max(l_val, 0.0);
-    const double l_neg = std::max(-l_val, 0.0);
-    if (l_has_override) {
-      for (std::size_t l_in = 0; l_in < l_input_count; ++l_in) {
-        const auto l_elem = static_cast<unsigned int>(l_c * l_input_count + l_in);
-        if (l_coef_handle.elementIndex(&l_status) != l_elem) {
-          DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_coef_handle.jumpToArrayElement(l_elem));
-        }
-        l_sum[l_in] += l_coef_handle.inputValue(&l_status).asDouble() * l_pos;
-        DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+  if (l_coef_handle.elementCount() >= static_cast<unsigned int>(l_channel_count * l_input_count * 2)) {
+    for (std::size_t l_i = 0; l_i < l_coef_pos.size(); ++l_i) {
+      const auto l_elem = static_cast<unsigned int>(l_i);
+      if (l_coef_handle.elementIndex(&l_status) != l_elem) {
+        DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_coef_handle.jumpToArrayElement(l_elem));
       }
-      const auto l_neg_base = static_cast<unsigned int>((l_channel_count + l_c) * l_input_count);
-      for (std::size_t l_in = 0; l_in < l_input_count; ++l_in) {
-        const auto l_elem = static_cast<unsigned int>(l_neg_base + l_in);
-        if (l_coef_handle.elementIndex(&l_status) != l_elem) {
-          DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_coef_handle.jumpToArrayElement(l_elem));
-        }
-        l_sum[l_in] += l_coef_handle.inputValue(&l_status).asDouble() * l_neg;
-        DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+      l_coef_pos[l_i] = l_coef_handle.inputValue(&l_status).asDouble();
+      DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
+    }
+    for (std::size_t l_i = 0; l_i < l_coef_neg.size(); ++l_i) {
+      const auto l_elem = static_cast<unsigned int>(l_coef_pos.size() + l_i);
+      if (l_coef_handle.elementIndex(&l_status) != l_elem) {
+        DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_coef_handle.jumpToArrayElement(l_elem));
       }
-    } else {
-      const double* l_row_pos = face_map::k_channel_coef_pos.data() + l_c * l_input_count;
-      const double* l_row_neg = face_map::k_channel_coef_neg.data() + l_c * l_input_count;
-      for (std::size_t l_in = 0; l_in < l_input_count; ++l_in) {
-        l_sum[l_in] += l_row_pos[l_in] * l_pos + l_row_neg[l_in] * l_neg;
-      }
+      l_coef_neg[l_i] = l_coef_handle.inputValue(&l_status).asDouble();
+      DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
     }
   }
 
+  const auto l_sum = calc_gui_values(l_channel, l_coef_pos, l_coef_neg);
+
   auto l_gui_count = impl()->dna_calib_dna_reader_->getGUIControlCount();
   for (std::size_t l_in = 0; l_in < l_input_count && l_in < static_cast<std::size_t>(l_gui_count); ++l_in) {
-    impl()->rig_instance_ptr_->setGUIControl(static_cast<std::uint16_t>(l_in), std::clamp(l_sum[l_in], 0.0, 1.0));
+    impl()->rig_instance_ptr_->setGUIControl(static_cast<std::uint16_t>(l_in), l_sum[l_in]);
   }
   return MS::kSuccess;
 }

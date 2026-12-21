@@ -9,6 +9,8 @@
 #include <maya/MPxNode.h>
 #include <maya/MStatus.h>
 
+#include <array>
+
 OPENMAYA_MAJOR_NAMESPACE_OPEN
 class MDataBlock;
 OPENMAYA_NAMESPACE_CLOSE
@@ -24,6 +26,10 @@ class dna_calib_node : public MPxNode {
   static MStatus initialize();
 
   const static constexpr std::string_view node_name{"doodle_dna_calib_node"};
+
+  using channel_value_array_t = std::array<double, 67>;
+  using gui_value_array_t     = std::array<double, 174>;
+  using coef_array_t          = std::array<double, 67 * 174>;
 
   // DNA文件路径
   static MObject dna_file_path;
@@ -59,6 +65,10 @@ class dna_calib_node : public MPxNode {
   impl_t* impl();
 
   MStatus apply_ctrl_mapping(MDataBlock& in_data_block);
+
+  static gui_value_array_t calc_gui_values(
+      const channel_value_array_t& in_channel, const coef_array_t& in_coef_pos, const coef_array_t& in_coef_neg
+  );
 
  private:
   std::unique_ptr<impl_t> p_i;

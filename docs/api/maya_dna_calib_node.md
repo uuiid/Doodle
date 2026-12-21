@@ -121,6 +121,15 @@ print(names[0])                          # CTRL_L_brow_down.ty
 
 命令说明见 [maya_commands.md](maya_commands.md) 的 `doodle_dna_gui_names`。
 
+映射模式下想知道节点**实际下发**了哪 174 个值，用 `doodle_dna_gui_value`：
+
+```python
+cmds.select(node)
+values = cmds.doodle_dna_gui_value()     # 174 个值，下标与 gui_control_list 一一对应
+```
+
+它返回的数值与节点 `compute` 内下发给 RigLogic 的完全相同（共用 `calc_gui_values()`），可直接与 `doodle_dna_gui_names` 的返回值按下标配对。命令说明见 [maya_commands.md](maya_commands.md) 的 `doodle_dna_gui_value`。
+
 > **接线前先核对目标场景里是否存在同名属性。** 通道表里的控制器名来自 G（简单绑定源）。目标场景（如 `Ch001F_rig_zsf_ma`）若缺少某个属性，该通道静默失效——不会报错，但对应表情不会动。已知缺失见 5.6。
 
 ### 5.2 `g_ctrl` 通道对照表（52 个，索引 0–51）
@@ -594,6 +603,15 @@ cmds.doodle_face_map_fit()
 6. 写入 `face_map_coef[0..23315]`：`[0..11657]` 是正向，`[11658..23315]` 是负向
 
 写入后节点立即改用覆盖矩阵，无需重开场景。`face_map_coef` 会存进 `.ma`。
+
+验证拟合结果可以读节点实际下发的值：
+
+```python
+cmds.select(node)
+values = cmds.doodle_dna_gui_value()     # 174 个值
+```
+
+它走的是与 `compute` 完全相同的 `calc_gui_values()`，也自动考虑 `face_map_coef` 覆盖，因此能直接看出新矩阵生效后的效果。
 
 ### 12.4 恢复默认
 
