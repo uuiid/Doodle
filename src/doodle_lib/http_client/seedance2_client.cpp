@@ -71,9 +71,11 @@ ai_client_base::request_info_t seedance2_client::collect_request_info(const nloh
   if (!in_request.contains("content")) return l_info;
   const auto l_req          = in_request.get<doodle::seedance2::video_request_t>();
 
-  const auto l_first_frames = l_req.image_urls(doodle::seedance2::video_image_role::first_frame);
-  const auto l_last_frames  = l_req.image_urls(doodle::seedance2::video_image_role::last_frame);
-  const auto l_references   = l_req.image_urls(doodle::seedance2::video_image_role::reference_image);
+  const auto l_first_frames     = l_req.image_urls(doodle::seedance2::video_image_role::first_frame);
+  const auto l_last_frames      = l_req.image_urls(doodle::seedance2::video_image_role::last_frame);
+  const auto l_references       = l_req.image_urls(doodle::seedance2::video_image_role::reference_image);
+  const auto l_reference_videos = l_req.count(doodle::seedance2::video_content_type::video);
+  const auto l_reference_audios = l_req.count(doodle::seedance2::video_content_type::audio);
   DOODLE_CHICK_HTTP(
       l_first_frames.size() <= k_max_first_frame && l_last_frames.size() <= k_max_last_frame, bad_request,
       "首帧最多 {} 张、尾帧最多 {} 张, 收到 {} 张首帧、{} 张尾帧", k_max_first_frame, k_max_last_frame,
@@ -84,17 +86,17 @@ ai_client_base::request_info_t seedance2_client::collect_request_info(const nloh
       l_references.size()
   );
   DOODLE_CHICK_HTTP(
-      l_first_frames.empty() || l_references.empty(), bad_request,
-      "首帧生视频与全模态参考生视频互斥, 不可同时传入首帧与参考图"
+      l_first_frames.empty() || (l_references.empty() && l_reference_videos == 0 && l_reference_audios == 0),
+      bad_request, "首帧生视频与全模态参考生视频互斥, 不可同时传入首帧与参考图/参考视频/参考音频"
   );
   DOODLE_CHICK_HTTP(l_last_frames.empty() || !l_first_frames.empty(), bad_request, "传入尾帧时必须同时传入首帧");
   DOODLE_CHICK_HTTP(
-      l_req.count(doodle::seedance2::video_content_type::video) <= k_max_reference_video, bad_request,
-      "参考视频最多 {} 个, 收到 {}", k_max_reference_video, l_req.count(doodle::seedance2::video_content_type::video)
+      l_reference_videos <= k_max_reference_video, bad_request, "参考视频最多 {} 个, 收到 {}", k_max_reference_video,
+      l_reference_videos
   );
   DOODLE_CHICK_HTTP(
-      l_req.count(doodle::seedance2::video_content_type::audio) <= k_max_reference_audio, bad_request,
-      "参考音频最多 {} 段, 收到 {}", k_max_reference_audio, l_req.count(doodle::seedance2::video_content_type::audio)
+      l_reference_audios <= k_max_reference_audio, bad_request, "参考音频最多 {} 段, 收到 {}", k_max_reference_audio,
+      l_reference_audios
   );
   DOODLE_CHICK_HTTP(
       l_req.text_items().size() <= k_max_text_items, bad_request, "文本项最多 {} 条, 收到 {}", k_max_text_items,
