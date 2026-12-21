@@ -17,6 +17,8 @@
 #include "GameFramework/WorldSettings.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
+#include "Particles/ParticleSystem.h"
+#include "Particles/ParticleSystemComponent.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/TextureCube.h"

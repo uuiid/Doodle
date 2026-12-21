@@ -131,6 +131,7 @@ public class doodleEditor : ModuleRules
 				"MovieRenderPipelineRenderPasses",
 				"EditorWidgets",
 				"Niagara",
+				"CascadeRuntime",
 				"AVIWriter",
 				"MovieSceneCapture",
 				"MediaAssets",

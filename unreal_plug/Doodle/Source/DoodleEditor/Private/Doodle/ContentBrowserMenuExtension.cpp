@@ -20,6 +20,7 @@
 //------------------------------
 #include "DoodleEffectLibraryEditWidget.h"
 #include "NiagaraSystem.h"
+#include "Particles/ParticleSystem.h"
 
 #define LOCTEXT_NAMESPACE "DoodleGameEditor"
 FContentBrowserMenuExtension::FContentBrowserMenuExtension(const TArray<FAssetData>& InPaths)

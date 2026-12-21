@@ -25,6 +25,8 @@
 #include "AssetViewUtils.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Particles/ParticleSystem.h"
+#include "Particles/ParticleSystemComponent.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraParameterDefinitions.h"
 #include "NiagaraParameterCollection.h"

@@ -687,7 +687,7 @@ void UDoodleAutoAnimationCommandlet::ImportCamera(const FString& InFbxPath) cons
 		false, false);
 	//---------------------
 	bool bValid = MovieSceneToolHelpers::ImportFBXIfReady(GWorld, TheLevelSequence, L_LevelSequencePlayer, BindingID.GetRelativeSequenceID(), L_Map,
-		L_ImportFBXSettings, InOutParams);
+		L_ImportFBXSettings, L_ImportFBXSettings->bMatchByNameOnly, InOutParams);
 	//----------------
 	L_LevelSequencePlayer->Stop();
 	// TempActor->Destroy();

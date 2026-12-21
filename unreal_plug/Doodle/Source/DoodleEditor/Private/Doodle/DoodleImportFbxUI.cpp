@@ -558,7 +558,7 @@ void UDoodleBaseImport::ImportFileCamera(const FDoodleListViewData& In_Path)
 			L_FbxImporter, L_ShotSequence, L_LevelSequencePlayer, L_CamSequenceID, CameraMap, false, false
 		);
 		MovieSceneToolHelpers::ImportFBXIfReady(
-			GWorld, L_ShotSequence, L_LevelSequencePlayer, L_CamSequenceID, CameraMap, L_ImportFBXSettings, InOutParams
+			GWorld, L_ShotSequence, L_LevelSequencePlayer, L_CamSequenceID, CameraMap, L_ImportFBXSettings, L_ImportFBXSettings->bMatchByNameOnly, InOutParams
 		);
 
 		/// ==== Phase 11: Post-Process Settings ====

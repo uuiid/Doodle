@@ -763,7 +763,7 @@ TStrongObjectPtr<UWorld> create_temp_world()
 	}
 
 	UPackage* const l_package{CreatePackage(
-		*FString::Printf(TEXT("/Temp/DoodleGeomCacheFixStage_%d"), GFrameCounter)
+		*FString::Printf(TEXT("/Temp/DoodleGeomCacheFixStage_%llu"), GFrameCounter)
 	)};
 	if (l_package == nullptr)
 	{
