@@ -96,7 +96,15 @@ void to_json(nlohmann::json& j, const sand_client::part_t& in_part) {
       break;
     case sand_client::part_t::part_type::image:
       j["type"]  = "reference_image";
-      j["image"] = nlohmann::json{{"url", in_part.image_url_}};
+      j["image"] = nlohmann::json{{"url", in_part.url_}};
+      break;
+    case sand_client::part_t::part_type::video:
+      j["type"]  = "reference_video";
+      j["video"] = nlohmann::json{{"url", in_part.url_}};
+      break;
+    case sand_client::part_t::part_type::audio:
+      j["type"]  = "reference_audio";
+      j["audio"] = nlohmann::json{{"url", in_part.url_}};
       break;
   }
 }
@@ -115,8 +123,26 @@ sand_client::request_t::request_t(const doodle::seedance2::video_request_t& in_r
   }
   parts_.emplace_back(part_t{.type_ = part_t::part_type::text, .text_ = std::move(l_prompt)});
 
-  for (const auto& l_url : in_req.image_urls(doodle::seedance2::video_image_role::reference))
-    parts_.emplace_back(part_t{.type_ = part_t::part_type::image, .image_url_ = l_url});
+  for (const auto& l_content : in_req.content_) {
+    switch (l_content.type_) {
+      case doodle::seedance2::video_content_type::image:
+        if (l_content.role_.value_or(doodle::seedance2::video_image_role::reference_image) !=
+            doodle::seedance2::video_image_role::reference_image)
+          continue;
+        parts_.emplace_back(part_t{.type_ = part_t::part_type::image, .url_ = l_content.url_});
+        break;
+      case doodle::seedance2::video_content_type::video:
+        if (l_content.role_ && *l_content.role_ != doodle::seedance2::video_image_role::reference_video) continue;
+        parts_.emplace_back(part_t{.type_ = part_t::part_type::video, .url_ = l_content.url_});
+        break;
+      case doodle::seedance2::video_content_type::audio:
+        if (l_content.role_ && *l_content.role_ != doodle::seedance2::video_image_role::reference_audio) continue;
+        parts_.emplace_back(part_t{.type_ = part_t::part_type::audio, .url_ = l_content.url_});
+        break;
+      default:
+        break;
+    }
+  }
 }
 
 void to_json(nlohmann::json& j, const sand_client::request_t& in_req) {
@@ -141,18 +167,11 @@ doodle::seedance2::task_status sand_client::parse_status(std::string_view in_sta
 ai_client_base::request_info_t sand_client::collect_request_info(const nlohmann::json& in_request) const {
   const auto l_req = in_request.get<doodle::seedance2::video_request_t>();
 
-  const auto l_reference_images = l_req.image_urls(doodle::seedance2::video_image_role::reference);
+  const auto l_reference_images = l_req.image_urls(doodle::seedance2::video_image_role::reference_image);
   DOODLE_CHICK_HTTP(
       l_reference_images.size() <= g_max_reference_images, bad_request, "参考图最多 {} 张, 收到 {} 张",
       g_max_reference_images, l_reference_images.size()
   );
-  DOODLE_CHICK_HTTP(
-      l_req.count(doodle::seedance2::video_content_type::video) == 0, bad_request, "Sand 后端不支持参考视频"
-  );
-  DOODLE_CHICK_HTTP(
-      l_req.count(doodle::seedance2::video_content_type::audio) == 0, bad_request, "Sand 后端不支持参考音频"
-  );
-
   const auto l_prompts = l_req.text_items();
   request_info_t l_info{};
   l_info.model_      = l_req.model_;
@@ -195,15 +214,15 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::submit_ta
   const auto l_req_body = in_task.data_request_.get<doodle::seedance2::video_request_t>();
   request_t l_sand_req{l_req_body};
 
-  const auto l_has_reference_image = std::ranges::any_of(
-      l_sand_req.parts_, [](const part_t& in_part) { return in_part.type_ == part_t::part_type::image; }
+  const auto l_has_reference_media = std::ranges::any_of(
+      l_sand_req.parts_, [](const part_t& in_part) { return in_part.type_ != part_t::part_type::text; }
   );
-  if (l_has_reference_image) {
+  if (l_has_reference_media) {
     const auto l_ip  = co_await get_ip_str();
     const auto l_uid = in_task.user_id_.is_nil() ? std::string{} : boost::uuids::to_string(in_task.user_id_);
     for (auto& l_part : l_sand_req.parts_) {
-      if (l_part.type_ != part_t::part_type::image || l_part.image_url_.empty()) continue;
-      l_part.image_url_ = to_public_url(l_part.image_url_, l_ip, url_sign_secret_, l_uid);
+      if (l_part.type_ == part_t::part_type::text || l_part.url_.empty()) continue;
+      l_part.url_ = to_public_url(l_part.url_, l_ip, url_sign_secret_, l_uid);
     }
   }
 

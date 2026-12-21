@@ -30,13 +30,17 @@ DOODLE_JSON_SERIALIZE_ENUM_STRICT(
 enum class video_image_role {
   first_frame,
   last_frame,
-  reference,
+  reference_image,
+  reference_video,
+  reference_audio,
 };
 DOODLE_JSON_SERIALIZE_ENUM_STRICT(
     video_image_role, {
                           {video_image_role::first_frame, "first_frame"},
                           {video_image_role::last_frame, "last_frame"},
-                          {video_image_role::reference, "reference_image"},
+                          {video_image_role::reference_image, "reference_image"},
+                          {video_image_role::reference_video, "reference_video"},
+                          {video_image_role::reference_audio, "reference_audio"},
                       }
 )
 
@@ -126,7 +130,8 @@ struct DOODLE_CORE_API video_request_t {
   [[nodiscard]] std::vector<std::string> image_urls(video_image_role in_role) const {
     std::vector<std::string> l_result{};
     for (const auto& l_content : content_)
-      if (l_content.type_ == video_content_type::image && l_content.role_.value_or(video_image_role::reference) == in_role)
+      if (l_content.type_ == video_content_type::image &&
+          l_content.role_.value_or(video_image_role::reference_image) == in_role)
         l_result.push_back(l_content.url_);
     return l_result;
   }

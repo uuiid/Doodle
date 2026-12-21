@@ -50,11 +50,12 @@ description: |
   但转换到上游原生结构时只取其中一部分：
 
   - `content` 里的 `type=text` 项按顺序拼接成**单个** `parts[type=text]`；
-    `type=image_url` 的参考图逐张转成 `parts[type=reference_image]`，最多 10 张。
-  - 参考图的 `url` 以字符串形式内联进 `parts`，因此必须是上游可访问的公网地址；
-    服务端不为其生成本站签名。
-  - **不支持参考视频与参考音频**：`content` 里出现 `type=video_url` / `type=audio_url`
-    时提交直接返回 400，不发出下游请求。
+    媒体项按 `content` 中的顺序转换为对应 `parts`：`type=image_url` 的参考图转为
+    `parts[type=reference_image]`（字段 `image.url`，最多 10 张），`type=video_url` 的参考视频转为
+    `parts[type=reference_video]`（字段 `video.url`），`type=audio_url` 的参考音频转为
+    `parts[type=reference_audio]`（字段 `audio.url`）。
+  - 媒体项的 `url` 以字符串形式内联进 `parts`：相对路径会先经 `to_public_url` 签名并补全公网地址，
+    绝对 URL 原样保留。
   - `resolution` **只接受 `1080p`**（留空时也按 `1080p` 下发），其它取值提交即返回 400。
   - `ratio` 留空或传 `adaptive` 时由模型自行选择画幅，非空则必须是 `w:h` 形式。
   - `duration` 传 `0` 时转成上游的 `-1` 交给模型决定；否则必须是正整数秒。

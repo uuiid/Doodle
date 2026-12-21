@@ -20,10 +20,12 @@ class DOODLELIB_API sand_client : public ai_client_base {
     enum class part_type {
       text,
       image,
+      video,
+      audio,
     };
     part_type type_;
     std::string text_;
-    std::string image_url_;
+    std::string url_;
 
     friend void to_json(nlohmann::json& j, const part_t& in_part);
   };

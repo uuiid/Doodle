@@ -73,7 +73,7 @@ ai_client_base::request_info_t seedance2_client::collect_request_info(const nloh
 
   const auto l_first_frames = l_req.image_urls(doodle::seedance2::video_image_role::first_frame);
   const auto l_last_frames  = l_req.image_urls(doodle::seedance2::video_image_role::last_frame);
-  const auto l_references   = l_req.image_urls(doodle::seedance2::video_image_role::reference);
+  const auto l_references   = l_req.image_urls(doodle::seedance2::video_image_role::reference_image);
   DOODLE_CHICK_HTTP(
       l_first_frames.size() <= k_max_first_frame && l_last_frames.size() <= k_max_last_frame, bad_request,
       "首帧最多 {} 张、尾帧最多 {} 张, 收到 {} 张首帧、{} 张尾帧", k_max_first_frame, k_max_last_frame,
