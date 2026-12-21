@@ -39,3 +39,9 @@ properties:
       Sand.ai（api.sand.ai）视频后端的 API Key，只写不读。
 
       与 `seedance2_key` 是**不同主机**的凭据，不能互相顶替；`backend=sand` 的任务只认这一把。
+  kling_key:
+    type: string
+    description: |
+      可灵（api-beijing.klingai.com）视频后端的 API Key，只写不读。
+
+      与其它后端的 Key 是**不同主机**的凭据，不能互相顶替；`backend=kling` 的任务只认这一把。

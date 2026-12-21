@@ -6,6 +6,7 @@
 
 #include <doodle_lib/core/core_set.h>
 #include <doodle_lib/http_client/apipy_image_client.h>
+#include <doodle_lib/http_client/kling_client.h>
 #include <doodle_lib/http_client/kmt_image_client.h>
 #include <doodle_lib/http_client/sand_client.h>
 #include <doodle_lib/http_client/seedance2_client.h>
@@ -37,6 +38,10 @@ std::shared_ptr<ai_client_base> default_ai_client_factory::get_client(
     case sd2::task_backend::sand:
       l_client = std::make_shared<sand_client>();
       l_client->set_token(in_studio.sand_key_);
+      break;
+    case sd2::task_backend::kling:
+      l_client = std::make_shared<kling_client>();
+      l_client->set_token(in_studio.kling_key_);
       break;
     default:
       l_client = std::make_shared<seedance2_client>();

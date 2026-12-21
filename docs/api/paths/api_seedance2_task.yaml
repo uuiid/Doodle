@@ -66,7 +66,7 @@ get:
       required: false
       schema:
         $ref: ../components/schemas/TaskBackend.yaml
-      description: 按任务后端过滤（seedance2 / transfer_station / apipy_image / kmt_image / gemini_image）
+      description: 按任务后端过滤（seedance2 / transfer_station / apipy_image / kmt_image / gemini_image / sand / kling）
     - name: project
       in: query
       required: false

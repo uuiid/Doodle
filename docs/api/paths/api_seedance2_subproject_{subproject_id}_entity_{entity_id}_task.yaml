@@ -42,6 +42,7 @@ post:
     | `transfer_station` | 中转站（Grsai）`/v1/api/generate` | `model` + `prompt` + `images[]` 等 | 按模型积分单价 |
     | `apipy_image` | API易（apiyi.com）`/v1/images/generations` 或 `/v1/images/edits` | 同 `transfer_station` | 按响应 `usage` 的 token 数 |
     | `kmt_image` | 快米兔（52pay.com）`/v1/images/generations` 或 `/v1/images/edits` | 同 `transfer_station` | 按模型点数（默认预扣 5000） |
+    | `kling` | 可灵 `POST /{text-to-video,image-to-video,draft-to-video}/kling-4.5-preview` | `Seedance2TaskDataRequest`（`model` + `content[]`） | 按输出秒数 × 分辨率单价折算 token |
 
     `seedance2` 会校验 `model` 与 `resolution` 是否在所属剧集的授权列表内，并统计生成次数上限。
     `transfer_station` 的 `replyType` 由服务端固定注入为 `async`，调用方无需传递。
@@ -65,6 +66,10 @@ post:
     存在，最多 8 张、扩展名限 `.png` / `.jpg` / `.jpeg` / `.webp`。详见 `TaskBackend.yaml`。
 
     `gemini_image` 已下线，仅为存量任务兼容保留在枚举里，新建任务请勿使用。
+
+    `kling` 仅接入 `kling-4.5-preview`：`content` 只有文本时走文生视频，含 `first_frame` / `last_frame`
+    图片时走图生视频，只有一个 `draft_task`（`draft_task.id` 为 480p 样片的 `outputs[].id`）时走样片生正片；
+    模式细节、可选参数取值与计费见 `TaskBackend.yaml`。
 
     `type=inference` 会被本接口以 400 拒绝：推理任务由服务端接缝同步执行并直接落终态
     （见 `TaskType.yaml`），不走这条前端提交路径。

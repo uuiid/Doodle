@@ -324,6 +324,7 @@ void sqlite_storage::regs_all() {
       .add_column("apipy_key", &ai_studio::apipy_key_)
       .add_column("kmt_key", &ai_studio::kmt_key_)
       .add_column("sand_key", &ai_studio::sand_key_)
+      .add_column("kling_key", &ai_studio::kling_key_)
       .add_column("archived", &ai_studio::archived_);
 
   reg_table<ai_session>("ai_session")

@@ -32,6 +32,7 @@ properties:
             - image_url
             - video_url
             - audio_url
+            - draft_task
           description: 内容类型
         text:
           type: string
@@ -63,6 +64,15 @@ properties:
             url:
               type: string
               description: 音频地址；相对路径会补全为 `http://<服务器IP>:38192<路径>`
+        draft_task:
+          type: object
+          description: '`type=draft_task` 时的样片引用，仅 `kling` 后端使用（样片生正片）'
+          required:
+            - id
+          properties:
+            id:
+              type: string
+              description: 480p 样片任务查询响应中 `outputs[].id` 的 `draft_id`
 example:
   model: doubao-seedance-1-0-pro-250528
   resolution: 1080p

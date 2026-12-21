@@ -6,13 +6,15 @@ enum:
   - kmt_image
   - gemini_image
   - sand
+  - kling
 description: |
   seedance2 - 豆包/火山方舟 Seedance2 后端（异步任务轮询，按 completion_tokens 计费）,
   transfer_station - 中转站后端（Grsai，按模型积分计费，失败/违规按模型策略返还）,
   apipy_image - API易（apiyi.com）图片后端（同步单次调用，无 task_id，按响应 usage 计费）,
   kmt_image - 快米兔（52pay.com）图片中转站（异步任务，提交拿任务号后轮询 /v1/images/tasks/{id}，按模型点数一口价计费，失败与违规均不扣费）,
   gemini_image - 已下线，仅为存量任务兼容保留，不再提供创建入口,
-  sand - Sand.ai（api.sand.ai）视频后端（异步任务，提交拿 generation id 后轮询 /v2/generations/{id}，按输出秒数折算 token 计费）
+  sand - Sand.ai（api.sand.ai）视频后端（异步任务，提交拿 generation id 后轮询 /v2/generations/{id}，按输出秒数折算 token 计费）,
+  kling - 可灵（api-beijing.klingai.com）视频后端（仅接入 Kling 4.5 Preview，按模型与模式路由创建接口，轮询 GET /tasks?task_ids=，按输出秒数折算 token 计费）
 
   `apipy_image` 是**同步后端**：上游不返回异步 task id、也没有查询接口，一次
   `/v1/images/generations`（无参考图）或 `/v1/images/edits`（有参考图）调用会占用连接
@@ -59,3 +61,32 @@ description: |
   - `resolution` **只接受 `1080p`**（留空时也按 `1080p` 下发），其它取值提交即返回 400。
   - `ratio` 留空或传 `adaptive` 时由模型自行选择画幅，非空则必须是 `w:h` 形式。
   - `duration` 传 `0` 时转成上游的 `-1` 交给模型决定；否则必须是正整数秒。
+
+  `kling` 是**视频异步后端**，只支持 `type=video`，且仅接入模型 `kling-4.5-preview`：
+
+  - 鉴权为 `Authorization: Bearer <kling_key>`，域名为 `https://api-beijing.klingai.com`。
+  - 创建接口按模型与模式选路：文生视频 `POST /text-to-video/kling-4.5-preview`，
+    图生视频 `POST /image-to-video/kling-4.5-preview`，样片生正片 `POST /draft-to-video/kling-4.5-preview`。
+    成功（HTTP 200 且 `code=0` 且 `data.id` 非空）返回 `queued`；HTTP 429/5xx 或业务码
+    `1302/1303/5000–5002` 置 `need_retry`。
+  - 轮询统一为 `GET /tasks?task_ids=<id>`（响应的 `data` 是数组）：`submitted` → `queued`，
+    `processing` → `running`，`succeeded` → `succeeded`，其余 → `failed`。查询遇到非 200 或
+    `code != 0` 时保持原中间状态下一轮重查（原始错误写入 `data_response`），不触发重新提交；
+    只有 HTTP 200、`code=0` 且任务项 `status=failed` 才落终态失败；不支持取消（`cancel_task` 抛错）。
+  - `data_request` 与 `Seedance2TaskDataRequest.yaml` 同形（`model` + `content[]` + 可选 `resolution` /
+    `ratio` / `duration` / `watermark`），模式由 `content` 推导：
+    - 只有 `type=text`：文生视频。文本按顺序以换行拼接成 `prompt`；`ratio` 可选
+      `21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16 / adaptive`；`resolution` 可选 `480p` / `1080p`；
+      `duration` 可选 3–45 的整数秒；`watermark` 映射到 `options.watermark_info.enabled`。
+    - 含 `type=image_url` 且 `role=first_frame` / `last_frame`：图生视频。首帧必须有且仅有 1 张，
+      尾帧最多 1 张；文本转成 `contents[type=prompt]`（可缺省），图片按首帧、尾帧顺序转成
+      `contents[type=first_frame|last_frame]`，不填图片 `id`。图片相对路径会经公网签名 URL 转换，
+      绝对 URL 原样保留。不支持 `ratio`，其它角色或视频/音频内容返回 400。
+    - `content` 只有一个 `type=draft_task` 且 `draft_task.id` 非空：样片生正片，`draft_task.id`
+      即样片任务查询响应里 `outputs[].id`（480p 样片）的 `draft_id`。不接受文本/图片/`ratio`/`duration`，
+      `resolution` 只能留空或 `1080p`。
+  - 未传的可选字段不补默认值、不发送。`resolution` / `ratio` / `duration` / `watermark` 的非法取值返回 400，
+    未知模型在提交前返回 400。
+  - 计费按可灵官方 4.5 Preview 按秒单价（当前限时价：480p ¥0.3/秒、1080p ¥1.2/秒、样片生正片 1080p
+    ¥1.2/秒）折算 token（¥77 / 百万 token）；预扣按 1080p × 45 秒上限，成功时按查询响应
+    `usage.output_duration` 与任务分辨率结算，失败不扣费。`resolution` 留空时按 1080p 计费与授权。

@@ -12,6 +12,7 @@ target_sources(
         apipy_image_client.h
         kmt_image_client.h
         sand_client.h
+        kling_client.h
         url_sign.h
         PRIVATE
         work.cpp
@@ -25,5 +26,6 @@ target_sources(
         apipy_image_client.cpp
         kmt_image_client.cpp
         sand_client.cpp
+        kling_client.cpp
         url_sign.cpp
 )
