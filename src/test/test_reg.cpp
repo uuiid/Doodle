@@ -11,6 +11,7 @@
 #include "ai_client/test_kmt_image_client_route.h"
 #include "ai_client/test_sand_client_route.h"
 #include "ai_client/test_kling_client_route.h"
+#include "ai_client/test_pai_client_route.h"
 #include "sql/test_sql_shape.h"
 #include <doodle_lib/http_method/kitsu.h>
 
@@ -33,6 +34,7 @@ http_route_ptr create_test_route() {
   l_route->reg_c<test_kmt_image_client>();
   l_route->reg_c<test_sand_client>();
   l_route->reg_c<test_kling_client>();
+  l_route->reg_c<test_pai_client>();
   return l_route;
 }
 

@@ -7,6 +7,7 @@ enum:
   - gemini_image
   - sand
   - kling
+  - pai
 description: |
   seedance2 - 豆包/火山方舟 Seedance2 后端（异步任务轮询，按 completion_tokens 计费）,
   transfer_station - 中转站后端（Grsai，按模型积分计费，失败/违规按模型策略返还）,
@@ -14,7 +15,8 @@ description: |
   kmt_image - 快米兔（52pay.com）图片中转站（异步任务，提交拿任务号后轮询 /v1/images/tasks/{id}，按模型点数一口价计费，失败与违规均不扣费）,
   gemini_image - 已下线，仅为存量任务兼容保留，不再提供创建入口,
   sand - Sand.ai（api.sand.ai）视频后端（异步任务，提交拿 generation id 后轮询 /v2/generations/{id}，按输出秒数折算 token 计费）,
-  kling - 可灵（api-beijing.klingai.com）视频后端（仅接入 Kling 4.5 Preview，按模型与模式路由创建接口，轮询 GET /tasks?task_ids=，按输出秒数折算 token 计费）
+  kling - 可灵（api-beijing.klingai.com）视频后端（仅接入 Kling 4.5 Preview，按模型与模式路由创建接口，轮询 GET /tasks?task_ids=，按输出秒数折算 token 计费）,
+  pai - 拍我AI / PixVerse（app-api.pixverseai.cn）视频后端（支持文生视频、图生视频与视频模板，按查询响应 credits 折算 token 计费）
 
   `apipy_image` 是**同步后端**：上游不返回异步 task id、也没有查询接口，一次
   `/v1/images/generations`（无参考图）或 `/v1/images/edits`（有参考图）调用会占用连接
@@ -90,3 +92,39 @@ description: |
   - 计费按可灵官方 4.5 Preview 按秒单价（当前限时价：480p ¥0.3/秒、1080p ¥1.2/秒、样片生正片 1080p
     ¥1.2/秒）折算 token（¥77 / 百万 token）；预扣按 1080p × 45 秒上限，成功时按查询响应
     `usage.output_duration` 与任务分辨率结算，失败不扣费。`resolution` 留空时按 1080p 计费与授权。
+
+  `pai` 是**视频异步后端**，只支持 `type=video`，接入拍我AI / PixVerse 开放平台：
+
+  - 鉴权为请求头 `API-KEY: <pai_key>`，每个请求另带唯一 UUID 的 `Ai-trace-id`，域名为
+    `https://app-api.pixverseai.cn`。
+  - 创建接口按模式选路：文生视频 `POST /openapi/v2/video/text/generate`，图生视频 / 视频模板
+    `POST /openapi/v2/video/img/generate`。成功条件为 HTTP 200、`ErrCode=0` 且 `Resp.video_id`
+    非空，服务端将其转为字符串 `task_id` 并置 `queued`；HTTP 429/5xx 或 `ErrCode` 为
+    `500 / 500044 / 500069 / 701007 / 712008` 置 `need_retry`。
+  - 轮询统一为 `GET /openapi/v2/video/result/{video_id}`，解析 `Resp.status`：
+    `1` → `succeeded`，`9`、`5` → `queued`，`3`、`4`、`10` → `running`，`7` → `violation`，
+    `8` 或未知状态 → `failed`，`0` → `cancelled`。查询遇到非 200、`ErrCode != 0` 时保持原中间状态
+    下一轮重查（原始响应写入 `data_response`），不触发重新提交；成功但 `Resp.url` 为空时落 `failed`
+    且不扣费。不支持取消（`cancel_task` 抛错）。
+  - 模型支持 `v7` / `v6-max` / `c1` / `v6` / `v5.6` / `v5`，未知模型提交前返回 400。
+    `resolution` 映射上游 `quality`，必填：`v7` 支持 `480p / 720p / 1080p / 2k`，其余模型支持
+    `360p / 540p / 720p / 1080p`。`duration` 必填：`v7` 为 1–60 秒，`v6-max / c1 / v6` 为 1–15 秒，
+    `v5.6` 为 5 / 8 / 10 秒（1080p 不支持 10 秒），`v5` 为 5 / 8 秒；模板请求的时长与分辨率以模板为准，
+    仅校验正整数时长。`seed` 可选，范围 0–2147483647。`generate_audio` 映射
+    `generate_audio_switch`，`v5` 不支持开启；模板请求不支持开启。
+  - `data_request` 与 `Seedance2TaskDataRequest.yaml` 同形（`model` + `content[]` + 可选
+    `resolution` / `ratio` / `duration` / `generate_audio` / `seed` / `template_id`），模式由 `content` 推导：
+    - 只有 `type=text`：文生视频。文本按顺序以换行拼接成 `prompt`（必填）；`ratio` 必填并映射
+      `aspect_ratio`，`v7 / v6-max / c1 / v6` 支持 `16:9 / 9:16 / 4:3 / 3:4 / 1:1 / 2:3 / 3:2 / 21:9`，
+      `v5.6 / v5` 支持 `16:9 / 9:16 / 4:3 / 3:4 / 1:1`。
+    - 含 `type=image_url`：图生视频 / 视频模板。只接受文本与图片内容，图片按 `content` 顺序收集并统一作为
+      公网签名的 `img_url`（单图）或 `img_urls`（多图）提交，不发送 `aspect_ratio`；非模板请求仅允许 1 张图，
+      且除 `v7` 外提示词必填。`template_id` 可选，传入后允许单图或多图且提示词可省略；`v7` / `v6-max`
+      不支持模板，`template_id` 必须大于 0。`content` 中的 `type=video_url` / `audio_url` / `draft_task`
+      返回 400。
+  - 未传的可选字段不补默认值、不发送；`resolution` / `ratio` / `duration` / `seed` / `template_id` 的非法
+    取值与未知模型返回 400。
+  - 计费按拍我AI 标准刊例 ¥1.32 / 45 credits 折算人民币后换算 token（¥77 / 百万 token）：
+    `tokens = Resp.credits × 1.32 ÷ 45 ÷ 77 × 1,000,000`。成功时取查询响应 `Resp.credits` 结算，
+    缺失或无效时按任务预扣 `completion_tokens` 结算；失败 / 违规 / 取消不扣费。默认预扣按
+    `v7` 2K × 60 秒 = 3600 credits 上限（1371429 token）。

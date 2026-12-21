@@ -1,6 +1,7 @@
 type: object
 description: |
   Seedance2（火山方舟）请求体，原样透传给 `POST /api/v3/contents/generations/tasks`。
+  各视频后端复用同一请求体结构，按 `backend` 转换为对应上游协议；`pai` 额外使用 `template_id` / `seed`。
   服务端会读取 `model`、`resolution` 做剧集授权校验，并把 `content` 中 `type=text` 的文本拼接到 `text_prompt`。
   `content` 中的相对路径素材地址会被补全为 `http://<服务器IP>:38192<路径>`。
   `model` 或 `resolution` 缺失时返回 400；该「模型 + 分辨率」组合未在剧集授权列表内时返回 401。
@@ -17,6 +18,15 @@ properties:
     type: string
     description: 分辨率，必须在该剧集已授权的「模型 + 分辨率」组合内
     example: 1080p
+  template_id:
+    type: integer
+    format: int64
+    description: '视频模板 ID，仅 `pai` 后端使用；模板列表接口返回的 `template_id`'
+    example: 10001
+  seed:
+    type: integer
+    description: '随机种子，仅 `pai` 后端使用；范围 0–2147483647，0 表示随机'
+    example: 0
   content:
     type: array
     description: 输入内容列表

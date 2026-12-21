@@ -14,6 +14,7 @@ enum class DOODLE_CORE_API task_backend {
   kmt_image,
   sand,
   kling,
+  pai,
 };
 DOODLE_JSON_SERIALIZE_ENUM_STRICT(
     task_backend,
@@ -23,7 +24,8 @@ DOODLE_JSON_SERIALIZE_ENUM_STRICT(
      {task_backend::gemini_image, "gemini_image"},
      {task_backend::kmt_image, "kmt_image"},
      {task_backend::sand, "sand"},
-     {task_backend::kling, "kling"}}
+     {task_backend::kling, "kling"},
+     {task_backend::pai, "pai"}}
 );
 
 }  // namespace doodle::seedance2

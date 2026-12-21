@@ -112,6 +112,8 @@ struct DOODLE_CORE_API video_request_t {
   std::optional<bool> generate_audio_;
   std::optional<bool> watermark_;
   std::optional<bool> draft_;
+  std::optional<std::int32_t> seed_;
+  std::optional<std::int64_t> template_id_;
 
   [[nodiscard]] std::vector<std::string> text_items() const {
     std::vector<std::string> l_result{};
@@ -145,6 +147,8 @@ struct DOODLE_CORE_API video_request_t {
     if (p.generate_audio_) j["generate_audio"] = *p.generate_audio_;
     if (p.watermark_) j["watermark"] = *p.watermark_;
     if (p.draft_) j["draft"] = *p.draft_;
+    if (p.seed_) j["seed"] = *p.seed_;
+    if (p.template_id_) j["template_id"] = *p.template_id_;
   }
 
   friend void from_json(const nlohmann::json& j, video_request_t& p) {
@@ -164,6 +168,8 @@ struct DOODLE_CORE_API video_request_t {
     if (j.contains("generate_audio")) p.generate_audio_ = j.at("generate_audio").get<bool>();
     if (j.contains("watermark")) p.watermark_ = j.at("watermark").get<bool>();
     if (j.contains("draft")) p.draft_ = j.at("draft").get<bool>();
+    if (j.contains("seed")) p.seed_ = j.at("seed").get<std::int32_t>();
+    if (j.contains("template_id")) p.template_id_ = j.at("template_id").get<std::int64_t>();
   }
 };
 

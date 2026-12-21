@@ -17,6 +17,7 @@ struct DOODLE_CORE_API ai_studio {
   std::string kmt_key_;
   std::string sand_key_;
   std::string kling_key_;
+  std::string pai_key_;
 
   bool archived_;
 
@@ -31,6 +32,7 @@ struct DOODLE_CORE_API ai_studio {
         std::pair{"kmt_key", &ai_studio::kmt_key_},                            //
         std::pair{"sand_key", &ai_studio::sand_key_},                          //
         std::pair{"kling_key", &ai_studio::kling_key_},                        //
+        std::pair{"pai_key", &ai_studio::pai_key_},                            //
     };
   }
 
@@ -52,6 +54,7 @@ struct DOODLE_CORE_API ai_studio {
     if (j.contains("kmt_key")) j.at("kmt_key").get_to(p.kmt_key_);
     if (j.contains("sand_key")) j.at("sand_key").get_to(p.sand_key_);
     if (j.contains("kling_key")) j.at("kling_key").get_to(p.kling_key_);
+    if (j.contains("pai_key")) j.at("pai_key").get_to(p.pai_key_);
   }
 };
 }  // namespace doodle

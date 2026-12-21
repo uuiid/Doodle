@@ -1,7 +1,7 @@
 type: object
 description: |
   AI 工作室。响应中不包含 `seedance2_key` / `transfer_station_key` / `apipy_key` / `kmt_key` /
-  `sand_key` / `kling_key`，密钥仅在写入时提交，不会回读。
+  `sand_key` / `kling_key` / `pai_key`，密钥仅在写入时提交，不会回读。
 properties:
   id:
     type: string

@@ -13,6 +13,7 @@ target_sources(
         kmt_image_client.h
         sand_client.h
         kling_client.h
+        pai_client.h
         url_sign.h
         PRIVATE
         work.cpp
@@ -27,5 +28,6 @@ target_sources(
         kmt_image_client.cpp
         sand_client.cpp
         kling_client.cpp
+        pai_client.cpp
         url_sign.cpp
 )
