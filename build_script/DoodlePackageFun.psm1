@@ -182,8 +182,8 @@ function Initialize-Doodle {
         if (-not (Test-Path "$DoodleBuildRoot\pdb\$DoodleVersion\")) {
             New-Item -Path "$DoodleBuildRoot\pdb\$DoodleVersion\" -ItemType Directory
         }
-        Copy-Item -Path "$DoodleBuildRoot\Ninja_release\bin\*.pdb" -Destination "$DoodleBuildRoot\pdb\$DoodleVersion\" -Force
-        Copy-Item -Path "$DoodleBuildRoot\Ninja_release\bin\*.exe" -Destination "$DoodleBuildRoot\pdb\$DoodleVersion\" -Force
+        Copy-Item -Path "$DoodleBuildRoot\master\Ninja_release\bin\*.pdb" -Destination "$DoodleBuildRoot\pdb\$DoodleVersion\" -Force
+        Copy-Item -Path "$DoodleBuildRoot\master\Ninja_release\bin\*.exe" -Destination "$DoodleBuildRoot\pdb\$DoodleVersion\" -Force
     }
     Write-Host "开始复制文件"
     Write-Host "robocopy 日志 $DoodleLogPath"
@@ -260,33 +260,6 @@ function Initialize-Doodle {
     else {
         Expand-Archive -Path $holidayFiles[-1].FullName -DestinationPath $DoodleTimePath -Force
     }
-    Add-Compensatory -Path "$DoodleTimePath\2025.json" @(
-        [System.Management.Automation.PSObject]@{
-            name     = "公司年假补班"
-            date     = "2025-01-11"
-            isOffDay = $false
-        },
-        [System.Management.Automation.PSObject]@{
-            name     = "公司放假"
-            date     = "2025-01-26"
-            isOffDay = $true
-        },
-        [System.Management.Automation.PSObject]@{
-            name     = "公司放假"
-            date     = "2025-01-27"
-            isOffDay = $true
-        },
-        [System.Management.Automation.PSObject]@{
-            name     = "公司放假"
-            date     = "2025-02-05"
-            isOffDay = $true
-        },
-        [System.Management.Automation.PSObject]@{
-            name     = "公司年假补班"
-            date     = "2025-12-28"
-            isOffDay = $false
-        }
-    )
     Add-Compensatory -Path "$DoodleTimePath\2026.json" @(
         [System.Management.Automation.PSObject]@{
             name     = "公司年假补班"
@@ -311,6 +284,38 @@ function Initialize-Doodle {
         [System.Management.Automation.PSObject]@{
             name     = "公司放假"
             date     = "2026-02-24"
+            isOffDay = $true
+        },
+        [System.Management.Automation.PSObject]@{
+            name     = "公司年假补班"
+            date     = "2026-12-27"
+            isOffDay = $false
+        }
+    )
+    Add-Compensatory -Path "$DoodleTimePath\2027.json" @(
+        [System.Management.Automation.PSObject]@{
+            name     = "公司年假补班"
+            date     = "2026-01-16"
+            isOffDay = $false
+        }, 
+        [System.Management.Automation.PSObject]@{
+            name     = "公司年假补班"
+            date     = "2026-02-20"
+            isOffDay = $false
+        }
+        [System.Management.Automation.PSObject]@{
+            name     = "公司放假"
+            date     = "2026-02-03"
+            isOffDay = $true
+        },
+        [System.Management.Automation.PSObject]@{
+            name     = "公司放假"
+            date     = "2026-02-04"
+            isOffDay = $true
+        },
+        [System.Management.Automation.PSObject]@{
+            name     = "公司放假"
+            date     = "2026-02-14"
             isOffDay = $true
         }
     )
