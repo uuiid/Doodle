@@ -85,3 +85,13 @@ if (-not ($Backup -or $Copy)) {
 
 if ($Backup) { Invoke-ServerBackup }
 if ($Copy) { Copy-LatestDatabase }
+Import-Module -Name $PSScriptRoot\DbUpgrade.psm1 -Force
+
+$Arguments = @{
+    UpgradeRoot  = (Convert-Path "$PSScriptRoot\..\script\sql_upgrade")
+    DatabasePath = (Convert-Path "E:\build\kitsu_new.db")
+    SqliteExe    = (Convert-Path "E:\build\sqlite3.exe")
+    SkipBackup   = $true
+}
+$Result = Invoke-DatabaseUpgrade @Arguments
+Write-Host "版本 $($Result.From) -> $($Result.To)"
