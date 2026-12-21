@@ -132,6 +132,17 @@ void sqlite_storage::regs_all() {
       )
       .add_foreign_key(
           &seedance2::task::ai_light_session_id_, &ai_light::ai_light_session::uuid_id_, foreign_key_action::set_null
+      )
+      .add_index(
+          create_index<seedance2::task>().on(&seedance2::task::status_, &seedance2::task::created_at_)
+      )
+      .add_index(
+          create_index<seedance2::task>()
+              .on(
+                  &seedance2::task::status_, &seedance2::task::model_name_, &seedance2::task::backend_,
+                  &seedance2::task::completion_tokens_, &seedance2::task::subproject_id_,
+                  &seedance2::task::ai_generate_entity_id_, &seedance2::task::uuid_id_
+              )
       );
 
   reg_table<seedance2::task_similarity>("seedance2_task_similarity")

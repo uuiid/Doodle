@@ -628,12 +628,15 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task_instance, get) {
 
 struct seedance2_task_sum_result {
   std::optional<std::int64_t> completion_tokens_sum_{0};
+  std::int64_t task_count_{0};
   std::string model_name_;
   sd2::task_backend backend_;
   explicit seedance2_task_sum_result(
-      std::optional<std::int64_t> completion_tokens_sum, std::string model_name, sd2::task_backend backend
+      std::optional<std::int64_t> completion_tokens_sum, std::int64_t task_count, std::string model_name,
+      sd2::task_backend backend
   )
       : completion_tokens_sum_(std::move(completion_tokens_sum)),
+        task_count_(task_count),
         model_name_(std::move(model_name)),
         backend_(backend) {}
   // to_json
@@ -683,18 +686,14 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task, get) {
           .order_by(&sd2::task::created_at_, false);
   auto l_query_sum =
       select(l_sql)
-          .columns(sum(&sd2::task::completion_tokens_), &sd2::task::model_name_, &sd2::task::backend_)
+          .columns(
+              sum(&sd2::task::completion_tokens_), count(&sd2::task::uuid_id_), &sd2::task::model_name_,
+              &sd2::task::backend_
+          )
           .from<sd2::task>()
           .join<sd2::subproject>(c(&sd2::task::subproject_id_) == c(&sd2::subproject::uuid_id_))
           .join<sd2::ai_generate_entity>(c(&sd2::task::ai_generate_entity_id_) == c(&sd2::ai_generate_entity::uuid_id_))
           .group_by(&sd2::task::model_name_, &sd2::task::backend_);
-  auto l_query_count = select(l_sql)
-                           .columns(count(&sd2::task::uuid_id_))
-                           .from<sd2::task>()
-                           .join<sd2::subproject>(c(&sd2::task::subproject_id_) == c(&sd2::subproject::uuid_id_))
-                           .join<sd2::ai_generate_entity>(
-                               c(&sd2::task::ai_generate_entity_id_) == c(&sd2::ai_generate_entity::uuid_id_)
-                           );
   if (!person_.is_manager()) {
     auto l_link_entity = c(&sd2::task::ai_generate_entity_id_) == c(&sd2::ai_generate_entity::uuid_id_);
     auto l_accessible_subproject =
@@ -705,37 +704,28 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task, get) {
                     .where(c(&sd2::subproject_person_link::person_id_) == person_.person_.uuid_id_)) &&
         !c(&sd2::task::archived_);
     l_query.where(l_accessible_subproject && l_link_entity),
-        l_query_sum.where(l_accessible_subproject && l_link_entity),
-        l_query_count.where(l_accessible_subproject && l_link_entity);
+        l_query_sum.where(l_accessible_subproject && l_link_entity);
   }
   if (l_status)
-    l_query.where(c(&sd2::task::status_) == *l_status), l_query_sum.where(c(&sd2::task::status_) == *l_status),
-        l_query_count.where(c(&sd2::task::status_) == *l_status);
+    l_query.where(c(&sd2::task::status_) == *l_status), l_query_sum.where(c(&sd2::task::status_) == *l_status);
   if (l_task_type)
-    l_query.where(c(&sd2::task::type_) == *l_task_type), l_query_sum.where(c(&sd2::task::type_) == *l_task_type),
-        l_query_count.where(c(&sd2::task::type_) == *l_task_type);
+    l_query.where(c(&sd2::task::type_) == *l_task_type), l_query_sum.where(c(&sd2::task::type_) == *l_task_type);
   if (l_backend)
-    l_query.where(c(&sd2::task::backend_) == *l_backend), l_query_sum.where(c(&sd2::task::backend_) == *l_backend),
-        l_query_count.where(c(&sd2::task::backend_) == *l_backend);
+    l_query.where(c(&sd2::task::backend_) == *l_backend), l_query_sum.where(c(&sd2::task::backend_) == *l_backend);
   if (!l_project.is_nil())
     l_query.where(c(&sd2::subproject::project_id_) == l_project),
-        l_query_sum.where(c(&sd2::subproject::project_id_) == l_project),
-        l_query_count.where(c(&sd2::subproject::project_id_) == l_project);
+        l_query_sum.where(c(&sd2::subproject::project_id_) == l_project);
   if (!l_user_id.is_nil())
-    l_query.where(c(&sd2::task::user_id_) == l_user_id), l_query_sum.where(c(&sd2::task::user_id_) == l_user_id),
-        l_query_count.where(c(&sd2::task::user_id_) == l_user_id);
+    l_query.where(c(&sd2::task::user_id_) == l_user_id), l_query_sum.where(c(&sd2::task::user_id_) == l_user_id);
   if (l_time_beg)
     l_query.where(c(&sd2::task::created_at_) >= *l_time_beg),
-        l_query_sum.where(c(&sd2::task::created_at_) >= *l_time_beg),
-        l_query_count.where(c(&sd2::task::created_at_) >= *l_time_beg);
+        l_query_sum.where(c(&sd2::task::created_at_) >= *l_time_beg);
   if (l_time_end)
     l_query.where(c(&sd2::task::created_at_) <= *l_time_end),
-        l_query_sum.where(c(&sd2::task::created_at_) <= *l_time_end),
-        l_query_count.where(c(&sd2::task::created_at_) <= *l_time_end);
+        l_query_sum.where(c(&sd2::task::created_at_) <= *l_time_end);
   if (!l_episode.is_nil())
     l_query.where(c(&sd2::ai_generate_entity::ai_episode_id_) == l_episode),
-        l_query_sum.where(c(&sd2::ai_generate_entity::ai_episode_id_) == l_episode),
-        l_query_count.where(c(&sd2::ai_generate_entity::ai_episode_id_) == l_episode);
+        l_query_sum.where(c(&sd2::ai_generate_entity::ai_episode_id_) == l_episode);
   if (!l_department.is_nil())
     l_query.where(c(&sd2::task::uuid_id_)
                       .in(select(l_sql)
@@ -750,10 +740,14 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task, get) {
                                   .columns(&person_department_link::person_id_)
                                   .where(c(&person_department_link::department_id_) == l_department)));
 
+  auto l_sum     = l_query_sum().to_vector<seedance2_task_sum_result>();
+  std::int64_t l_count{};
+  for (const auto& l_item : l_sum) l_count += l_item.task_count_;
+
   nlohmann::json l_json;
   l_json["data"]  = l_query.limit(l_size).offset(l_offset)().to_vector();
-  l_json["count"] = l_query_count().to_single();
-  l_json["sum"]   = l_query_sum().to_vector<seedance2_task_sum_result>();
+  l_json["count"] = l_count;
+  l_json["sum"]   = std::move(l_sum);
 
   co_return std::make_unique<http_body_json_t>(l_json);
 }
