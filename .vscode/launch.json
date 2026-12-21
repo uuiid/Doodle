@@ -19,7 +19,6 @@
             "cwd": "${workspaceFolder}/../build/${command:dshSel.getBranchName}/Ninja_debug/bin",
             "visualizerFile": "${workspaceFolder}/stl.natvis",
             "presentation": {
-                "hidden": true,
                 "group": "main",
                 "order": 1
             }
@@ -59,7 +58,6 @@
             "cwd": "${workspaceFolder}/../build/${command:dshSel.getBranchName}/Ninja_debug/bin",
             "visualizerFile": "${workspaceFolder}/stl.natvis",
             "presentation": {
-                "hidden": true,
                 "group": "main",
                 "order": 1
             }
@@ -170,55 +168,6 @@
                     "value": "content.options[__itemIdx__]"
                 },
                 "debug": true
-            }
-        }
-    ],
-    "compounds": [
-        {
-            "name": "Doodle_sercer/test",
-            "configurations": [
-                "Doodle_debug",
-                "debug_test"
-            ],
-            "presentation": {
-                "hidden": false,
-                "group": "test",
-                "order": 1
-            }
-        },
-        {
-            "name": "Doodle_sercer/local",
-            "configurations": [
-                "Doodle_debug",
-                "Doodle_debug_local"
-            ],
-            "presentation": {
-                "hidden": false,
-                "group": "main",
-                "order": 1
-            }
-        },
-        {
-            "name": "only server",
-            "configurations": [
-                "Doodle_debug"
-            ],
-            // "preLaunchTask": "cmake build",
-            "presentation": {
-                "hidden": false,
-                "group": "main",
-                "order": 1
-            }
-        },
-        {
-            "name": "only local",
-            "configurations": [
-                "Doodle_debug_local"
-            ],
-            "presentation": {
-                "hidden": false,
-                "group": "main",
-                "order": 1
             }
         }
     ]
