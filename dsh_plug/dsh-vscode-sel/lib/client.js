@@ -202,16 +202,14 @@ window.__ModuleLoader__.load({ id: 'dsh-vscode-sel', factory: () => {
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisibility)
 
-    var timer = window.setInterval(pull, 5000)
-
     globalThis.__dshVscodeSel__ = {
-      /** Pull now instead of waiting for the next focus or timer tick. */
+      /** Pull now instead of waiting for the next focus or visibility change. */
       pull: pull,
-      /** Turn the background timer off when something else drives insertion. */
+      /** Turn automatic pulls off when something else drives insertion. */
       disable: function () {
         globalThis.__DSH_VSCODE_SEL_DISABLED__ = true
       },
-      /** Re-enable the timer after a disable. */
+      /** Re-enable automatic pulls after a disable. */
       enable: function () {
         globalThis.__DSH_VSCODE_SEL_DISABLED__ = false
       }
@@ -220,7 +218,6 @@ window.__ModuleLoader__.load({ id: 'dsh-vscode-sel', factory: () => {
     return function () {
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisibility)
-      window.clearInterval(timer)
       delete globalThis.__dshVscodeSel__
     }
   }
