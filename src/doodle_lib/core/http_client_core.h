@@ -126,7 +126,9 @@ class http_stream_base {
       server_port_ = "80";
     scheme_id_          = l_url.scheme_id();
 
-    server_ip_and_port_ = server_ip_ + ":" + server_port_;
+    const bool l_is_default_port =
+        (l_url.scheme() == "https" && server_port_ == "443") || (l_url.scheme() == "http" && server_port_ == "80");
+    server_ip_and_port_ = l_is_default_port ? server_ip_ : server_ip_ + ":" + server_port_;
   };
   bool is_timeout() {
     auto l_now = chrono::sys_time_pos::clock::now();
