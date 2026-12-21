@@ -69,7 +69,7 @@ set status='failed',
     completion_tokens=0
 where status == 'preparing';
 "@
-
+# or status == 'queued' or status == 'running'
 
   $version = Invoke-SqliteQuery -DataSource $DataDestination -Query "pragma user_version;"
   Write-Host "当前数据库版本为 $($version[0].user_version)"
