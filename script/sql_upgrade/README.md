@@ -47,3 +47,4 @@
 | `sql_upgrade_40.sql` | `ai_studio` 增加 `sand_key` 列（Sand.ai 平台密钥） |
 | `sql_upgrade_41.sql` | 新增 `ai_session` 表及其 `entity_id` 索引 |
 | `sql_upgrade_42.sql` | `seedance2_task_2` 新增分页索引 `(status, created_at)` 与聚合覆盖索引 `(status, model_name, backend, completion_tokens, subproject_id, ai_generate_entity_id, uuid_id)` |
+| `sql_upgrade_43.sql` | `ai_studio` 增加 `kling_key`（可灵平台密钥）与 `pai_key`（拍我AI / PixVerse 平台密钥）两列 |
