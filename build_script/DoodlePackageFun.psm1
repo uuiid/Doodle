@@ -178,12 +178,13 @@ function Initialize-Doodle {
         throw "Build failed with exit code $($NpmResult.ExitCode)"
     }
     if ($BackupPdb) {
-        Write-Host "开始备份 PDB 文件 和 EXE 文件"
+        Write-Host "开始备份 PDB 文件、EXE 文件和配套 DLL"
         if (-not (Test-Path "$DoodleBuildRoot\pdb\$DoodleVersion\")) {
             New-Item -Path "$DoodleBuildRoot\pdb\$DoodleVersion\" -ItemType Directory
         }
         Copy-Item -Path "$DoodleBuildRoot\master\Ninja_release\bin\*.pdb" -Destination "$DoodleBuildRoot\pdb\$DoodleVersion\" -Force
         Copy-Item -Path "$DoodleBuildRoot\master\Ninja_release\bin\*.exe" -Destination "$DoodleBuildRoot\pdb\$DoodleVersion\" -Force
+        Copy-Item -Path "$DoodleBuildRoot\master\Ninja_release\bin\doodle_lib.dll" -Destination "$DoodleBuildRoot\pdb\$DoodleVersion\" -Force
     }
     Write-Host "开始复制文件"
     Write-Host "robocopy 日志 $DoodleLogPath"

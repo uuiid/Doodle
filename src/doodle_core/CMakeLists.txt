@@ -77,6 +77,7 @@ target_compile_options(doodle_core
         PRIVATE
         $<$<CXX_COMPILER_ID:MSVC>:/MP>
         $<$<CXX_COMPILER_ID:MSVC>:/bigobj>
+        "$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<CONFIG:RELEASE>>:/Zi>"
 )
 set_target_properties(doodle_core
         PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)

@@ -132,6 +132,19 @@ target_include_directories(doodle_lib
         ${PROJECT_SOURCE_DIR}/src
 )
 
+target_compile_options(
+        doodle_lib
+        PRIVATE
+        "$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<CONFIG:RELEASE>>:/Zi>"
+)
+target_link_options(
+        doodle_lib
+        PRIVATE
+        "$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<CONFIG:RELEASE>>:/DEBUG>"
+        "$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<CONFIG:RELEASE>>:/OPT:REF>"
+        "$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<CONFIG:RELEASE>>:/OPT:ICF>"
+)
+
 install(TARGETS doodle_lib
         RUNTIME_DEPENDENCIES
         DIRECTORIES
