@@ -323,10 +323,6 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kmt_image_client::quer
   }
 
   l_result.data_response_ = std::get<nlohmann::json>(l_res.body_);
-  DOODLE_CHICK(
-      l_res.result_ == boost::beast::http::status::ok, "kmt query_task error: HTTP {} body {}", l_res.result_,
-      l_result.data_response_.dump()
-  );
   l_result.task_id_       = in_task.task_id_;
   auto l_req_body         = in_task.data_request_.get<doodle::seedance2::transfer_station_request_t>();
 
