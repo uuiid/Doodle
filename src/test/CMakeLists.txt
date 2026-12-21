@@ -20,6 +20,8 @@ add_executable(
         ai_client/test_kmt_image_client.cpp
         ai_client/test_sand_request_sender.cpp
         ai_client/test_sand_client.cpp
+        ai_client/test_kling_request_sender.cpp
+        ai_client/test_kling_client.cpp
         ${PROJECT_SOURCE_DIR}/src/DoodleExe.manifest
         ${PROJECT_SOURCE_DIR}/src/icon.ico
         ${PROJECT_SOURCE_DIR}/src/win_exe.rc
