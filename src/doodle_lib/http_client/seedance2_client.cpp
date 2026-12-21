@@ -33,6 +33,7 @@ constexpr std::size_t k_max_reference_video{10};
 constexpr std::size_t k_max_reference_audio{10};
 constexpr std::int32_t k_min_duration{4};
 constexpr std::int32_t k_max_duration{30};
+constexpr std::int32_t k_auto_duration{-1};
 
 constexpr std::string_view k_supported_resolutions[]{"480p", "720p", "1080p", "4k"};
 constexpr std::string_view k_supported_ratios[]{"16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"};
@@ -115,8 +116,10 @@ ai_client_base::request_info_t seedance2_client::collect_request_info(const nloh
   );
   if (l_req.duration_) {
     DOODLE_CHICK_HTTP(
-        l_req.duration_ >= k_min_duration && l_req.duration_ <= k_max_duration, bad_request,
-        "时长必须在 [{}, {}] 秒内, 收到 {}", k_min_duration, k_max_duration, *l_req.duration_
+        *l_req.duration_ == k_auto_duration ||
+            (*l_req.duration_ >= k_min_duration && *l_req.duration_ <= k_max_duration),
+        bad_request, "时长必须为 {} 或在 [{}, {}] 秒内, 收到 {}", k_auto_duration, k_min_duration, k_max_duration,
+        *l_req.duration_
     );
   }
   return l_info;
