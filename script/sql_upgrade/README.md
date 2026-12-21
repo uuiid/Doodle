@@ -45,3 +45,5 @@
 | `sql_upgrade_38.sql` | 空文件：38 → 39 的迁移已在生产环境执行过 |
 | `sql_upgrade_39.sql` | `seedance2_ai_category` 增加层级：`parent_id` / `order` 两列与自引用外键；老数据整表清空（先把 `seedance2_ai_generate_entity.ai_category_id` 置空） |
 | `sql_upgrade_40.sql` | `ai_studio` 增加 `sand_key` 列（Sand.ai 平台密钥） |
+| `sql_upgrade_41.sql` | 新增 `ai_session` 表及其 `entity_id` 索引 |
+| `sql_upgrade_42.sql` | `seedance2_task_2` 新增分页索引 `(status, created_at)` 与聚合覆盖索引 `(status, model_name, backend, completion_tokens, subproject_id, ai_generate_entity_id, uuid_id)` |
