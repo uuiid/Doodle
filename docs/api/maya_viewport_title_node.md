@@ -47,7 +47,7 @@ cmds.connectAttr("perspShape.focalLength", node + ".camera_focal_length", force=
 连接后：
 
 - 焦距实时读取自所连接相机的 `focalLength`；
-- 相机名称取自该连接源属性所属节点的名称（例如 `perspShape`）。
+- 相机名称取自该连接源属性所属节点的父变换节点名称（例如连接 `perspShape.focalLength` 时显示 `persp`）。
 
 覆盖文件名和制作人：
 
@@ -87,7 +87,7 @@ cmds.setAttr(node + ".producer", "张三", type="string")
 | --- | --- | --- |
 | `文件名: ...` | `file_name_override`；为空时取 `MFileIO::currentFile()` 的文件名（去掉目录，保留扩展名） | 当前场景未保存、文件名为空时显示 `untitled` |
 | `制作人: ...` | `producer` | 属性为空时显示 `未知` |
-| `相机名称: ...` | `camera_focal_length` 连接源 `MPlug::source()` 所属节点的名称 | 未连接或取不到时显示 `未知` |
+| `相机名称: ...` | `camera_focal_length` 连接源 `MPlug::source()` 所属节点的父变换节点名称 | 未连接或取不到时显示 `未知` |
 | `焦距: ...` | `camera_focal_length` 的数值 | 数值为 `0`（绝对值小于 `1e-9`）时显示 `未知`；不显示单位 |
 | `帧: <开始> - <结束>   当前: <当前>   帧速率: <帧率>` | 开始帧、结束帧、当前帧由 `MAnimControl::minTime()` / `maxTime()` / `currentTime()` 按 Maya 当前时间单位实时读取；帧速率由 `MTime::uiUnit()` 枚举直接转换 | 无法识别的帧率单位显示 `未知` |
 | `日期: YYYY/MM/DD` | 本机当前日期（`std::chrono::system_clock` + 本地时间） | 无 |
@@ -98,7 +98,8 @@ cmds.setAttr(node + ".producer", "张三", type="string")
 
 1. 通过 `MPlug::asDouble()` 读取焦距数值；
 2. 通过 `MPlug::source()` 取连接源属性；
-3. 通过连接源属性所属节点的 `MFnDependencyNode::name()` 获取相机名称。
+3. 取连接源属性所属节点的父变换节点；
+4. 通过父变换节点的 `MFnDependencyNode::name()` 获取相机名称。
 
 只连接焦距属性即可，不需要额外的相机名称属性。未连接时焦距按属性自身值显示（默认 `0` 显示 `未知`），相机名称显示 `未知`。若手动设置非零焦距但没有连接，焦距显示该数值，相机名称仍为 `未知`。
 

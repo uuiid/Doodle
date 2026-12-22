@@ -10,6 +10,7 @@
 #include <fmt/format.h>
 #include <maya/MAnimControl.h>
 #include <maya/MFileIO.h>
+#include <maya/MFnDagNode.h>
 #include <maya/MFnDependencyNode.h>
 #include <maya/MFrameContext.h>
 #include <maya/MPlug.h>
@@ -201,7 +202,15 @@ focal_length_info_t read_focal_length(const MFnDependencyNode& in_node) {
   if (!l_status || l_source_node.isNull()) {
     return l_result;
   }
-  MFnDependencyNode l_source_fn{l_source_node, &l_status};
+  MFnDagNode l_source_dag{l_source_node, &l_status};
+  if (!l_status) {
+    return l_result;
+  }
+  const MObject l_parent_node = l_source_dag.parent(0, &l_status);
+  if (!l_status || l_parent_node.isNull()) {
+    return l_result;
+  }
+  MFnDependencyNode l_source_fn{l_parent_node, &l_status};
   if (!l_status) {
     return l_result;
   }
