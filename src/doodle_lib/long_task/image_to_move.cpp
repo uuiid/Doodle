@@ -23,6 +23,33 @@
 
 namespace doodle {
 namespace detail {
+void from_json(const nlohmann::json& in_json, subtitle_info& out_obj) {
+  const auto& l_text = in_json.at("text");
+  if (l_text.is_string()) {
+    out_obj.text_ = l_text.get<std::string>();
+  } else if (l_text.is_array() && l_text.size() == 2 && l_text.at(0).is_number_integer() &&
+             l_text.at(1).is_number_integer()) {
+    out_obj.text_ = std::pair{l_text.at(0).get<std::int32_t>(), l_text.at(1).get<std::int32_t>()};
+  } else {
+    throw_exception(doodle_error{"subtitle.text 必须是字符串或 [start_frame, end_frame]"});
+  }
+  if (in_json.contains("position")) in_json.at("position").get_to(out_obj.position_);
+}
+
+void to_json(nlohmann::json& in_json, const subtitle_info& in_obj) {
+  std::visit(
+      [&in_json](const auto& in_text) {
+        using text_type = std::decay_t<decltype(in_text)>;
+        if constexpr (std::is_same_v<text_type, std::string>)
+          in_json["text"] = in_text;
+        else
+          in_json["text"] = nlohmann::json::array({in_text.first, in_text.second});
+      },
+      in_obj.text_
+  );
+  in_json["position"] = in_obj.position_;
+}
+
 namespace {
 // 计算baseline大小
 void watermark_add_image(cv::Mat& in_image, const std::vector<::doodle::movie::image_watermark>& in_watermark) {
@@ -192,7 +219,122 @@ void image_to_move::create_out_path(
 }
 
 boost::asio::awaitable<void> image_to_move::run() {
-  create_move(out_path_, logger_ptr_, vector_, image_size_);
+  auto l_vector = movie::image_attr::make_default_attr(vector_);
+  std::sort(l_vector.begin(), l_vector.end());
+  logger_ptr_->info("开始创建视频 {}", out_path_);
+  logger_ptr_->info("获得图片路径 {}", l_vector.front().path_attr.parent_path());
+
+  if (FSys::exists(out_path_)) {
+    FSys::remove(out_path_);
+  }
+  auto l_size = image_size_;
+  if (l_size.width <= 0 || l_size.height <= 0) {
+    cv::Mat l_image = cv::imread(l_vector.front().path_attr.generic_string());
+    if (l_image.empty())
+      throw_exception(doodle_error{fmt::format("{} 图片读取失败 无法获取图片尺寸", l_vector.front().path_attr)});
+    SPDLOG_LOGGER_INFO(logger_ptr_, "未指定输出尺寸，使用第一张图片尺寸 {}x{}", l_image.cols, l_image.rows);
+    l_size = get_image_size(l_image);
+  }
+  const cv::Size k_size{l_size.width, l_size.height};
+  auto video = cv::VideoWriter{
+      out_path_.generic_string(), cv::VideoWriter::fourcc('a', 'v', 'c', '1'), 25.0, k_size
+  };
+  video.set(cv::VIDEOWRITER_PROP_QUALITY, 100);
+  auto k_image           = cv::Mat{};
+  const auto& k_size_len = l_vector.size();
+  auto l_gamma           = create_gamma_LUT_table(l_vector.empty() ? 1.0 : l_vector.front().gamma_t);
+
+  cv::Ptr<cv::freetype::FreeType2> l_ft2{};
+  std::int32_t l_font_height = 0;
+  std::int32_t l_margin      = 0;
+  std::int32_t l_outline     = 0;
+  if (subtitle_) {
+    l_ft2 = cv::freetype::createFreeType2();
+    l_ft2->loadFontData(std::string{doodle_config::font_default}, 0);
+    l_font_height = std::max(16, k_size.height / 20);
+    l_margin      = std::max(12, k_size.height / 40);
+    l_outline     = std::max(1, l_font_height / 18);
+  }
+
+  for (std::size_t l_frame = 0; l_frame < l_vector.size(); ++l_frame) {
+    auto& l_image = l_vector[l_frame];
+    logger_ptr_->info("开始读取图片 {}", l_image.path_attr);
+
+    if (l_image.path_attr.extension() == ".exr") {
+      k_image = cv::imread(l_image.path_attr.generic_string(), cv::IMREAD_UNCHANGED);
+      cv::normalize(k_image, k_image, 0, 255, cv::NORM_MINMAX, CV_8U);
+      if (k_image.channels() == 4) cv::cvtColor(k_image, k_image, cv::COLOR_BGRA2BGR);
+    } else {
+      k_image = cv::imread(l_image.path_attr.generic_string());
+    }
+    if (k_image.empty()) {
+      SPDLOG_LOGGER_ERROR(logger_ptr_, "{} 图片读取失败 跳过", l_image.path_attr);
+      continue;
+    }
+    if (l_image.gamma_t) {
+      cv::LUT(k_image, l_gamma, k_image);
+    }
+    if (subtitle_) {
+      std::string l_draw_text{};
+      std::visit(
+          [&l_draw_text, l_frame](const auto& in_text) {
+            using text_type = std::decay_t<decltype(in_text)>;
+            if constexpr (std::is_same_v<text_type, std::string>) {
+              l_draw_text = in_text;
+            } else {
+              auto [l_start, l_end] = in_text;
+              if (static_cast<std::int32_t>(l_frame) >= l_start && static_cast<std::int32_t>(l_frame) <= l_end) {
+                const auto l_current_frame = static_cast<std::int32_t>(l_frame) - l_start;
+                l_draw_text = fmt::format("{}/{}/{}", l_start, l_current_frame + l_start, l_end);
+              }
+            }
+          },
+          subtitle_->text_
+      );
+      if (!l_draw_text.empty()) {
+        std::int32_t l_baseline{};
+        auto l_text_size = l_ft2->getTextSize(l_draw_text, l_font_height, -1, &l_baseline);
+        std::int32_t l_x{};
+        switch (subtitle_->position_) {
+          case subtitle_position::top_left:
+          case subtitle_position::bottom_left:
+            l_x = l_margin;
+            break;
+          case subtitle_position::top_center:
+          case subtitle_position::bottom_center:
+            l_x = (k_image.cols - l_text_size.width) / 2;
+            break;
+          case subtitle_position::top_right:
+          case subtitle_position::bottom_right:
+            l_x = k_image.cols - l_margin - l_text_size.width;
+            break;
+        }
+        std::int32_t l_y{};
+        switch (subtitle_->position_) {
+          case subtitle_position::top_left:
+          case subtitle_position::top_center:
+          case subtitle_position::top_right:
+            l_y = l_margin + l_text_size.height;
+            break;
+          case subtitle_position::bottom_left:
+          case subtitle_position::bottom_center:
+          case subtitle_position::bottom_right:
+            l_y = k_image.rows - l_margin;
+            break;
+        }
+        l_x = std::max(0, l_x);
+        l_y = std::max(0, l_y);
+        cv::Point l_org{l_x, l_y};
+        l_ft2->putText(k_image, l_draw_text, l_org, l_font_height, cv::Scalar(0, 0, 0), l_outline, cv::LINE_AA, false);
+        l_ft2->putText(k_image, l_draw_text, l_org, l_font_height, cv::Scalar(255, 255, 255), -1, cv::LINE_AA, false);
+      }
+    }
+    logger_ptr_->info("开始写入图片 {}", l_image.path_attr);
+    logger_ptr_->info("progress 1/{}", k_size_len + k_size_len / 10);
+    video << k_image;
+  }
+
+  logger_ptr_->info("成功完成任务");
   co_return;
 }
 

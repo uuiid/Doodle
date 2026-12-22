@@ -317,6 +317,41 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(task_image_to_move, post) {
   l_ptr->submitter_       = boost::uuids::nil_uuid();
   l_ptr->task_id_         = boost::uuids::nil_uuid();
 
+  if (l_json.contains("subtitle")) {
+    const auto& l_subtitle = l_json.at("subtitle");
+    DOODLE_CHICK_HTTP(l_subtitle.is_object(), bad_request, "subtitle 必须是对象");
+    DOODLE_CHICK_HTTP(l_subtitle.contains("text"), bad_request, "subtitle 缺少 text");
+    DOODLE_CHICK_HTTP(
+        !l_subtitle.contains("start_frame") && !l_subtitle.contains("end_frame"), bad_request,
+        "subtitle 帧进度字幕请使用 text: [start_frame, end_frame]"
+    );
+    for (const auto& [l_key, l_value] : l_subtitle.items()) {
+      DOODLE_CHICK_HTTP(l_key == "text" || l_key == "position", bad_request, "subtitle 包含不支持的字段 {}", l_key);
+    }
+    const auto& l_text = l_subtitle.at("text");
+    if (l_text.is_string()) {
+      DOODLE_CHICK_HTTP(!l_text.get<std::string>().empty(), bad_request, "字幕内容不能为空");
+    } else {
+      DOODLE_CHICK_HTTP(l_text.is_array(), bad_request, "subtitle.text 必须是字符串或 [start_frame, end_frame]");
+      DOODLE_CHICK_HTTP(l_text.size() == 2, bad_request, "subtitle.text 帧范围必须包含开始帧和结束帧");
+      DOODLE_CHICK_HTTP(
+          l_text.at(0).is_number_integer() && l_text.at(1).is_number_integer(), bad_request,
+          "subtitle.text 开始帧和结束帧必须是整数"
+      );
+      const auto l_start_frame = l_text.at(0).get<std::int32_t>();
+      const auto l_end_frame   = l_text.at(1).get<std::int32_t>();
+      DOODLE_CHICK_HTTP(l_start_frame >= 0, bad_request, "字幕开始帧不能小于 0");
+      DOODLE_CHICK_HTTP(l_end_frame >= l_start_frame, bad_request, "字幕结束帧不能小于开始帧");
+    }
+    if (l_subtitle.contains("position")) {
+      const auto& l_position = l_subtitle.at("position");
+      DOODLE_CHICK_HTTP(l_position.is_string(), bad_request, "subtitle.position 必须是字符串");
+      DOODLE_CHICK_HTTP(
+          magic_enum::enum_cast<doodle::detail::subtitle_position>(l_position.get<std::string>()).has_value(),
+          bad_request, "不支持的字幕位置 {}", l_position.get<std::string>()
+      );
+    }
+  }
   std::shared_ptr<doodle::detail::image_to_move> l_arg_t = std::make_shared<doodle::detail::image_to_move>();
   l_json.get_to(*l_arg_t);
   l_ptr->command_ = (nlohmann::json{} = *l_arg_t);

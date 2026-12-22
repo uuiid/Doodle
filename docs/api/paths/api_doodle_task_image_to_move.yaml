@@ -12,10 +12,17 @@ post:
        `submit_time` 由服务端填写，`submitter` / `task_id` / `run_computer_id` 置为 nil uuid；
     2. 请求体顶层字段同时按 `doodle::detail::image_to_move` 反序列化
        （不再嵌套在 `task_data` 中）：`path`（图片目录，必填）、`out_path`、
-       `image_size`、`shot`、`episodes`、`user_name` 均为必填字段；
+       `image_size`、`shot`、`episodes`、`user_name` 均为必填字段，`subtitle` 可选；
        解析 `path` 时会枚举目录下的 `.png` / `.exr` / `.jpg` 图片，目录下没有图片时抛错；
-    3. `command` 记录为 `image_to_move` 的 JSON（字段 `path`、`out_path`、`image_size`、
-       `shot`、`episodes`、`user_name`），任务登记进进程内存后延迟约 1 秒开始执行，
+    3. `subtitle` 可选，`text` 的值类型同时决定字幕类型（两种模式互斥）：
+       - `text` 为字符串：普通文字字幕，整个视频全程显示该文本；
+       - `text` 为 `[start_frame, end_frame]` 两元素整数数组：帧进度字幕，
+         只在 `start_frame <= 当前帧 <= end_frame` 时显示，文本为
+         `{start_frame}/{current_frame + start_frame}/{end_frame}`
+         （`current_frame` 为从 `start_frame` 起算的相对帧偏移，起始帧时为 0）；
+       - `position` 可选，控制两种字幕在画面中的六档位置，缺省为 `bottom_center`；
+       - 空文本、非法帧范围、未知 `position` 或多余字段会返回 400；
+    4. `command` 记录为 `image_to_move` 的 JSON（含字幕字段），任务登记进进程内存后延迟约 1 秒开始执行，
        并广播 Socket.IO 事件 `doodle:task_info:update`。
 
     该处理器继承自 `local_http_fun`：请求头必须带非空令牌，否则返回 401「请先登录」；
@@ -57,6 +64,36 @@ post:
                   description: 集数
                 user_name:
                   type: string
+                subtitle:
+                  type: object
+                  description: |
+                    可选字幕配置；`text` 的值类型同时决定字幕类型：
+                    字符串为普通文字字幕（全程显示），`[start_frame, end_frame]` 为帧进度字幕。
+                  required:
+                    - text
+                  additionalProperties: false
+                  properties:
+                    text:
+                      oneOf:
+                        - type: string
+                          description: 普通文字字幕内容，非空字符串，整个视频全程显示
+                        - type: array
+                          description: 帧进度字幕的 [start_frame, end_frame]，要求 0 <= start_frame <= end_frame
+                          minItems: 2
+                          maxItems: 2
+                          items:
+                            type: integer
+                    position:
+                      type: string
+                      default: bottom_center
+                      description: 字幕在画面中的位置
+                      enum:
+                        - top_left
+                        - top_center
+                        - top_right
+                        - bottom_left
+                        - bottom_center
+                        - bottom_right
   responses:
     '201':
       description: 已登记的任务，返回 `server_task_info` 的 JSON
@@ -64,6 +101,8 @@ post:
         application/json:
           schema:
             $ref: ../components/schemas/ServerTaskInfo.yaml
+    '400':
+      description: 请求体字幕字段不合法（空文本、非法帧范围、未知位置或多余字段等）
     '401':
       description: '未提供令牌，响应体为 `{"error": "请先登录", "code": <数字码>}`'
   security:

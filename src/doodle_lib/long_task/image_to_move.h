@@ -3,17 +3,22 @@
 //
 #pragma once
 
+#include <doodle_core/lib_warp/json_warp.h>
 #include <doodle_core/metadata/image_size.h>
 #include <doodle_core/metadata/move_create.h>
 
 #include <doodle_lib/core/asyn_task.h>
 #include <doodle_lib/doodle_lib_fwd.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <opencv2/core/mat.hpp>
 #include <opencv2/core/types.hpp>
 #include <opencv2/freetype.hpp>
+#include <optional>
 #include <string>
+#include <utility>
+#include <variant>
 namespace doodle {
 namespace detail {
 FSys::path create_out_path(
@@ -58,6 +63,34 @@ class DOODLELIB_API add_watermark_t {
   cv::Mat operator()(const cv::Mat& in_image, const cv::Size& in_size = {0, 0}) const;
 };
 
+enum class subtitle_position {
+  top_left,
+  top_center,
+  top_right,
+  bottom_left,
+  bottom_center,
+  bottom_right,
+};
+
+DOODLE_JSON_SERIALIZE_ENUM_STRICT(
+    subtitle_position, {
+                           {subtitle_position::top_left, "top_left"},
+                           {subtitle_position::top_center, "top_center"},
+                           {subtitle_position::top_right, "top_right"},
+                           {subtitle_position::bottom_left, "bottom_left"},
+                           {subtitle_position::bottom_center, "bottom_center"},
+                           {subtitle_position::bottom_right, "bottom_right"},
+                       }
+)
+
+struct subtitle_info {
+  std::variant<std::string, std::pair<std::int32_t, std::int32_t>> text_{};
+  subtitle_position position_{subtitle_position::bottom_center};
+
+  friend void from_json(const nlohmann::json& in_json, subtitle_info& out_obj);
+  friend void to_json(nlohmann::json& in_json, const subtitle_info& out_obj);
+};
+
 class image_to_move : public async_task {
  public:
   FSys::path path_;
@@ -66,6 +99,7 @@ class image_to_move : public async_task {
   shot shot_;
   episodes eps_;
   std::string user_name_;
+  std::optional<subtitle_info> subtitle_{};
 
   // set image attr
   void set_image_attr(const std::vector<FSys::path>& in_vector) { vector_ = in_vector; }
@@ -86,6 +120,8 @@ class image_to_move : public async_task {
     nlohmann_json_j["shot"].get_to(nlohmann_json_t.shot_);
     nlohmann_json_j["episodes"].get_to(nlohmann_json_t.eps_);
     nlohmann_json_j["user_name"].get_to(nlohmann_json_t.user_name_);
+    if (nlohmann_json_j.contains("subtitle"))
+      nlohmann_json_j.at("subtitle").get_to(nlohmann_json_t.subtitle_.emplace());
 
     nlohmann_json_t.set_image_attr_from_dir(nlohmann_json_t.path_);
   }
@@ -97,6 +133,7 @@ class image_to_move : public async_task {
     nlohmann_json_j["shot"]       = nlohmann_json_t.shot_;
     nlohmann_json_j["episodes"]   = nlohmann_json_t.eps_;
     nlohmann_json_j["user_name"]  = nlohmann_json_t.user_name_;
+    if (nlohmann_json_t.subtitle_) nlohmann_json_j["subtitle"] = *nlohmann_json_t.subtitle_;
   }
 
  private:
