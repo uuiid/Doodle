@@ -273,14 +273,22 @@ test.describe('图片合成视频（image_to_move）与字幕', () => {
     expect(meanAbsDiff(first, mid)).to.be.greaterThan(0);
   });
 
-  test('未带登录令牌返回 401 请先登录', async ({ request }) => {
+  test('未带登录令牌也可提交（不校验请求头）', async ({ request }) => {
     if (!IMAGE_READY) test.skip(true, '缺少测试图片或 ffmpeg');
+    const payload = makePayload('no_auth.mp4');
     const res = await readJson(
       await request.post(`${URL}/api/doodle/task/image_to_move`, {
-        data: makePayload('unauthorized.mp4')
+        data: payload
       })
     );
-    expectError(res, 401, '请先登录');
+    expect(res.status, `无令牌提交失败: ${JSON.stringify(res.body)}`).to.equal(201);
+    expect(res.body.id).to.be.a('string');
+    try {
+      await waitTaskTerminal(request, res.body.id);
+      expect(fs.existsSync(payload.out_path)).to.equal(true);
+    } finally {
+      await deleteTask(request, res.body.id);
+    }
   });
 
   test('字幕字段非法时返回 400 且给出明确错误信息', async ({ request }) => {
@@ -407,13 +415,15 @@ test.describe('图片合成视频（image_to_move）与字幕', () => {
     }
   });
 
-  test('帧进度字幕只在起止帧区间显示，且位置正确', async ({ request }) => {
+  test('帧进度字幕每一帧都显示，且位置正确', async ({ request }) => {
     if (!IMAGE_READY || !baselineVideoPath || !fs.existsSync(baselineVideoPath)) {
       test.skip(true, '缺少测试图片/基线视频/ffmpeg');
       return;
     }
-    const start = 5;
-    const end = 15;
+    // start_frame/end_frame 是 Maya 等软件的排屏帧范围，不是视频帧过滤区间；
+    // 这里特意让 start_frame 大于视频总帧数，验证每一帧仍然都会显示。
+    const start = 1001;
+    const end = 1053;
     const payload = makePayload('frame_range.mp4', {
       subtitle: { text: [start, end], position: 'bottom_center' }
     });
@@ -426,42 +436,32 @@ test.describe('图片合成视频（image_to_move）与字幕', () => {
       await waitTaskTerminal(request, task.id);
       expect(fs.existsSync(payload.out_path)).to.equal(true);
 
-      let minInsideCount = Infinity;
-      const outside = [];
-      for (const index of [0, start - 1, start, start + 5, end, end + 5, FRAME_COUNT - 1]) {
+      for (const index of [0, 4, 5, 10, 15, 20, 25, FRAME_COUNT - 1]) {
         if (index < 0 || index >= FRAME_COUNT) continue;
         const baseFrame = extractFrame(baselineVideoPath, index);
         const frame = extractFrame(payload.out_path, index);
         const diff = diffFrameRegion(frame, baseFrame, {
-          x0: 0,
-          y0: 0,
-          x1: WIDTH,
+          x0: WIDTH / 3,
+          y0: (HEIGHT * 2) / 3,
+          x1: (WIDTH * 2) / 3,
           y1: HEIGHT
         });
-        if (index >= start && index <= end) {
-          expect(
-            diff.count,
-            `第 ${index} 帧应显示帧进度字幕`
-          ).to.be.greaterThan(200);
-          expect(
-            diff.centerY,
-            `第 ${index} 帧字幕应位于下方`
-          ).to.be.greaterThan((HEIGHT * 2) / 3);
-          expect(
-            diff.centerX,
-            `第 ${index} 帧字幕应位于中间`
-          ).to.be.within(WIDTH / 3, (WIDTH * 2) / 3);
-          minInsideCount = Math.min(minInsideCount, diff.count);
-        } else {
-          outside.push({ index, count: diff.count });
-        }
-      }
-      for (const item of outside) {
         expect(
-          item.count,
-          `第 ${item.index} 帧不在字幕区间，差异应远小于区间内（有损编码允许少量残差）`
-        ).to.be.lessThan(Math.max(50, Math.floor(minInsideCount * 0.3)));
+          diff.count,
+          `第 ${index} 帧底部中间应显示帧进度字幕`
+        ).to.be.greaterThan(1000);
       }
+
+      const frame10 = extractFrame(payload.out_path, 10);
+      const base10 = extractFrame(baselineVideoPath, 10);
+      const edge = diffFrameRegion(frame10, base10, {
+        x0: 0,
+        y0: HEIGHT - 2,
+        x1: WIDTH,
+        y1: HEIGHT,
+        threshold: 200
+      });
+      expect(edge.count, '帧进度字幕贴到画面最底部，可能被裁切').to.equal(0);
     } finally {
       await deleteTask(request, task.id);
     }

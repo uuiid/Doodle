@@ -283,10 +283,7 @@ boost::asio::awaitable<void> image_to_move::run() {
               l_draw_text = in_text;
             } else {
               auto [l_start, l_end] = in_text;
-              if (static_cast<std::int32_t>(l_frame) >= l_start && static_cast<std::int32_t>(l_frame) <= l_end) {
-                const auto l_current_frame = static_cast<std::int32_t>(l_frame) - l_start;
-                l_draw_text = fmt::format("{}/{}/{}", l_start, l_current_frame + l_start, l_end);
-              }
+              l_draw_text = fmt::format("{}/{}/{}", l_start, static_cast<std::int32_t>(l_frame) + l_start, l_end);
             }
           },
           subtitle_->text_

@@ -17,15 +17,16 @@ post:
     3. `subtitle` 可选，`text` 的值类型同时决定字幕类型（两种模式互斥）：
        - `text` 为字符串：普通文字字幕，整个视频全程显示该文本；
        - `text` 为 `[start_frame, end_frame]` 两元素整数数组：帧进度字幕，
-         只在 `start_frame <= 当前帧 <= end_frame` 时显示，文本为
-         `{start_frame}/{current_frame + start_frame}/{end_frame}`
-         （`current_frame` 为从 `start_frame` 起算的相对帧偏移，起始帧时为 0）；
+         每一帧都显示，文本为 `{start_frame}/{current_frame + start_frame}/{end_frame}`；
+         `start_frame` / `end_frame` 是 Maya 等软件的排屏起始/结束帧范围，
+         仅作为显示文本的起止值，不用于过滤显示帧；`current_frame` 是渲染循环中
+         从 0 开始的当前帧序号；
        - `position` 可选，控制两种字幕在画面中的六档位置，缺省为 `bottom_center`；
        - 空文本、非法帧范围、未知 `position` 或多余字段会返回 400；
     4. `command` 记录为 `image_to_move` 的 JSON（含字幕字段），任务登记进进程内存后延迟约 1 秒开始执行，
        并广播 Socket.IO 事件 `doodle:task_info:update`。
 
-    该处理器继承自 `local_http_fun`：请求头必须带非空令牌，否则返回 401「请先登录」；
+    该处理器继承自 `http_function`（不是 `local_http_fun`），不校验请求头；
     路由只在 `kitsu_supplement --local` 模式且进程启动时授权有效时注册。
   operationId: local_task_image_to_move_post
   requestBody:
@@ -67,7 +68,9 @@ post:
                         - type: string
                           description: 普通文字字幕内容，非空字符串，整个视频全程显示
                         - type: array
-                          description: 帧进度字幕的 [start_frame, end_frame]，要求 0 <= start_frame <= end_frame
+                          description: |
+                            帧进度字幕的 [start_frame, end_frame]，要求 0 <= start_frame <= end_frame；
+                            表示排屏的起始/结束帧范围，字幕每一帧都显示，中间值随当前帧递增
                           minItems: 2
                           maxItems: 2
                           items:
@@ -92,7 +95,3 @@ post:
             $ref: ../components/schemas/ServerTaskInfo.yaml
     '400':
       description: 请求体字幕字段不合法（空文本、非法帧范围、未知位置或多余字段等）
-    '401':
-      description: '未提供令牌，响应体为 `{"error": "请先登录", "code": <数字码>}`'
-  security:
-    - bearerAuth: []

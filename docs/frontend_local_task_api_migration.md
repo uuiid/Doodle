@@ -49,7 +49,7 @@ POST /api/doodle/task
 说明：
 
 - 新接口都会在服务端预置对应的 `type`（分别为 `export_fbx`、`export_sim`、`replace_maya_ref`、`merge_video`、`connect_video`），前端可以继续传当前的 `type`，也可以不传。
-- 新接口继承 `local_http_fun`，请求头需要携带登录令牌（与其他本机任务接口一致）；未带令牌返回 `401`，响应体为 `{"error": "请先登录", "code": ...}`。
+- 除 `POST /api/doodle/task/image_to_move` 使用 `http_function`（不校验请求头）外，其余新接口继承 `local_http_fun`，请求头需要携带登录令牌（与其他本机任务接口一致）；未带令牌返回 `401`，响应体为 `{"error": "请先登录", "code": ...}`。
 - 响应仍是任务对象 `server_task_info` 的 JSON，HTTP 状态码为 `201`；其中 `command` 是服务端整理后的参数结构 JSON。
 
 ### 1.3 请求结构体调整：去掉 `task_data`，字段平铺到顶层
@@ -175,7 +175,7 @@ POST /api/doodle/task
 | `subtitle.text` 的值 | 字幕类型 | 显示时机 |
 | --- | --- | --- |
 | 字符串（非空） | 普通文字字幕 | 整个视频全程显示 |
-| 两个整数的数组 `[start_frame, end_frame]` | 帧进度字幕 | 只在 `start_frame <= 当前帧 <= end_frame` 时显示（起止帧均包含） |
+| 两个整数的数组 `[start_frame, end_frame]` | 帧进度字幕 | 每一帧都显示；`start_frame` / `end_frame` 是 Maya 等软件中动画排屏的起始/结束帧范围，只用于显示文本 |
 
 `position` 两种模式都可选，取值是 6 个固定字符串：
 
@@ -208,13 +208,14 @@ POST /api/doodle/task
 ```json
 {
   "subtitle": {
-    "text": [0, 150],
+    "text": [1001, 1053],
     "position": "bottom_center"
   }
 }
 ```
 
 - 数组含义：`[start_frame, end_frame]`，服务端校验 `0 <= start_frame <= end_frame`。
+- `start_frame` / `end_frame` 是 Maya 等软件中动画排屏（playblast）的起始/结束帧范围，**不是**视频帧过滤区间；帧进度字幕每一帧都显示，这两个值只参与拼接显示文本。
 - 当前帧由服务端在视频逐帧渲染时计算，前端不传。
 - 显示文本格式为：
 
@@ -222,15 +223,9 @@ POST /api/doodle/task
 {start_frame}/{current_frame + start_frame}/{end_frame}
 ```
 
-其中 `current_frame` 是从 `start_frame` 起算的相对偏移：到达 `start_frame` 时为 `0`，之后每帧 +1。因此中间值等于当前绝对视频帧号。
+其中 `current_frame` 是视频渲染循环中从 `0` 开始的当前帧序号，每渲染一帧 +1。
 
-示例：`start_frame = 0`、`end_frame = 150`，当前渲染到第 100 帧时显示：
-
-```text
-0/100/150
-```
-
-到起始帧显示 `0/0/150`，到结束帧显示 `0/150/150`。
+示例：`start_frame = 1001`、`end_frame = 1053`，视频第 0 帧显示 `1001/1001/1053`，第 1 帧显示 `1001/1002/1053`，最后一帧（第 52 帧）显示 `1001/1053/1053`；即使前端传入的 `start_frame` 大于视频总帧数，字幕仍然每一帧都显示。
 
 ### 2.3 校验与错误
 
@@ -478,7 +473,7 @@ data.subtitle = { text: [0, 150], position: 'bottom_center' }
 - [ ] `export_fbx` 如需回传 Kitsu，顶层携带 `task_id`。
 - [ ] `merge_video` 字幕字段符合第 2 节两种互斥结构之一；不配置时省略 `subtitle`。
 - [ ] `GET /api/doodle/task`、`PATCH/DELETE /api/doodle/task/{id}` 等其它接口的调用保持不变。
-- [ ] 新接口请求携带登录令牌；401 时检查本机接口鉴权头/cookie。
+- [ ] 除 `image_to_move` 外的新接口请求携带登录令牌；401 时检查本机接口鉴权头/cookie。
 
 ## 6. 前端仓库补丁
 
