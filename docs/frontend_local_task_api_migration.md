@@ -133,9 +133,6 @@ POST /api/doodle/task
   "path": "D:/images/EP001_SC001",
   "out_path": "D:/out/EP001_SC001.mp4",
   "image_size": { "width": 1920, "height": 1080 },
-  "shot": { "shot": 1, "shot_enum": "A" },
-  "episodes": 1,
-  "user_name": "张三",
   "subtitle": {
     "text": "字幕内容",
     "position": "bottom_center"
@@ -144,6 +141,8 @@ POST /api/doodle/task
 ```
 
 `subtitle` 是可选字段，详细结构见第 2 节。
+
+`shot`、`episodes`、`user_name` 已从 `image_to_move` 结构中删除，前端无需再发送；旧请求即使携带这三个字段，后端也会忽略。
 
 #### connect_video
 
@@ -375,13 +374,16 @@ POST /api/doodle/task
 
 #### `DoodleWorkMergeVideo`
 
-去掉 `data.task_data.image_to_move = null`，其余字段写到顶层：
+去掉 `data.task_data.image_to_move = null`；`image_to_move` 只使用 `path`、`out_path`、`image_size` 和可选的 `subtitle`，父类 `DoodleWorkAutoLight` 额外带入的 `shot`、`episodes`、`project` 字段在后端不再使用，建议一并删除：
 
 ```js
   formatData(file) {
     const data = super.formatData(file)
     const path = require('path')
-    data.user_name = user.state.user?.full_name
+    delete data.camera_film_aperture
+    delete data.project
+    delete data.episodes
+    delete data.shot
     data.out_path = path.join(
       doodleWorkStore().state.outPath,
       file.name + '.mp4'
@@ -392,17 +394,12 @@ POST /api/doodle/task
 
 #### `DoodleWorkConnectVideo`
 
-去掉 `data.task_data.connect_video = null` 和原有的 `task_data` 删除语句，改为删除顶层不需要的字段：
+去掉 `data.task_data.connect_video = null` 和原有的 `task_data` 删除语句；`connect_video` 只使用 `out_path`、`paths` 和 `image_size`，在父类已删除其它字段的基础上再删除 `path`：
 
 ```js
   formatData(file) {
     const data = super.formatData(file)
     delete data.path
-    delete data.camera_film_aperture
-    delete data.project
-    delete data.episodes
-    delete data.shot
-    delete data.user_name
     return data
   }
 ```
@@ -446,12 +443,7 @@ const task = {
   name: 'EP001_SC001',
   status: 'assigned',
   path: 'D:/images/EP001_SC001',
-  camera_film_aperture: 1.78,
   image_size: { width: 1920, height: 1080 },
-  episodes: 1,
-  shot: { shot: 1, shot_enum: 'A' },
-  project: { code: 'EP001' },
-  user_name: '张三',
   out_path: 'D:/out/EP001_SC001.mp4',
   source_computer: '本机',
   submitter: 'CB3b915c-2F16-cE9d-c2cE-b45B5ebb583a',
