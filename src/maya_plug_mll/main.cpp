@@ -20,6 +20,8 @@
 #include <maya_plug/maya_comm/reference_comm.h>
 #include <maya_plug/node/dna_calib_node.h>
 #include <maya_plug/node/files_info.h>
+#include <maya_plug/node/viewport_title_draw_override.h>
+#include <maya_plug/node/viewport_title_node.h>
 #include <maya_plug_mll/comm/export_xgen_abc.h>
 
 #include <maya/MFnPlugin.h>
@@ -48,6 +50,13 @@ MStatus initializePlugin(MObject obj) {
   CHECK_MSTATUS(status);
 
   status = maya_reg->register_node<doodle::maya_plug::dna_calib_node>(k_plugin);
+  CHECK_MSTATUS(status);
+
+  status = maya_reg->register_node<doodle::maya_plug::viewport_title_node>(k_plugin);
+  CHECK_MSTATUS(status);
+
+  status = maya_reg->register_draw_overrider<
+      doodle::maya_plug::viewport_title_node, doodle::maya_plug::viewport_title_draw_override>();
   CHECK_MSTATUS(status);
 
   status = maya_reg->register_command<::doodle::maya_plug::face_map_fit_comm>(k_plugin);

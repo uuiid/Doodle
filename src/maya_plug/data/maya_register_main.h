@@ -7,6 +7,7 @@
 
 #include <maya/MDrawRegistry.h>
 #include <maya/MMessage.h>
+#include <concepts>
 #include <stack>
 
 /// 提前声明 maya MFnPlugin 类
@@ -18,7 +19,7 @@ namespace doodle::maya_plug {
 
 template <typename node_type>
 concept has_draw_classification = requires(node_type in_node_type) {
-  { in_node_type.drawDbClassification } -> std::same_as<MString>;
+  { in_node_type.drawDbClassification } -> std::convertible_to<MString>;
 };
 
 class maya_register {
@@ -95,7 +96,7 @@ class maya_register {
     CHECK_MSTATUS(l_s);
     if (l_s) {
       maya_comm_call_back.emplace([](auto& in) {
-        auto l_s = MDrawRegistry::deregisterGeometryOverrideCreator(
+        auto l_s = MDrawRegistry::deregisterDrawOverrideCreator(
             node_type::drawDbClassification, node_type::drawRegistrantId
         );
         CHECK_MSTATUS(l_s);
