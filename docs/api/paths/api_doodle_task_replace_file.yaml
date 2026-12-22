@@ -1,0 +1,54 @@
+post:
+  tags:
+    - Doodle
+  summary: 提交替换 Maya 引用文件任务
+  description: |
+    提交一个替换 Maya 引用文件任务，由本机 Maya 执行。
+
+    处理器为 `local::task_replace_file::post`，实现见 `http_method/local/task_info.cpp`：
+
+    1. 先把 `type` 预置为 `replace_maya_ref`，再用请求体构造 `server_task_info`
+       （`name`、`source_computer` 必填；请求体若给出 `type` 会覆盖预置值）；
+       `submit_time` 由服务端填写，`submitter` / `task_id` / `run_computer_id` 置为 nil uuid；
+    2. 请求体顶层字段同时按 `maya_exe_ns::replace_file_arg` 反序列化
+       （不再嵌套在 `task_data` 中）：`path`、`out_path_file`、`file_list`
+       （`file_list` 为可选字段，元素为源/目标路径对）；
+    3. `command` 记录为 `replace_file_arg` 的 JSON，任务登记进进程内存后延迟约 1 秒开始执行，
+       并广播 Socket.IO 事件 `doodle:task_info:update`。
+
+    该处理器继承自 `local_http_fun`：请求头必须带非空令牌，否则返回 401「请先登录」；
+    路由只在 `kitsu_supplement --local` 模式且进程启动时授权有效时注册。
+  operationId: local_task_replace_file_post
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          allOf:
+            - $ref: ../components/schemas/ServerTaskInfo.yaml
+            - type: object
+              description: |
+                除 `server_task_info` 的字段外，顶层还接受 `replace_file_arg`（及其基类
+                `maya_exe_ns::arg`）的字段，见 `exe_warp/maya_exe.cpp` 的 `from_json`。
+              properties:
+                path:
+                  type: string
+                  description: 待处理的 Maya 文件路径
+                file_list:
+                  type: array
+                  description: 引用文件替换列表，每项为 `[源路径, 目标路径]`
+                  items:
+                    type: array
+                    items:
+                      type: string
+  responses:
+    '201':
+      description: 已登记的任务，返回 `server_task_info` 的 JSON
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ServerTaskInfo.yaml
+    '401':
+      description: '未提供令牌，响应体为 `{"error": "请先登录", "code": <数字码>}`'
+  security:
+    - bearerAuth: []

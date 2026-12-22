@@ -1,0 +1,59 @@
+post:
+  tags:
+    - Doodle
+  summary: 提交解算任务
+  description: |
+    提交一个解算（布料模拟）任务，由本机 Maya 执行。
+
+    处理器为 `local::task_cloth_sim::post`，实现见 `http_method/local/task_info.cpp`：
+
+    1. 先把 `type` 预置为 `export_sim`，再用请求体构造 `server_task_info`
+       （`name`、`source_computer` 必填；请求体若给出 `type` 会覆盖预置值）；
+       `submit_time` 由服务端填写，`submitter` / `task_id` / `run_computer_id` 置为 nil uuid；
+    2. 请求体顶层字段同时按 `qcloth_arg` 反序列化（不再嵌套在 `task_data` 中）：
+       `path`、`replace_ref_file`、`sim_file`、`export_file`、`touch_sim`、
+       `export_anim_file`、`create_play_blast`、`camera_film_aperture`（缺省 1.78）、
+       `image_size`，以及可选的 `out_path_file`；
+    3. 服务端用请求体顶层 `project.path` 与 `project.asset_root_path` 重算
+       `qcloth_arg::sim_path`（两者拼接后再加 `CFX`，缺键会抛错）；
+    4. `command` 记录为 `qcloth_arg` 的 JSON（含重算后的 `sim_path`），
+       任务登记进进程内存后延迟约 1 秒开始执行，并广播 Socket.IO 事件
+       `doodle:task_info:update`。
+
+    该处理器继承自 `local_http_fun`：请求头必须带非空令牌，否则返回 401「请先登录」；
+    路由只在 `kitsu_supplement --local` 模式且进程启动时授权有效时注册。
+  operationId: local_task_cloth_sim_post
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          allOf:
+            - $ref: ../components/schemas/ServerTaskInfo.yaml
+            - type: object
+              description: |
+                除 `server_task_info` 的字段外，顶层还接受 `qcloth_arg`（及其基类
+                `maya_exe_ns::arg`）的字段，见 `exe_warp/qcloth_arg.cpp` 的 `from_json`。
+              properties:
+                project:
+                  type: object
+                  description: 项目路径信息；`project.path` 与 `project.asset_root_path` 用于计算 `sim_path`。
+                  required:
+                    - path
+                    - asset_root_path
+                  properties:
+                    path:
+                      type: string
+                    asset_root_path:
+                      type: string
+  responses:
+    '201':
+      description: 已登记的任务，返回 `server_task_info` 的 JSON
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ServerTaskInfo.yaml
+    '401':
+      description: '未提供令牌，响应体为 `{"error": "请先登录", "code": <数字码>}`'
+  security:
+    - bearerAuth: []

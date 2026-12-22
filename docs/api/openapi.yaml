@@ -668,6 +668,16 @@ paths:
     $ref: paths/api_doodle_local_face_capture_transcode.yaml
   /api/doodle/task:
     $ref: paths/api_doodle_task.yaml
+  /api/doodle/task/cloth_sim:
+    $ref: paths/api_doodle_task_cloth_sim.yaml
+  /api/doodle/task/connect_video:
+    $ref: paths/api_doodle_task_connect_video.yaml
+  /api/doodle/task/export_fbx:
+    $ref: paths/api_doodle_task_export_fbx.yaml
+  /api/doodle/task/image_to_move:
+    $ref: paths/api_doodle_task_image_to_move.yaml
+  /api/doodle/task/replace_file:
+    $ref: paths/api_doodle_task_replace_file.yaml
   /api/doodle/task/{id}:
     $ref: paths/api_doodle_task_{id}.yaml
   /api/doodle/task/{id}/generate_uesk_file:

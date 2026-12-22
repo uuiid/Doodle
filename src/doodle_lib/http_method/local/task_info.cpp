@@ -181,41 +181,6 @@ class run_long_task_local : public std::enable_shared_from_this<run_long_task_lo
     arg_->set_logger(logger_);
   }
 
-  void load_form_json(const nlohmann::json& in_json) {
-    auto l_logger_path = core_set::get_set().get_cache_root() / server_task_info::logger_category /
-                         fmt::format("{}.log", task_info_->uuid_id_);
-    logger_            = std::make_shared<spdlog::async_logger>(
-        task_info_->name_, std::make_shared<spdlog::sinks::basic_file_sink_mt>(l_logger_path.generic_string()),
-        spdlog::thread_pool()
-    );
-    logger_->sinks().emplace_back(std::make_shared<run_post_task_local_impl_sink_mt>(task_info_));
-
-    if (in_json.contains("replace_ref_file")) {  /// 解算文件
-      auto l_arg_t = std::make_shared<qcloth_arg>();
-      in_json.get_to(*l_arg_t);
-      l_arg_t->sim_path = FSys::path{in_json["project"]["path"].get<std::string>()} /
-                          in_json["project"]["asset_root_path"].get<std::string>() / "CFX";
-      arg_              = l_arg_t;
-    } else if (in_json.contains("file_list")) {  /// 替换文件
-      auto l_arg_t = std::make_shared<maya_exe_ns::replace_file_arg>();
-      in_json.get_to(*l_arg_t);
-      arg_ = l_arg_t;
-    } else if (in_json.contains("image_to_move")) {  // 图片到视频
-      auto l_image_to_move_args = std::make_shared<doodle::detail::image_to_move>();
-      in_json.get_to(*l_image_to_move_args);
-      arg_ = l_image_to_move_args;
-    } else if (in_json.contains("connect_video")) {  // 连接视频
-      auto l_connect_video_args = std::make_shared<doodle::detail::connect_video_t>();
-      in_json.get_to(*l_connect_video_args);
-      arg_ = l_connect_video_args;
-    } else {  /// 导出fbx
-      auto l_arg_t = std::make_shared<export_fbx_arg>();
-      in_json.get_to(*l_arg_t);
-      arg_ = l_arg_t;
-    }
-    arg_->set_logger(logger_);
-  }
-
   void run(const decltype(std::declval<task_instance>().get_cancel_manager())& in_cancel_manager) {
     // auto l_v = std::visit(*this, arg_);
     boost::asio::co_spawn(
@@ -291,23 +256,130 @@ std::shared_ptr<task_instance::task_local_cancel_manager> task_instance::get_can
   if (!cancel_manager_) cancel_manager_ = std::make_shared<task_local_cancel_manager>();
   return cancel_manager_;
 }
-DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(task, post) {
-  auto l_ptr  = std::make_shared<server_task_info>();
-  auto l_json = in_handle->get_json();
+DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(task_cloth_sim, post) {
+  auto l_ptr          = std::make_shared<server_task_info>();
+  l_ptr->type_        = server_task_info_type::export_sim;
+  l_ptr->submit_time_ = server_task_info::zoned_time{chrono::current_zone(), std::chrono::system_clock::now()};
+
+  auto l_json         = in_handle->get_json();
   l_json.get_to(*l_ptr);
-  l_ptr->submit_time_     = server_task_info::zoned_time{chrono::current_zone(), std::chrono::system_clock::now()};
-  l_ptr->command_         = l_json["task_data"];
+  l_ptr->run_computer_id_ = boost::uuids::nil_uuid();
   l_ptr->submitter_       = boost::uuids::nil_uuid();
   l_ptr->task_id_         = boost::uuids::nil_uuid();
-  l_ptr->run_computer_id_ = boost::uuids::nil_uuid();
-  if (l_ptr->name_.empty()) l_ptr->name_ = fmt::to_string(l_ptr->uuid_id_);
 
-  auto l_run_long_task_local = std::make_shared<run_long_task_local>(l_ptr);
-  // 先进行数据加载, 如果出错抛出异常后直接不插入数据库
+  std::shared_ptr<qcloth_arg> l_arg_t = std::make_shared<qcloth_arg>();
+  l_json.get_to(*l_arg_t);
+  l_arg_t->sim_path = FSys::path{l_json["project"]["path"].get<std::string>()} /
+                      l_json["project"]["asset_root_path"].get<std::string>() / "CFX";
+  l_ptr->command_ = (nlohmann::json{} = *l_arg_t);
   task_info_manager().get_instance().add_task_info(l_ptr);
-  l_run_long_task_local->load_form_json(l_ptr->command_);
+
+  if (l_ptr->name_.empty()) l_ptr->name_ = fmt::to_string(l_ptr->uuid_id_);
+  auto l_run_long_task_local = std::make_shared<run_long_task_local>(l_ptr);
+  l_run_long_task_local->set_arg(l_arg_t);
   l_run_long_task_local->run(in_handle->route_ptr_->get_function<task_instance>()->get_cancel_manager());
-  co_return std::make_unique<http_body_string_t>((nlohmann::json{} = *l_ptr).dump(), "application/json; charset=utf-8");
+  socket_io::broadcast(socket_io::local_server_task_info_update_broadcast_t{.main_info_ = *l_ptr});
+  co_return std::make_unique<http_body_json_t>((nlohmann::json{} = *l_ptr));
+}
+
+DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(task_replace_file, post) {
+  auto l_ptr          = std::make_shared<server_task_info>();
+  l_ptr->type_        = server_task_info_type::replace_maya_ref;
+  l_ptr->submit_time_ = server_task_info::zoned_time{chrono::current_zone(), std::chrono::system_clock::now()};
+
+  auto l_json         = in_handle->get_json();
+  l_json.get_to(*l_ptr);
+  l_ptr->run_computer_id_ = boost::uuids::nil_uuid();
+  l_ptr->submitter_       = boost::uuids::nil_uuid();
+  l_ptr->task_id_         = boost::uuids::nil_uuid();
+
+  std::shared_ptr<maya_exe_ns::replace_file_arg> l_arg_t = std::make_shared<maya_exe_ns::replace_file_arg>();
+  l_json.get_to(*l_arg_t);
+  l_ptr->command_ = (nlohmann::json{} = *l_arg_t);
+  task_info_manager().get_instance().add_task_info(l_ptr);
+
+  if (l_ptr->name_.empty()) l_ptr->name_ = fmt::to_string(l_ptr->uuid_id_);
+  auto l_run_long_task_local = std::make_shared<run_long_task_local>(l_ptr);
+  l_run_long_task_local->set_arg(l_arg_t);
+  l_run_long_task_local->run(in_handle->route_ptr_->get_function<task_instance>()->get_cancel_manager());
+  socket_io::broadcast(socket_io::local_server_task_info_update_broadcast_t{.main_info_ = *l_ptr});
+  co_return std::make_unique<http_body_json_t>((nlohmann::json{} = *l_ptr));
+}
+
+DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(task_image_to_move, post) {
+  auto l_ptr          = std::make_shared<server_task_info>();
+  l_ptr->type_        = server_task_info_type::merge_video;
+  l_ptr->submit_time_ = server_task_info::zoned_time{chrono::current_zone(), std::chrono::system_clock::now()};
+
+  auto l_json         = in_handle->get_json();
+  l_json.get_to(*l_ptr);
+  l_ptr->run_computer_id_ = boost::uuids::nil_uuid();
+  l_ptr->submitter_       = boost::uuids::nil_uuid();
+  l_ptr->task_id_         = boost::uuids::nil_uuid();
+
+  std::shared_ptr<doodle::detail::image_to_move> l_arg_t = std::make_shared<doodle::detail::image_to_move>();
+  l_json.get_to(*l_arg_t);
+  l_ptr->command_ = (nlohmann::json{} = *l_arg_t);
+  task_info_manager().get_instance().add_task_info(l_ptr);
+
+  if (l_ptr->name_.empty()) l_ptr->name_ = fmt::to_string(l_ptr->uuid_id_);
+  auto l_run_long_task_local = std::make_shared<run_long_task_local>(l_ptr);
+  l_run_long_task_local->set_arg(l_arg_t);
+  l_run_long_task_local->run(in_handle->route_ptr_->get_function<task_instance>()->get_cancel_manager());
+  socket_io::broadcast(socket_io::local_server_task_info_update_broadcast_t{.main_info_ = *l_ptr});
+  co_return std::make_unique<http_body_json_t>((nlohmann::json{} = *l_ptr));
+}
+
+DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(task_connect_video, post) {
+  auto l_ptr          = std::make_shared<server_task_info>();
+  l_ptr->type_        = server_task_info_type::connect_video;
+  l_ptr->submit_time_ = server_task_info::zoned_time{chrono::current_zone(), std::chrono::system_clock::now()};
+
+  auto l_json         = in_handle->get_json();
+  l_json.get_to(*l_ptr);
+  l_ptr->run_computer_id_ = boost::uuids::nil_uuid();
+  l_ptr->submitter_       = boost::uuids::nil_uuid();
+  l_ptr->task_id_         = boost::uuids::nil_uuid();
+
+  std::shared_ptr<doodle::detail::connect_video_t> l_arg_t = std::make_shared<doodle::detail::connect_video_t>();
+  l_json.get_to(*l_arg_t);
+  l_ptr->command_ = (nlohmann::json{} = *l_arg_t);
+  task_info_manager().get_instance().add_task_info(l_ptr);
+
+  if (l_ptr->name_.empty()) l_ptr->name_ = fmt::to_string(l_ptr->uuid_id_);
+  auto l_run_long_task_local = std::make_shared<run_long_task_local>(l_ptr);
+  l_run_long_task_local->set_arg(l_arg_t);
+  l_run_long_task_local->run(in_handle->route_ptr_->get_function<task_instance>()->get_cancel_manager());
+  socket_io::broadcast(socket_io::local_server_task_info_update_broadcast_t{.main_info_ = *l_ptr});
+  co_return std::make_unique<http_body_json_t>((nlohmann::json{} = *l_ptr));
+}
+
+DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(task_export_fbx, post) {
+  auto l_ptr          = std::make_shared<server_task_info>();
+  l_ptr->type_        = server_task_info_type::export_fbx;
+  l_ptr->submit_time_ = server_task_info::zoned_time{chrono::current_zone(), std::chrono::system_clock::now()};
+
+  auto l_json         = in_handle->get_json();
+  l_json.get_to(*l_ptr);
+  l_ptr->run_computer_id_ = boost::uuids::nil_uuid();
+  l_ptr->submitter_       = boost::uuids::nil_uuid();
+  l_ptr->task_id_         = boost::uuids::nil_uuid();
+
+  auto l_client           = std::make_shared<doodle::kitsu::kitsu_client>(core_set::get_set().server_ip);
+  l_client->set_token(token_);
+  std::shared_ptr<export_fbx_arg> l_arg_t = std::make_shared<export_fbx_arg>();
+  l_arg_t->kitsu_client_                  = l_client;
+  if (l_json.contains("task_id")) l_json.at("task_id").get_to(l_arg_t->task_id_);
+  l_json.get_to(*l_arg_t);
+  l_ptr->command_ = (nlohmann::json{} = *l_arg_t);
+  task_info_manager().get_instance().add_task_info(l_ptr);
+
+  if (l_ptr->name_.empty()) l_ptr->name_ = fmt::to_string(l_ptr->uuid_id_);
+  auto l_run_long_task_local = std::make_shared<run_long_task_local>(l_ptr);
+  l_run_long_task_local->set_arg(l_arg_t);
+  l_run_long_task_local->run(in_handle->route_ptr_->get_function<task_instance>()->get_cancel_manager());
+  socket_io::broadcast(socket_io::local_server_task_info_update_broadcast_t{.main_info_ = *l_ptr});
+  co_return std::make_unique<http_body_json_t>((nlohmann::json{} = *l_ptr));
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(task_instance_log, get) {

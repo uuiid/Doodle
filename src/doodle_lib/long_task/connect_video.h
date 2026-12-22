@@ -29,5 +29,11 @@ class DOODLELIB_API connect_video_t : public async_task {
     nlohmann_json_j["paths"].get_to(nlohmann_json_t.file_list_);
     nlohmann_json_j["image_size"].get_to(nlohmann_json_t.image_size_);
   }
+
+  friend void to_json(nlohmann::json &nlohmann_json_j, const connect_video_t &nlohmann_json_t) {
+    nlohmann_json_j["out_path"]   = nlohmann_json_t.out_path_;
+    nlohmann_json_j["paths"]      = nlohmann_json_t.file_list_;
+    nlohmann_json_j["image_size"] = nlohmann_json_t.image_size_;
+  }
 };
 }  // namespace doodle::detail

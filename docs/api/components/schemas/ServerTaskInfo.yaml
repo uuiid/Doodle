@@ -120,7 +120,8 @@ properties:
     description: |
       任务参数。各提交接口写入各自的参数结构（例如 `RunUeAssemblyArg`、
       `export_fbx_arg`、`qcloth_arg`、`task_sync` 等）；
-      `POST /api/doodle/task` 则取请求体的 `task_data` 字段。
+      本地任务提交接口（`POST /api/doodle/task/*`）直接以顶层字段接收参数结构，
+      由服务端整理为参数结构的 JSON 写入本字段。
   priority:
     type: integer
     format: int32

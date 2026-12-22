@@ -1,0 +1,62 @@
+post:
+  tags:
+    - Doodle
+  summary: 提交导出 FBX 任务
+  description: |
+    提交一个 FBX 导出任务，由本机 Maya 执行并把结果上传到 Kitsu。
+
+    处理器为 `local::task_export_fbx::post`，实现见 `http_method/local/task_info.cpp`：
+
+    1. 先把 `type` 预置为 `export_fbx`，再用请求体构造 `server_task_info`
+       （`name`、`source_computer` 必填；请求体若给出 `type` 会覆盖预置值）；
+       `submit_time` 由服务端填写，`submitter` / `task_id` / `run_computer_id` 置为 nil uuid；
+    2. 服务端用 `core_set::server_ip` 构造 `kitsu_client` 并写入请求头中的令牌；
+       请求体顶层若给出 `task_id`，会被读入 `export_fbx_arg::task_id_` 作为 Kitsu 任务 id；
+    3. 请求体顶层字段同时按 `export_fbx_arg` 反序列化（不再嵌套在 `task_data` 中）：
+       `path`（Maya 文件路径，同时写入 `maya_file_` 与基类 `file_path`）、
+       `create_play_blast`、`camera_film_aperture`、`image_size`、`only_upload`、
+       `frame_in`、`frame_out`，以及可选的 `out_path_file`；
+    4. `command` 记录为 `export_fbx_arg` 的 JSON，任务登记进进程内存后延迟约 1 秒开始执行，
+       并广播 Socket.IO 事件 `doodle:task_info:update`。
+
+    该处理器继承自 `local_http_fun`：请求头必须带非空令牌，否则返回 401「请先登录」；
+    路由只在 `kitsu_supplement --local` 模式且进程启动时授权有效时注册。
+  operationId: local_task_export_fbx_post
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          allOf:
+            - $ref: ../components/schemas/ServerTaskInfo.yaml
+            - type: object
+              description: |
+                除 `server_task_info` 的字段外，顶层还接受 `export_fbx_arg` 的字段，
+                见 `exe_warp/export_fbx_arg.cpp` 的 `from_json`。
+              properties:
+                path:
+                  type: string
+                  description: 待导出的 Maya 文件路径
+                create_play_blast:
+                  type: boolean
+                camera_film_aperture:
+                  type: number
+                image_size:
+                  type: object
+                only_upload:
+                  type: boolean
+                frame_in:
+                  type: integer
+                frame_out:
+                  type: integer
+  responses:
+    '201':
+      description: 已登记的任务，返回 `server_task_info` 的 JSON
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ServerTaskInfo.yaml
+    '401':
+      description: '未提供令牌，响应体为 `{"error": "请先登录", "code": <数字码>}`'
+  security:
+    - bearerAuth: []
