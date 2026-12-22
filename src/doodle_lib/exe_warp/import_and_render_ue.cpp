@@ -264,9 +264,7 @@ boost::asio::awaitable<void> run_ue_assembly_base::run() {
   {
     boost::system::error_code l_ec{};
     l_move_paths = clean_1001_before_frame(arg_.out_file_dir_, arg_.begin_time_);
-    detail::create_move(
-        arg_.create_move_path_, logger_ptr_, movie::image_attr::make_default_attr(l_move_paths), arg_.size_
-    );
+    detail::create_move(arg_.create_move_path_, logger_ptr_, l_move_paths, arg_.size_);
   }
   SPDLOG_LOGGER_WARN(logger_ptr_, "完成合成视屏 :{} 上传文件 {}", arg_.create_move_path_, arg_.update_ue_path_);
   co_await kitsu_client_->remove_shot_animation_auto_light(arg_.shot_task_id_);

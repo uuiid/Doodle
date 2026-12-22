@@ -111,14 +111,12 @@ FSys::path create_out_path(
 image_size get_image_size(const cv::Mat& in_cv) { return image_size{in_cv.cols, in_cv.rows}; }
 image_size get_image_size(const FSys::path& in_path) { return get_image_size(cv::imread(in_path.generic_string())); }
 void create_move(
-    const FSys::path& in_out_path, logger_ptr in_logger, const std::vector<movie::image_attr>& in_vector,
+    const FSys::path& in_out_path, logger_ptr in_logger, const std::vector<FSys::path>& in_path_list,
     const image_size& in_image_size, std::int32_t in_fps
 
 ) {
   /// \brief 这里排序组件
-  auto l_vector = in_vector;
-  if (std::ranges::any_of(l_vector, [](const movie::image_attr& in_item) { return in_item.num_attr == 0; }))
-    movie::image_attr::extract_num(l_vector);
+  auto l_vector = movie::image_attr::make_default_attr(in_path_list);
   std::sort(l_vector.begin(), l_vector.end());
   in_logger->info("开始创建视频 {}", in_out_path);
   in_logger->info("获得图片路径 {}", l_vector.front().path_attr.parent_path());
@@ -205,11 +203,7 @@ void image_to_move::set_image_attr_from_dir(const FSys::path& in_path) {
     if (l_ext == ".png" || l_ext == ".exr" || l_ext == ".jpg") l_paths.emplace_back(l_path_info.path());
   }
   if (l_paths.empty()) throw_exception(doodle_error{"路径下没有图片(格式必须是 .png, .jpg, .exr)"});
-  auto l_images = doodle::movie::image_attr::make_default_attr(&eps_, &shot_, l_paths);
-  for (auto&& l_image : l_images) {
-    l_image.watermarks_attr.emplace_back(user_name_, 0.7, 0.2, movie::image_watermark::rgb_default);
-  }
-  set_image_attr(l_images);
+  set_image_attr(l_paths);
 }
 add_watermark_t::add_watermark_t(
 

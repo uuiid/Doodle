@@ -21,7 +21,7 @@ FSys::path create_out_path(
     const std::string& in_project_short_string = {}
 );
 DOODLELIB_API void create_move(
-    const FSys::path& in_out_path, logger_ptr in_msg, const std::vector<movie::image_attr>& in_vector,
+    const FSys::path& in_out_path, logger_ptr in_msg, const std::vector<FSys::path>& in_path_list,
     const image_size& in_image_size = image_size{}, std::int32_t in_fps = 25
 );
 image_size get_image_size(const FSys::path& in_path);
@@ -67,7 +67,7 @@ class image_to_move : public async_task {
   std::string user_name_;
 
   // set image attr
-  void set_image_attr(const std::vector<movie::image_attr>& in_vector) { vector_ = in_vector; }
+  void set_image_attr(const std::vector<FSys::path>& in_vector) { vector_ = in_vector; }
   // 从目录总设置默认的 image attr
   void set_image_attr_from_dir(const FSys::path& in_path);
 
@@ -91,7 +91,7 @@ class image_to_move : public async_task {
   }
 
  private:
-  std::vector<movie::image_attr> vector_;
+  std::vector<FSys::path> vector_;
 };
 
 }  // namespace detail

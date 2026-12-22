@@ -195,9 +195,7 @@ boost::asio::awaitable<void> ai_light_round_distributed::run() {
         FSys::copy_file(l_frames.front(), l_png, FSys::copy_options::overwrite_existing, l_ec);
         if (l_ec) throw_exception(doodle_error{"首帧海报写出失败 {}：{}", l_png.generic_string(), l_ec.message()});
 
-        ::doodle::detail::create_move(
-            l_movie, l_logger, movie::image_attr::make_default_attr(l_frames), image_size{}, l_fps
-        );
+        ::doodle::detail::create_move(l_movie, l_logger, l_frames, image_size{}, l_fps);
       } catch (const std::exception& l_ex) {
         SPDLOG_LOGGER_ERROR(
             l_logger, "AI 灯光第 {} 轮：候选 {} 的产物合成失败，按失败处理：{}", payload_.iteration_, l_id, l_ex.what()

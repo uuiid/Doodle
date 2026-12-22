@@ -119,9 +119,7 @@ boost::asio::awaitable<void> update_movie_files::run() {
     DOODLE_CHICK(!l_files.empty(), "无法找到目录下 {} 中的图片文件(扩展名 .png, .jpg, .jpeg)", movie_file_);
     check_image_aperture(detail::get_image_size(l_files.front()), l_prj.get_resolution());
 
-    detail::create_move(
-        l_movie_file, logger_ptr_, movie::image_attr::make_default_attr(l_files), image_size{l_prj.get_resolution()}
-    );
+    detail::create_move(l_movie_file, logger_ptr_, l_files, image_size{l_prj.get_resolution()});
   } else if (FSys::is_regular_file(movie_file_)) {
     if (movie_file_.filename() != FSys::path{l_move_name}) {
       auto l_target = core_set::get_set().get_cache_root("movie") / l_move_name;
@@ -168,8 +166,7 @@ boost::asio::awaitable<void> update_movie_compose_files::run() {
   auto l_movie_path = core_set::get_set().get_cache_root("movie_compose") / movie_compose_file_.filename();
   l_movie_path.replace_extension(".mp4");
   detail::create_move(
-      l_movie_path, logger_ptr_, movie::image_attr::make_default_attr(FSys::list_files(movie_compose_file_, ".png")),
-      image_size{l_prj.get_resolution()}
+      l_movie_path, logger_ptr_, FSys::list_files(movie_compose_file_, ".png"), image_size{l_prj.get_resolution()}
   );
 
   co_await kitsu_client_->comment_task_compose_video(

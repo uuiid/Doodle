@@ -58,9 +58,7 @@ boost::asio::awaitable<void> qcloth_arg::run() {
     if (auto l_p = l_path.parent_path(); !FSys::exists(l_p)) {
       FSys::create_directories(l_p);
     }
-    detail::create_move(
-        l_path, logger_ptr_, movie::image_attr::make_default_attr(FSys::list_files(out_arg_.movie_file_dir, ".png")), {}
-    );
+    detail::create_move(l_path, logger_ptr_, FSys::list_files(out_arg_.movie_file_dir, ".png"), {});
   }
 }
 

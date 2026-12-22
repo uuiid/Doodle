@@ -685,8 +685,7 @@ candidate_media_result_t compose_candidate_media(
   );
 
   ::doodle::detail::create_move(
-      l_ret.movie_path_, g_logger_ctrl().get_long_task(), movie::image_attr::make_default_attr(in_frames), image_size{},
-      l_ret.frame_rate_
+      l_ret.movie_path_, g_logger_ctrl().get_long_task(), in_frames, image_size{}, l_ret.frame_rate_
   );
   DOODLE_CHICK_HTTP(
       FSys::exists(l_ret.movie_path_), internal_server_error, "候选 {} 的视频没有落盘 {}", in_candidate.uuid_id_,

@@ -154,8 +154,7 @@ boost::asio::awaitable<void> export_fbx_arg::run() {
       }
       l_out_arg_.movie_file_ = l_path;
       detail::create_move(
-          l_out_arg_.movie_file_, logger_ptr_,
-          movie::image_attr::make_default_attr(FSys::list_files(out_arg_.movie_file_dir, ".png")), l_out_arg_.size_
+          l_out_arg_.movie_file_, logger_ptr_, FSys::list_files(out_arg_.movie_file_dir, ".png"), l_out_arg_.size_
       );
     } else {
       l_out_arg_.movie_file_.clear();
@@ -223,8 +222,7 @@ boost::asio::awaitable<void> export_fbx_arg_distributed::run() {
         FSys::create_directories(l_p);
       }
       detail::create_move(
-          l_movie_path, logger_ptr_,
-          movie::image_attr::make_default_attr(FSys::list_files(out_arg_.movie_file_dir, ".png")), arg_.size_
+          l_movie_path, logger_ptr_, FSys::list_files(out_arg_.movie_file_dir, ".png"), arg_.size_
       );
     }
     DOODLE_CHICK(!out_arg_.out_file_list.empty(), "没有生成任何文件，无法上传");
@@ -278,8 +276,7 @@ boost::asio::awaitable<void> export_fbx_arg_epiboly::run() {
       FSys::create_directories(l_p);
     }
     detail::create_move(
-        l_path, logger_ptr_, movie::image_attr::make_default_attr(FSys::list_files(out_arg_.movie_file_dir, ".png")),
-        size_
+        l_path, logger_ptr_, FSys::list_files(out_arg_.movie_file_dir, ".png"), size_
     );
   }
 }
