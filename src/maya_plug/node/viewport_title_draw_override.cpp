@@ -18,7 +18,7 @@
 
 namespace doodle::maya_plug {
 namespace {
-constexpr unsigned int k_font_size{28};
+constexpr unsigned int k_font_size{20};
 constexpr double k_margin{24.0};
 constexpr double k_line_step{40.0};
 
