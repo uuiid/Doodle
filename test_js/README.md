@@ -56,6 +56,8 @@ npx playwright show-report             # 打开上次的 HTML 报告
 | `FACE_CAPTURE_WAIT_MS` | `20000` | 转码用例轮询终态的最长时间 |
 | `FACE_CAPTURE_TRANSCODE_E2E` | 未设置 | 设为 `1` 时要求转码真的解算成功（`completed`）|
 | `KITSU_COOKIES` | 读注册表 `HKLM:\SOFTWARE\Doodle` 的 `kitsu_cookies` | 面部捕捉用例提交请求带的 token（`build_script/backup.ps1:3` 同一个值）；设置后优先于注册表 |
+| `IMAGE_TO_MOVE_DIR` | `D:/test_files/test_image/DW_ep0020_sc002` | 图片合成视频用例的图片序列目录（53 张 1920x1080 PNG）；缺失时用例自动跳过 |
+| `IMAGE_TO_MOVE_OUTPUT_DIR` | `<仓库>/build/test_image_to_move/output` | 图片合成视频用例输出目录（临时产物只写 `build/`）；用例需要本机 `ffmpeg` / `ffprobe` |
 
 **依赖本机文件的用例在文件缺失时会自动 `test.skip()`**，而不是硬失败——所以整套测试
 可以在没有这些素材的机器上跑完，只会跳过相应条目。
@@ -71,6 +73,7 @@ npx playwright show-report             # 打开上次的 HTML 报告
 | `ai_light.js` | AI 灯光全部 URI：会话 / 参考图 / Spec / 迭代判断 / 回传 / 候选产物 / 预设库 / 鉴权 |
 | `test_data_user.js` | 登录、鉴权、授权、用户上下文、todo 查询 |
 | `test-loc.js` | 本地作业提交（maya 检查、替换引用、自动灯光）、视频截图、socket.io 事件 |
+| `image_to_move.js` | 图片合成视频（`POST /api/doodle/task/image_to_move`）：无字幕/六位置文字字幕/帧进度字幕视频产出校验、字幕渲染位置与时间区间、字幕字段 400 校验与 401 鉴权 |
 | `test-model_library.js` | 模型库资产树与资产的增删改查 |
 | `test-attendance.js` | 自定义考勤与自定义任务条目 |
 | `test-work_xlsx_task_info.js` | 工作表自定义条目与考勤查询 |

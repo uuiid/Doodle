@@ -96,9 +96,6 @@ class image_to_move : public async_task {
   FSys::path path_;
   FSys::path out_path_;
   image_size image_size_;
-  shot shot_;
-  episodes eps_;
-  std::string user_name_;
   std::optional<subtitle_info> subtitle_{};
 
   // set image attr
@@ -117,9 +114,6 @@ class image_to_move : public async_task {
     nlohmann_json_j["path"].get_to(nlohmann_json_t.path_);
     nlohmann_json_j["out_path"].get_to(nlohmann_json_t.out_path_);
     nlohmann_json_j["image_size"].get_to(nlohmann_json_t.image_size_);
-    nlohmann_json_j["shot"].get_to(nlohmann_json_t.shot_);
-    nlohmann_json_j["episodes"].get_to(nlohmann_json_t.eps_);
-    nlohmann_json_j["user_name"].get_to(nlohmann_json_t.user_name_);
     if (nlohmann_json_j.contains("subtitle"))
       nlohmann_json_j.at("subtitle").get_to(nlohmann_json_t.subtitle_.emplace());
 
@@ -130,9 +124,6 @@ class image_to_move : public async_task {
     nlohmann_json_j["path"]       = nlohmann_json_t.path_;
     nlohmann_json_j["out_path"]   = nlohmann_json_t.out_path_;
     nlohmann_json_j["image_size"] = nlohmann_json_t.image_size_;
-    nlohmann_json_j["shot"]       = nlohmann_json_t.shot_;
-    nlohmann_json_j["episodes"]   = nlohmann_json_t.eps_;
-    nlohmann_json_j["user_name"]  = nlohmann_json_t.user_name_;
     if (nlohmann_json_t.subtitle_) nlohmann_json_j["subtitle"] = *nlohmann_json_t.subtitle_;
   }
 

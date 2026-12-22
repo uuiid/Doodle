@@ -14,7 +14,8 @@
     "test:ai_light": "playwright test ai_light.js",
     "test:casting": "playwright test casting.js",
     "test:face_capture": "playwright test face_capture.js",
-    "test:chunked_body": "playwright test chunked_body.js"
+    "test:chunked_body": "playwright test chunked_body.js",
+    "test:image_to_move": "playwright test image_to_move.js"
   },
   "author": "",
   "license": "ISC",

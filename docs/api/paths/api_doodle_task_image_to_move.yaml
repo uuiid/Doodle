@@ -12,7 +12,7 @@ post:
        `submit_time` 由服务端填写，`submitter` / `task_id` / `run_computer_id` 置为 nil uuid；
     2. 请求体顶层字段同时按 `doodle::detail::image_to_move` 反序列化
        （不再嵌套在 `task_data` 中）：`path`（图片目录，必填）、`out_path`、
-       `image_size`、`shot`、`episodes`、`user_name` 均为必填字段，`subtitle` 可选；
+       `image_size` 均为必填字段，`subtitle` 可选；
        解析 `path` 时会枚举目录下的 `.png` / `.exr` / `.jpg` 图片，目录下没有图片时抛错；
     3. `subtitle` 可选，`text` 的值类型同时决定字幕类型（两种模式互斥）：
        - `text` 为字符串：普通文字字幕，整个视频全程显示该文本；
@@ -43,9 +43,6 @@ post:
                 - path
                 - out_path
                 - image_size
-                - shot
-                - episodes
-                - user_name
               properties:
                 path:
                   type: string
@@ -56,14 +53,6 @@ post:
                 image_size:
                   type: object
                   description: 输出视频分辨率
-                shot:
-                  type: object
-                  description: 镜头信息
-                episodes:
-                  type: integer
-                  description: 集数
-                user_name:
-                  type: string
                 subtitle:
                   type: object
                   description: |

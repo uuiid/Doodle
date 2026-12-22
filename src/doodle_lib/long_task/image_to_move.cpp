@@ -314,12 +314,12 @@ boost::asio::awaitable<void> image_to_move::run() {
           case subtitle_position::top_left:
           case subtitle_position::top_center:
           case subtitle_position::top_right:
-            l_y = l_margin + l_text_size.height;
+            l_y = l_margin;
             break;
           case subtitle_position::bottom_left:
           case subtitle_position::bottom_center:
           case subtitle_position::bottom_right:
-            l_y = k_image.rows - l_margin;
+            l_y = k_image.rows - l_margin - l_text_size.height;
             break;
         }
         l_x = std::max(0, l_x);
