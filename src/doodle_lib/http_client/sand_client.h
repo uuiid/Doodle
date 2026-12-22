@@ -26,6 +26,7 @@ class DOODLELIB_API sand_client : public ai_client_base {
     part_type type_;
     std::string text_;
     std::string url_;
+    std::string asset_id_;
 
     friend void to_json(nlohmann::json& j, const part_t& in_part);
   };
@@ -111,6 +112,9 @@ class DOODLELIB_API sand_client : public ai_client_base {
 
  private:
   static doodle::seedance2::task_status parse_status(std::string_view in_status);
+  boost::asio::awaitable<http_response_t> upload_asset(
+      const FSys::path& in_path, const std::string& in_filename, const std::string& in_mime
+  );
 };
 
 }  // namespace doodle::http

@@ -1,7 +1,9 @@
 #include "test_sand_client_route.h"
 
 #include <doodle_core/exception/exception.h>
+#include <doodle_core/metadata/kitsu_ctx_t.h>
 
+#include <doodle_lib/core/core_set.h>
 #include <doodle_lib/core/http/json_body.h>
 #include <doodle_lib/doodle_lib_fwd.h>
 
@@ -11,7 +13,10 @@
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/asio/use_future.hpp>
+#include <boost/uuid/uuid_io.hpp>
 
+#include <filesystem>
+#include <fstream>
 #include <functional>
 
 namespace doodle::http {
@@ -49,9 +54,9 @@ void await_sync(boost::asio::awaitable<void>&& in_awaitable) {
 }
 
 constexpr std::string_view k_generations_target{"/v2/generations"};
+constexpr std::string_view k_assets_target{"/v1/assets"};
 constexpr std::string_view k_mock_generation_id{"987654321"};
 constexpr std::string_view k_mock_video_url{"https://files.example.com/video.mp4?signature=example"};
-constexpr std::string_view k_mock_ip{"203.0.113.7"};
 
 http_response_t make_response(boost::beast::http::status in_status, nlohmann::json in_body) {
   http_response_t l_res{};
@@ -482,21 +487,34 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_sand_client, get) {
     DOODLE_CHICK(!l_client.download_sender()->received().empty(), "下载未经过 download sender");
   });
 
-  l_result["submit_reference_image_signed"] = run_case([&] {
+  l_result["submit_reference_image_uploads_asset"] = run_case([&] {
     auto l_client = make_client();
-    l_client.set_url_sign_secret("test-secret");
-    l_client.ip_sender()->add_rule(
-        boost::beast::http::verb::get, "/ip",
-        {make_response(boost::beast::http::status::ok, std::string{k_mock_ip})}
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::post, std::string{k_assets_target},
+        {make_response(boost::beast::http::status::ok, nlohmann::json{{"id", 123456789}})}
     );
     l_client.main_sender()->add_rule(
         boost::beast::http::verb::post, std::string{k_generations_target}, {make_create_accepted()}
     );
 
+    const auto l_picture_id = core_set::get_set().get_uuid();
+    auto l_picture_path     = g_kitsu_ctx().get_sd2_pictures_file(l_picture_id, ".png");
+    std::error_code l_ec;
+    FSys::create_directories(l_picture_path.parent_path(), l_ec);
+    DOODLE_CHICK(!l_ec, "创建测试素材目录失败: {}", l_ec.message());
+    {
+      std::ofstream l_out{l_picture_path, std::ios::binary | std::ios::trunc};
+      const std::string l_bytes{"mock-png-bytes"};
+      l_out.write(l_bytes.data(), static_cast<std::streamsize>(l_bytes.size()));
+      DOODLE_CHICK(l_out.good(), "写入测试素材失败: {}", l_picture_path.generic_string());
+    }
+    const auto l_picture_url =
+        fmt::format("/api/seedance2/pictures/{}.png", boost::uuids::to_string(l_picture_id));
+
     auto l_request = make_video_request();
     l_request["content"] = nlohmann::json::array(
         {{{"type", "text"}, {"text", "mock"}},
-         {{"type", "image_url"}, {"image_url", {{"url", "/api/seedance2/pictures/mock.png"}}}}}
+         {{"type", "image_url"}, {"image_url", {{"url", l_picture_url}}}}}
     );
     auto l_task          = make_task(doodle::seedance2::task_status::preparing, doodle::seedance2::task_type::video);
     l_task.data_request_ = std::move(l_request);
@@ -507,17 +525,24 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_sand_client, get) {
         static_cast<int>(l_res.status_)
     );
 
-    const auto& l_body  = std::get<nlohmann::json>(l_client.main_sender()->received().front().body_);
-    bool l_found_signed = false;
+    DOODLE_CHICK(l_client.ip_sender()->received().empty(), "上传素材时不应请求公网 IP");
+    const auto& l_received = l_client.main_sender()->received();
+    DOODLE_CHICK(l_received.size() == 2, "上传加创建应发出 2 个请求, 实际 {}", l_received.size());
+    DOODLE_CHICK(l_received.front().target_ == k_assets_target, "第一个请求应上传素材: {}", l_received.front().target_);
+    DOODLE_CHICK(
+        std::holds_alternative<http_file_body_t>(l_received.front().body_), "上传请求体应为 multipart 临时文件"
+    );
+    const auto& l_body = std::get<nlohmann::json>(l_received.back().body_);
+    bool l_found_asset = false;
     for (const auto& l_part : l_body.at("parts")) {
       if (!l_part.contains("image")) continue;
-      const auto& l_url = l_part.at("image").at("url").get<std::string>();
-      DOODLE_CHICK(l_url.find(k_mock_ip) != std::string::npos, "参考图 URL 未带公网 IP: {}", l_url);
-      DOODLE_CHICK(l_url.find("sig=") != std::string::npos, "参考图 URL 未带签名: {}", l_url);
-      l_found_signed = true;
+      const auto& l_image = l_part.at("image");
+      DOODLE_CHICK(!l_image.contains("url"), "生成请求不应再包含素材 url");
+      DOODLE_CHICK(l_image.value("assetId", std::string{}) == "123456789", "参考图 assetId 不匹配");
+      l_found_asset = true;
     }
-    DOODLE_CHICK(l_found_signed, "请求体里没有 reference_image part");
-    DOODLE_CHICK(!l_client.ip_sender()->received().empty(), "带参考图时未先取 IP");
+    DOODLE_CHICK(l_found_asset, "请求体里没有 reference_image part");
+    FSys::remove(l_picture_path, l_ec);
   });
 
   l_result["submit_without_image_skips_ip"] = run_case([&] {
