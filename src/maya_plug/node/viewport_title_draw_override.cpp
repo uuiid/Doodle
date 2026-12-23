@@ -293,7 +293,7 @@ void viewport_title_draw_override::addUIDrawables(
   const double l_top_y    = static_cast<double>(l_height) - k_margin - static_cast<double>(k_font_size);
   const double l_bottom_y = k_margin;
   in_draw_manager.beginDrawable(MHWRender::MUIDrawManager::kNonSelectable);
-  in_draw_manager.setColor(MColor{1.0f, 1.0f, 1.0f, 1.0f});
+  in_draw_manager.setColor(MColor{1.0f, 1.0f, 0.0f, 1.0f});
   in_draw_manager.setFontName(conv::to_ms("Microsoft YaHei"));
   in_draw_manager.setFontSize(k_font_size);
   const auto l_draw_text = [&in_draw_manager](
