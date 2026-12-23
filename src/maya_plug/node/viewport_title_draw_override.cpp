@@ -21,6 +21,9 @@ namespace doodle::maya_plug {
 namespace {
 constexpr unsigned int k_font_size{20};
 constexpr double k_margin{24.0};
+constexpr double k_background_padding_x{10.0};
+constexpr double k_background_padding_y{4.0};
+constexpr double k_background_height{static_cast<double>(k_font_size) + k_background_padding_y * 2.0};
 
 struct viewport_title_data_t : MUserData {
   std::string title{};
@@ -162,6 +165,22 @@ std::string format_focal_length(double in_value) {
   return fmt::format("{:g}", in_value);
 }
 
+double estimate_text_width(const std::string& in_text) {
+  double l_width{0.0};
+  for (const char l_char : in_text) {
+    const auto l_ch = static_cast<unsigned char>(l_char);
+    if ((l_ch & 0xC0) == 0x80) {
+      continue;
+    }
+    if (l_ch < 0x80) {
+      l_width += (l_ch == ' ' || l_ch == ':' || l_ch == '.' || l_ch == '-') ? 0.35 : 0.65;
+    } else {
+      l_width += 1.0;
+    }
+  }
+  return l_width * static_cast<double>(k_font_size);
+}
+
 std::string current_date() {
   const std::time_t l_time = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
   std::tm l_tm{};
@@ -290,24 +309,57 @@ void viewport_title_draw_override::addUIDrawables(
   const double l_left_x   = k_margin;
   const double l_center_x = static_cast<double>(l_width) / 2.0;
   const double l_right_x  = static_cast<double>(l_width) - k_margin;
-  const double l_top_y    = static_cast<double>(l_height) - k_margin - static_cast<double>(k_font_size);
+  const double l_top_y    = static_cast<double>(l_height) - k_margin - k_background_height;
   const double l_bottom_y = k_margin;
+  struct viewport_title_item_t {
+    const std::string* text_{nullptr};
+    MHWRender::MUIDrawManager::TextAlignment alignment_{MHWRender::MUIDrawManager::kLeft};
+    double anchor_x_{0.0};
+    double box_bottom_{0.0};
+  };
+  const std::array<viewport_title_item_t, 6> l_items{
+      viewport_title_item_t{&l_data->title, MHWRender::MUIDrawManager::kLeft, l_left_x, l_top_y},
+      viewport_title_item_t{&l_data->producer, MHWRender::MUIDrawManager::kCenter, l_center_x, l_top_y},
+      viewport_title_item_t{&l_data->camera_name, MHWRender::MUIDrawManager::kRight, l_right_x, l_top_y},
+      viewport_title_item_t{&l_data->focal, MHWRender::MUIDrawManager::kLeft, l_left_x, l_bottom_y},
+      viewport_title_item_t{&l_data->frame, MHWRender::MUIDrawManager::kCenter, l_center_x, l_bottom_y},
+      viewport_title_item_t{&l_data->date, MHWRender::MUIDrawManager::kRight, l_right_x, l_bottom_y},
+  };
   in_draw_manager.beginDrawable(MHWRender::MUIDrawManager::kNonSelectable);
+  in_draw_manager.setColor(MColor{0.0f, 0.0f, 0.0f, 0.6f});
+  in_draw_manager.setPaintStyle(MHWRender::MUIDrawManager::kFlat);
+  for (const auto& l_item : l_items) {
+    const double l_box_width = estimate_text_width(*l_item.text_) + k_background_padding_x * 2.0;
+    double l_box_center_x{};
+    if (l_item.alignment_ == MHWRender::MUIDrawManager::kLeft) {
+      l_box_center_x = l_item.anchor_x_ + l_box_width / 2.0;
+    } else if (l_item.alignment_ == MHWRender::MUIDrawManager::kCenter) {
+      l_box_center_x = l_item.anchor_x_;
+    } else {
+      l_box_center_x = l_item.anchor_x_ - l_box_width / 2.0;
+    }
+    in_draw_manager.rect2d(
+        MPoint{l_box_center_x, l_item.box_bottom_ + k_background_height / 2.0, 0.0}, MVector{0.0, 1.0, 0.0},
+        l_box_width / 2.0, k_background_height / 2.0, true
+    );
+  }
   in_draw_manager.setColor(MColor{1.0f, 1.0f, 0.0f, 1.0f});
   in_draw_manager.setFontName(conv::to_ms("Microsoft YaHei"));
   in_draw_manager.setFontSize(k_font_size);
-  const auto l_draw_text = [&in_draw_manager](
-                               const std::string& in_text, double in_x, double in_y,
-                               MHWRender::MUIDrawManager::TextAlignment in_alignment
-                           ) {
-    in_draw_manager.text2d(MPoint{in_x, in_y, 0.0}, conv::to_ms(in_text), in_alignment);
-  };
-  l_draw_text(l_data->title, l_left_x, l_top_y, MHWRender::MUIDrawManager::kLeft);
-  l_draw_text(l_data->producer, l_center_x, l_top_y, MHWRender::MUIDrawManager::kCenter);
-  l_draw_text(l_data->camera_name, l_right_x, l_top_y, MHWRender::MUIDrawManager::kRight);
-  l_draw_text(l_data->focal, l_left_x, l_bottom_y, MHWRender::MUIDrawManager::kLeft);
-  l_draw_text(l_data->frame, l_center_x, l_bottom_y, MHWRender::MUIDrawManager::kCenter);
-  l_draw_text(l_data->date, l_right_x, l_bottom_y, MHWRender::MUIDrawManager::kRight);
+  for (const auto& l_item : l_items) {
+    double l_text_x{};
+    if (l_item.alignment_ == MHWRender::MUIDrawManager::kLeft) {
+      l_text_x = l_item.anchor_x_ + k_background_padding_x;
+    } else if (l_item.alignment_ == MHWRender::MUIDrawManager::kCenter) {
+      l_text_x = l_item.anchor_x_;
+    } else {
+      l_text_x = l_item.anchor_x_ - k_background_padding_x;
+    }
+    in_draw_manager.text2d(
+        MPoint{l_text_x, l_item.box_bottom_ + k_background_padding_y, 0.0}, conv::to_ms(*l_item.text_),
+        l_item.alignment_
+    );
+  }
   in_draw_manager.endDrawable();
 }
 }  // namespace doodle::maya_plug

@@ -119,8 +119,9 @@ cmds.setAttr(node + ".producer", "张三", type="string")
 
 - **刷新**：构造 draw override 时设置 `isAlwaysDirty = true`，每次视口刷新都会调用 `prepareForDraw()` 重新读取节点属性和场景状态。
 - **显示范围**：不按相机筛选，所有视口都会绘制。
-- **位置**：六个字段分两行三列固定在视口边缘。左列 x = `24`、中列 x = `viewportWidth / 2`、右列 x = `viewportWidth - 24`；上排 y = `viewportHeight - 24 - 20`、下排 y = `24`（`text2d` 的 y 为文字框底部）。左列使用 `kLeft`、中列使用 `kCenter`、右列使用 `kRight` 对齐。
+- **位置**：六个字段分两行三列固定在视口边缘。左列 x = `24`、中列 x = `viewportWidth / 2`、右列 x = `viewportWidth - 24`；上排背景框底部 y = `viewportHeight - 24 - 28`、下排背景框底部 y = `24`。左列使用 `kLeft`、中列使用 `kCenter`、右列使用 `kRight` 对齐。
 - **样式**：字号 `20` 像素，字体 `Microsoft YaHei`，黄色不透明文字，不可选择（`kNonSelectable`）。
+- **背景**：每段文字下方绘制一个半透明黑色矩形并设置 `kFlat` 填充，背景高度 `28` 像素（文字 20 像素 + 上下各 `4` 像素内边距），宽度按文字估算宽度加左右各 `10` 像素内边距；先绘制背景矩形、再绘制文字，确保背景在文字下层。
 - **几何**：节点 `isBounded()` 返回 `false`，绘制适配器 `isBounded()` 返回 `false`，不参与视锥裁剪，也不显示 3D 几何。
 - **图形 API**：`supportedDrawAPIs()` 返回 `MHWRender::kAllDevices`，`hasUIDrawables()` 返回 `true`。
 
