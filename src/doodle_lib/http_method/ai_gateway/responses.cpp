@@ -180,12 +180,6 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
         boost::beast::http::status::bad_request, "ai_studio_not_configured", "AI 工作室不存在或已被删除"
     );
   }
-  if (l_studio->seedance2_key_.empty()) {
-    co_return make_gateway_error(
-        boost::beast::http::status::bad_request, "upstream_not_configured", "AI 工作室未配置方舟密钥"
-    );
-  }
-
   if (person_.person_.remaining_completion_tokens_ <= 0) {
     co_return make_gateway_error(
         boost::beast::http::status::too_many_requests, "insufficient_quota", "剩余 token 余额不足"
@@ -205,8 +199,8 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   const auto l_backend = l_body.at("backend").get<sd2::task_backend>();
   l_body.erase("backend");
 
-  const bool l_stream        = l_body.value("stream", false);
-  const std::string l_model  = l_body.value("model", std::string{});
+  const bool l_stream        = l_body.at("stream").get<bool>();
+  const std::string l_model  = l_body.at("model").get<std::string>();
   if (l_model.empty()) {
     co_return make_gateway_error(boost::beast::http::status::bad_request, "invalid_request", "缺少 model");
   }
