@@ -1,0 +1,74 @@
+post:
+  tags:
+    - AI推理网关
+  summary: OpenAI Responses 协议推理网关
+  description: |
+    只实现 OpenAI Responses 协议，支持 `stream: true/false`；请求体除 `store` 强制为 `false` 外原样透传。
+
+    鉴权：`Authorization: Bearer <access_token>`，使用 Doodle 登录 JWT（由前端工具插件负责刷新）。
+    实体归属：必须携带请求头 `X-Doodle-Entity-Id`（合法 UUID）；缺失、非法、实体不存在或当前登录人无项目权限一律拒绝。
+    项目由实体的 `project_id` 得出；上游使用登录人的 AI 工作室方舟密钥。
+
+    计费：成功（`response.completed` 且 `status=completed`）按 `usage.total_tokens` 从登录人
+    `remaining_completion_tokens_` 扣减，并写入 `seedance2_task_2`（`type=inference`、`project_uuid_id=项目`、
+    `entity_id=实体`）；失败/中断不扣费。每个请求独立计费。
+  operationId: ai_gateway_responses_post
+  parameters:
+    - name: X-Doodle-Entity-Id
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: 本次调用归属的实体 id
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          additionalProperties: true
+          description: OpenAI Responses 请求体（`model`、`input`、`tools` 等）
+  responses:
+    '200':
+      description: 推理结果；`stream=true` 时为 `text/event-stream`，否则为最终 Response JSON
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+        text/event-stream:
+          schema:
+            type: string
+    '400':
+      description: 缺少/非法实体头、请求体非法、缺少 model、不支持 previous_response_id 等
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+    '401':
+      description: JWT 缺失、无效、过期或账号冻结
+    '403':
+      description: 实体不存在、无项目权限（code=entity_not_accessible）
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+    '429':
+      description: 余额不足（code=insufficient_quota）
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+    '502':
+      description: 上游错误或未正常返回终态
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+  security:
+    - bearerAuth: []

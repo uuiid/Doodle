@@ -210,13 +210,13 @@ ai_client_base::run_task_result_t seedance2_client::parse_inference_response(
   return l_result;
 }
 
-boost::asio::experimental::generator<ai_client_base::run_infer_task_result_t> seedance2_client::run_infer_task(
+boost::asio::experimental::generator<sse_event_t> seedance2_client::run_infer_task(
     const doodle::seedance2::task& in_task
 ) {
   return run_infer_task_impl(boost::asio::any_io_executor{g_io_context().get_executor()}, this, in_task);
 }
 
-boost::asio::experimental::generator<ai_client_base::run_infer_task_result_t> seedance2_client::run_infer_task_impl(
+boost::asio::experimental::generator<sse_event_t> seedance2_client::run_infer_task_impl(
     boost::asio::any_io_executor in_executor, seedance2_client* in_self, doodle::seedance2::task in_task
 ) {
   const auto l_uid = in_task.user_id_.is_nil() ? std::string{} : boost::uuids::to_string(in_task.user_id_);
@@ -239,18 +239,9 @@ boost::asio::experimental::generator<ai_client_base::run_infer_task_result_t> se
   l_request.header_.set(boost::beast::http::field::accept, "text/event-stream");
   l_request.header_.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
 
-  nlohmann::json l_usage{};
   auto l_stream = in_self->sender_->send_stream(l_request);
-  while (auto l_event = co_await l_stream) {
-    if ((l_event->event_ == "response.completed" || l_event->event_ == "response.incomplete" ||
-         l_event->event_ == "response.failed") &&
-        !l_event->data_.empty()) {
-      auto l_json = nlohmann::json::parse(l_event->data_);
-      if (l_json.contains("response") && l_json.at("response").is_object() &&
-          l_json.at("response").contains("usage") && l_json.at("response").at("usage").is_object())
-        l_usage = l_json.at("response").at("usage");
-    }
-    co_yield run_infer_task_result_t{.event_ = std::move(*l_event), .usage_ = l_usage};
+  while (auto l_part = co_await l_stream) {
+    co_yield std::move(*l_part);
   }
 }
 

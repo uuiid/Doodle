@@ -61,6 +61,7 @@ struct DOODLE_CORE_API task {
   chrono::system_zoned_time ended_at_{chrono::current_zone(), chrono::system_clock::now()};
 
   uuid project_uuid_id_;
+  uuid entity_id_;
   std::int64_t completion_tokens_{doodle_config::g_max_task_completion_tokens};
   uuid ai_generate_entity_id_;
   uuid subproject_id_;
@@ -87,6 +88,7 @@ struct DOODLE_CORE_API task {
     j["ended_at"]              = p.ended_at_;
     j["archived"]              = p.archived_;
     j["project_uuid_id"]       = p.project_uuid_id_;
+    j["entity_id"]             = p.entity_id_;
     j["completion_tokens"]     = p.completion_tokens_;
     j["ai_generate_entity_id"] = p.ai_generate_entity_id_;
     j["subproject_id"]         = p.subproject_id_;
@@ -97,6 +99,7 @@ struct DOODLE_CORE_API task {
     j.at("data_request").get_to(p.data_request_);
     j.at("ai_studio_id").get_to(p.ai_studio_id_);
     j.at("project_uuid_id").get_to(p.project_uuid_id_);
+    if (j.contains("entity_id")) j.at("entity_id").get_to(p.entity_id_);
     j.at("type").get_to(p.type_);
     j.at("backend").get_to(p.backend_);
     j.at("ai_generate_entity_id").get_to(p.ai_generate_entity_id_);

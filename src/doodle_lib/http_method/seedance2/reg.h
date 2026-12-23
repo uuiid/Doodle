@@ -11,11 +11,6 @@
 #include <doodle_lib/doodle_lib_fwd.h>
 #include <doodle_lib/http_client/ai_client_base.h>
 #include <doodle_lib/http_method/http_jwt_fun.h>
-// make_inference_client / run_inference_task 的声明在同目录的 inference_task.h（那份头是
-// 自洽的轻头文件，测试与接缝都可以只依赖它）。注意**只能在命名空间外**包含它 ——
-// 在 namespace 里 `#include` 会把那份头的 namespace 嵌套成
-// doodle::http::doodle::http，于是内部的 task_status 之类的名字全都找不到。
-#include <doodle_lib/http_method/seedance2/inference_task.h>
 
 #include <boost/asio/awaitable.hpp>
 #include <core/http/http_function.h>
@@ -29,9 +24,6 @@ orm::update_t add_remaining_tokens_for_person(
 );
 // 获取当周人员可以使用的 token 数量
 std::int64_t get_remaining_tokens_for_person(const uuid& in_person_id);
-
-// 推理任务的入口(make_inference_client / run_inference_task)在文件顶部的
-// inference_task.h 里声明。
 
 // 任务相关 ------------------
 // /api/seedance2/thumbnail/{id}.png

@@ -213,18 +213,30 @@ class http_stream_base<SocketType>::read_and_write_sse_parser {
     );
     in_self->parse_response_timeout(l_parser.get());
 
+    sse_event_t l_head{};
+    l_head.data_ = sse_event_t::res_header{
+        .status_ = l_parser.get().result(),
+        .header_ = l_parser.get().base(),
+    };
+    co_yield std::move(l_head);
+
     while (!l_parser.is_done()) {
       in_self->expires_after(in_self->timeout_);
-      auto l_bytes = co_await boost::beast::http::async_read_some(
+      (void)co_await boost::beast::http::async_read_some(
           *in_self->socket_, in_self->buffer_, l_parser, boost::asio::deferred
       );
-      (void)l_bytes;
       auto& l_queue = l_parser.get().body();
       while (!l_queue.empty()) {
-        auto l_event = std::move(l_queue.front());
+        auto l_item = std::move(l_queue.front());
         l_queue.pop_front();
-        co_yield std::move(l_event);
+        co_yield std::move(l_item);
       }
+    }
+    auto& l_queue = l_parser.get().body();
+    while (!l_queue.empty()) {
+      auto l_item = std::move(l_queue.front());
+      l_queue.pop_front();
+      co_yield std::move(l_item);
     }
 
     l_guard.done_ = true;

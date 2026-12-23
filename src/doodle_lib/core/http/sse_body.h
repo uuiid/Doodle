@@ -12,12 +12,16 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 namespace doodle::http {
 
 struct sse_event_t {
-  std::string event_{};
-  std::string data_{};
+  struct res_header {
+    std::optional<boost::beast::http::status> status_{};
+    std::optional<boost::beast::http::response_header<>> header_{};
+  };
+  std::variant<res_header, std::string> data_{};
 };
 
 struct sse_body {
@@ -25,61 +29,48 @@ struct sse_body {
 
   class reader {
     value_type& body_;
+    bool raw_mode_{false};
     std::string pending_{};
-    std::string event_{};
-    std::string data_{};
-    bool has_data_{false};
 
-    void dispatch_event() {
-      if (has_data_) {
-        body_.push_back(sse_event_t{.event_ = std::move(event_), .data_ = std::move(data_)});
-      }
-      event_.clear();
-      data_.clear();
-      has_data_ = false;
+    void push_message(std::string in_message) {
+      sse_event_t l_event{};
+      l_event.data_ = std::move(in_message);
+      body_.push_back(std::move(l_event));
     }
 
-    void process_line(std::string_view in_line) {
-      if (in_line.empty()) {
-        dispatch_event();
-        return;
-      }
-      if (in_line.front() == ':') return;
-
-      const auto l_colon = in_line.find(':');
-      const auto l_field = in_line.substr(0, l_colon);
-      std::string_view l_value{};
-      if (l_colon != std::string_view::npos) {
-        l_value = in_line.substr(l_colon + 1);
-        if (!l_value.empty() && l_value.front() == ' ') l_value.remove_prefix(1);
-      }
-
-      if (l_field == "event") {
-        event_.assign(l_value);
-      } else if (l_field == "data") {
-        if (has_data_) data_.push_back('\n');
-        data_.append(l_value);
-        has_data_ = true;
-      }
-    }
-
-    void parse_pending() {
-      std::size_t l_start = 0;
+    void extract_messages() {
       for (;;) {
-        const auto l_pos = pending_.find('\n', l_start);
+        const auto l_lf   = pending_.find("\n\n");
+        const auto l_crlf = pending_.find("\r\n\r\n");
+        std::size_t l_pos   = std::string::npos;
+        std::size_t l_delim = 0;
+        if (l_lf != std::string::npos) {
+          l_pos   = l_lf;
+          l_delim = 2;
+        }
+        if (l_crlf != std::string::npos && (l_pos == std::string::npos || l_crlf < l_pos)) {
+          l_pos   = l_crlf;
+          l_delim = 4;
+        }
         if (l_pos == std::string::npos) break;
-        std::string_view l_line{pending_.data() + l_start, l_pos - l_start};
-        if (!l_line.empty() && l_line.back() == '\r') l_line.remove_suffix(1);
-        l_start = l_pos + 1;
-        process_line(l_line);
+        const auto l_end = l_pos + l_delim;
+        push_message(pending_.substr(0, l_end));
+        pending_.erase(0, l_end);
       }
-      pending_.erase(0, l_start);
     }
 
    public:
     template <bool isRequest, class Fields>
-    explicit reader(boost::beast::http::header<isRequest, Fields>&, value_type& in_body)
-        : body_(in_body) {}
+    explicit reader(boost::beast::http::header<isRequest, Fields>& in_header, value_type& in_body)
+        : body_(in_body) {
+      if constexpr (!isRequest) {
+        const auto l_status       = in_header.result();
+        const auto l_content_type = in_header[boost::beast::http::field::content_type];
+        const bool l_success      = static_cast<std::uint16_t>(l_status) >= 200 &&
+                                    static_cast<std::uint16_t>(l_status) < 300;
+        raw_mode_ = !l_success || l_content_type.find("text/event-stream") == std::string_view::npos;
+      }
+    }
 
     void init(boost::optional<std::uint64_t> const&, boost::system::error_code& ec) { ec = {}; }
 
@@ -91,19 +82,16 @@ struct sse_body {
       boost::asio::buffer_copy(
           boost::asio::mutable_buffer{pending_.data() + l_old_size, l_extra}, in_buffers
       );
-      parse_pending();
+      if (!raw_mode_) extract_messages();
       ec = {};
       return l_extra;
     }
 
     void finish(boost::system::error_code& ec) {
       if (!pending_.empty()) {
-        std::string_view l_line{pending_};
-        if (!l_line.empty() && l_line.back() == '\r') l_line.remove_suffix(1);
-        process_line(l_line);
+        push_message(std::move(pending_));
         pending_.clear();
       }
-      dispatch_event();
       ec = {};
     }
   };

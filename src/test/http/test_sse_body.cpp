@@ -130,6 +130,30 @@ std::deque<sse_event_t> feed_reader(const std::string& in_data, const std::vecto
   return std::move(l_response.body());
 }
 
+void split_block(const std::string& in_block, std::string& out_event, std::string& out_data) {
+  out_event.clear();
+  out_data.clear();
+  std::size_t l_start = 0;
+  while (l_start <= in_block.size()) {
+    auto l_end = in_block.find('\n', l_start);
+    if (l_end == std::string::npos) l_end = in_block.size();
+    std::string_view l_line{in_block.data() + l_start, l_end - l_start};
+    if (!l_line.empty() && l_line.back() == '\r') l_line.remove_suffix(1);
+    if (l_line.starts_with("event:")) {
+      l_line.remove_prefix(6);
+      if (!l_line.empty() && l_line.front() == ' ') l_line.remove_prefix(1);
+      out_event.assign(l_line);
+    } else if (l_line.starts_with("data:")) {
+      l_line.remove_prefix(5);
+      if (!l_line.empty() && l_line.front() == ' ') l_line.remove_prefix(1);
+      if (!out_data.empty()) out_data.push_back('\n');
+      out_data.append(l_line);
+    }
+    if (l_end == in_block.size()) break;
+    l_start = l_end + 1;
+  }
+}
+
 void check_responses_stream(
     const std::deque<sse_event_t>& in_events, std::string_view in_expected_reasoning,
     std::string_view in_expected_output
@@ -140,19 +164,24 @@ void check_responses_stream(
   std::string l_output{};
   bool l_completed{false};
   bool l_done{false};
-  for (const auto& l_event : in_events) {
-    if (l_event.data_ == "[DONE]") {
+  for (const auto& l_item : in_events) {
+    const auto* l_block = std::get_if<std::string>(&l_item.data_);
+    DOODLE_CHICK(l_block != nullptr, "SSE 事件项不是消息块");
+    std::string l_event{};
+    std::string l_data{};
+    split_block(*l_block, l_event, l_data);
+    if (l_data == "[DONE]") {
       DOODLE_CHICK(!l_done, "[DONE] 重复出现");
-      DOODLE_CHICK(l_event.event_.empty(), "[DONE] 不应带 event 字段");
+      DOODLE_CHICK(l_event.empty(), "[DONE] 不应带 event 字段");
       l_done = true;
       continue;
     }
     DOODLE_CHICK(!l_done, "[DONE] 之后仍有事件");
 
-    const auto l_json = nlohmann::json::parse(l_event.data_);
+    const auto l_json = nlohmann::json::parse(l_data);
     const auto l_type = l_json.at("type").get<std::string>();
-    if (!l_event.event_.empty())
-      DOODLE_CHICK(l_event.event_ == l_type, "SSE event 字段与 JSON type 不一致: {} != {}", l_event.event_, l_type);
+    if (!l_event.empty())
+      DOODLE_CHICK(l_event == l_type, "SSE event 字段与 JSON type 不一致: {} != {}", l_event, l_type);
 
     if (l_type == "response.reasoning_summary_text.delta")
       l_reasoning += l_json.at("delta").get<std::string>();
@@ -175,7 +204,12 @@ void check_responses_stream(
   DOODLE_CHICK(l_output == in_expected_output, "output_text 聚合不匹配: {} != {}", l_output, in_expected_output);
   DOODLE_CHICK(l_completed, "缺少 response.completed 事件");
   DOODLE_CHICK(l_done, "缺少 [DONE] 结束块");
-  DOODLE_CHICK(in_events.back().data_ == "[DONE]", "最后一个事件不是 [DONE]");
+  const auto* l_last = std::get_if<std::string>(&in_events.back().data_);
+  DOODLE_CHICK(l_last != nullptr, "最后一个事件项不是消息块");
+  std::string l_last_event{};
+  std::string l_last_data{};
+  split_block(*l_last, l_last_event, l_last_data);
+  DOODLE_CHICK(l_last_data == "[DONE]", "最后一个事件不是 [DONE]");
 }
 
 boost::asio::awaitable<std::vector<sse_event_t>> read_chunked_sse(std::uint16_t in_port) {
@@ -244,10 +278,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_sse_body, get) {
         l_events.size() == l_expected.size(), "循环流事件数不一致: {} != {}", l_events.size(), l_expected.size()
     );
     for (std::size_t l_i = 0; l_i < l_events.size(); ++l_i) {
-      DOODLE_CHICK(
-          l_events[l_i].event_ == l_expected[l_i].event_, "循环流事件 {} event 不一致", l_i
-      );
-      DOODLE_CHICK(l_events[l_i].data_ == l_expected[l_i].data_, "循环流事件 {} data 不一致", l_i);
+      const auto* l_actual = std::get_if<std::string>(&l_events[l_i].data_);
+      const auto* l_expect = std::get_if<std::string>(&l_expected[l_i].data_);
+      DOODLE_CHICK(l_actual != nullptr && l_expect != nullptr, "循环流事件 {} 不是消息块", l_i);
+      DOODLE_CHICK(*l_actual == *l_expect, "循环流事件 {} 消息块不一致", l_i);
     }
   } catch (const std::exception& e) {
     l_stream_result.pass_   = false;
@@ -266,12 +300,13 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_sse_body, get) {
     const auto* l_events = std::get_if<std::deque<sse_event_t>>(&l_res.body_);
     DOODLE_CHICK(l_events != nullptr, "sender 返回的响应体不是 SSE 事件队列");
     DOODLE_CHICK(l_events->size() == 3, "sender SSE 事件数不一致: {} != 3", l_events->size());
-    DOODLE_CHICK((*l_events)[0].event_ == "response.output_text.delta", "第一个事件类型不匹配");
-    DOODLE_CHICK(
-        nlohmann::json::parse((*l_events)[0].data_).at("delta") == "hello", "第一个事件的 delta 不匹配"
-    );
-    DOODLE_CHICK((*l_events)[1].event_ == "response.completed", "第二个事件类型不匹配");
-    DOODLE_CHICK((*l_events)[2].data_ == "[DONE]", "最后一个事件不是 [DONE]");
+    std::string l_body{};
+    for (const auto& l_event : *l_events) {
+      const auto* l_block = std::get_if<std::string>(&l_event.data_);
+      DOODLE_CHICK(l_block != nullptr, "sender SSE 项不是消息块");
+      l_body += *l_block;
+    }
+    DOODLE_CHICK(l_body == k_local_sse_payload, "sender SSE 消息块拼接不一致");
   } catch (const std::exception& e) {
     l_sender_result.pass_   = false;
     l_sender_result.detail_ = e.what();

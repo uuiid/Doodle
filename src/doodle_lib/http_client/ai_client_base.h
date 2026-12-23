@@ -48,11 +48,6 @@ class DOODLELIB_API ai_client_base : public std::enable_shared_from_this<ai_clie
     std::int64_t completion_tokens_{0};
   };
 
-  struct run_infer_task_result_t {
-    sse_event_t event_{};
-    nlohmann::json usage_{};
-  };
-
   struct request_info_t {
     std::string model_{};
     std::string resolution_{};
@@ -63,7 +58,7 @@ class DOODLELIB_API ai_client_base : public std::enable_shared_from_this<ai_clie
 
   virtual boost::asio::awaitable<run_task_result_t> run_task(const doodle::seedance2::task& in_task);
 
-  virtual boost::asio::experimental::generator<run_infer_task_result_t> run_infer_task(
+  virtual boost::asio::experimental::generator<sse_event_t> run_infer_task(
       const doodle::seedance2::task& in_task
   );
 

@@ -31,9 +31,8 @@
 #include <doodle_lib/sqlite_orm/sqlite_database.h>
 
 #include "ai/ai_main.h"
-#include "kitsu/ai_light.h"
-#include "kitsu/ai_session.h"
 #include "kitsu/kitsu_reg_url.h"
+#include "ai_gateway/responses.h"
 #include "seedance2/reg.h"
 
 namespace doodle::http {
@@ -234,21 +233,7 @@ void reg_kitsu_urls(http_route& in_route) {
       .reg_c<doodle_ai_depth_estimation_file>()
       .reg_c<actions_projects_shots_import_frame_range>()
       .reg_c<actions_projects_sequences_casting_ue_assembly_harvest>()
-      .reg_c<shot_session_route>()
-      .reg_c<session_instance_route>()
-      .reg_c<reference_route>()
-      .reg_c<reference_instance_route>()
-      .reg_c<judge_route>()
-      .reg_c<iteration_submit_route>()
-      .reg_c<inference_route>()
-      .reg_c<candidate_begin_sequence_route>()
-      .reg_c<candidate_upload_frame_route>()
-      .reg_c<candidate_finish_sequence_route>()
-      .reg_c<candidate_movie_route>()
-      .reg_c<preset_route>()
-      .reg_c<preset_instance_route>()
-      .reg_c<ai_entity_session_route>()
-      .reg_c<ai_session_inference_route>()
+      .reg_c<ai_gateway_responses>()
 
       .reg_c<seedance2_thumbnail>()
       .reg_c<seedance2_pictures>()

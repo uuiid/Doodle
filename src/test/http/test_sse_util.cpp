@@ -89,11 +89,11 @@ boost::asio::awaitable<http_response_t> request_local_sse(
 boost::asio::awaitable<std::vector<sse_event_t>> consume_sse_stream(
     boost::asio::experimental::generator<sse_event_t> in_stream
 ) {
-  std::vector<sse_event_t> l_events{};
-  while (auto l_event = co_await in_stream.async_resume(boost::asio::use_awaitable)) {
-    l_events.push_back(std::move(*l_event));
+  std::vector<sse_event_t> l_parts{};
+  while (auto l_part = co_await in_stream.async_resume(boost::asio::use_awaitable)) {
+    l_parts.push_back(std::move(*l_part));
   }
-  co_return l_events;
+  co_return l_parts;
 }
 
 boost::asio::awaitable<std::vector<sse_event_t>> request_local_sse_stream(

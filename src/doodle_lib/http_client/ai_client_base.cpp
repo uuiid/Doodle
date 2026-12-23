@@ -42,7 +42,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> ai_client_base::run_ta
   co_return l_result;
 }
 
-boost::asio::experimental::generator<ai_client_base::run_infer_task_result_t> ai_client_base::run_infer_task(
+boost::asio::experimental::generator<sse_event_t> ai_client_base::run_infer_task(
     const doodle::seedance2::task& in_task
 ) {
   throw_exception(

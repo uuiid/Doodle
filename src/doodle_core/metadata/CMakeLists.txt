@@ -4,7 +4,6 @@ target_sources(
         PUBLIC
         assets.h
         assets_file.h
-        ai_session.h
         comment.h
         episodes.h
         importance.h

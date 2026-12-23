@@ -232,12 +232,13 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
     const auto* l_events = std::get_if<std::deque<sse_event_t>>(&l_local_sse_result.body_);
     DOODLE_CHICK(l_events != nullptr, "本地 SSE 响应体不是 SSE 事件队列");
     DOODLE_CHICK(l_events->size() == 3, "本地 SSE 事件数不一致: {} != 3", l_events->size());
-    DOODLE_CHICK((*l_events)[0].event_ == "response.output_text.delta", "本地 SSE 第一个事件类型不匹配");
-    DOODLE_CHICK(
-        nlohmann::json::parse((*l_events)[0].data_).at("delta") == "hello", "本地 SSE 第一个事件 delta 不匹配"
-    );
-    DOODLE_CHICK((*l_events)[1].event_ == "response.completed", "本地 SSE 第二个事件类型不匹配");
-    DOODLE_CHICK((*l_events)[2].data_ == "[DONE]", "本地 SSE 最后一个事件不是 [DONE]");
+    std::string l_local_body{};
+    for (const auto& l_event : *l_events) {
+      const auto* l_block = std::get_if<std::string>(&l_event.data_);
+      DOODLE_CHICK(l_block != nullptr, "本地 SSE 响应项不是消息块");
+      l_local_body += *l_block;
+    }
+    DOODLE_CHICK(l_local_body == k_local_sse_payload, "本地 SSE 响应内容与预期不一致");
   });
 
   const auto l_local_string_result = co_await request_local_sse(
@@ -253,14 +254,20 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
     DOODLE_CHICK(*l_text == k_local_sse_payload, "本地 SSE 字符串内容与预期不一致");
   });
 
-  const auto l_check_stream_events = [](const std::vector<sse_event_t>& in_events) {
-    DOODLE_CHICK(in_events.size() == 3, "send_stream 事件数不一致: {} != 3", in_events.size());
-    DOODLE_CHICK(in_events[0].event_ == "response.output_text.delta", "send_stream 第一个事件类型不匹配");
-    DOODLE_CHICK(
-        nlohmann::json::parse(in_events[0].data_).at("delta") == "hello", "send_stream 第一个事件 delta 不匹配"
-    );
-    DOODLE_CHICK(in_events[1].event_ == "response.completed", "send_stream 第二个事件类型不匹配");
-    DOODLE_CHICK(in_events[2].data_ == "[DONE]", "send_stream 最后一个事件不是 [DONE]");
+  const auto l_check_stream_events = [](const std::vector<sse_event_t>& in_parts) {
+    DOODLE_CHICK(!in_parts.empty(), "send_stream 未返回响应头");
+    const auto* l_head = std::get_if<sse_event_t::res_header>(&in_parts[0].data_);
+    DOODLE_CHICK(l_head != nullptr, "send_stream 首项不是响应头");
+    DOODLE_CHICK(l_head->status_.has_value(), "send_stream 首项缺少状态码");
+    DOODLE_CHICK(*l_head->status_ == boost::beast::http::status::ok, "send_stream 状态码异常");
+    DOODLE_CHICK(l_head->header_.has_value(), "send_stream 首项缺少响应头");
+    std::string l_body{};
+    for (std::size_t l_idx = 1; l_idx < in_parts.size(); ++l_idx) {
+      const auto* l_block = std::get_if<std::string>(&in_parts[l_idx].data_);
+      DOODLE_CHICK(l_block != nullptr, "send_stream 后续项不是 SSE 消息块");
+      l_body += *l_block;
+    }
+    DOODLE_CHICK(l_body == k_local_sse_payload, "send_stream 原始响应内容与预期不一致");
   };
 
   case_result_t l_local_stream_result{.pass_ = true};
