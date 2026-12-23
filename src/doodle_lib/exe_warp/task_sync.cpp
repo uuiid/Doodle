@@ -57,9 +57,11 @@ boost::asio::awaitable<void> task_sync::run() {
       DOODLE_CHICK(!l_ue_project_dir.empty(), "未找到本地UE项目 {}", (l_root / l_info.from_path_));
       auto l_local_path = l_root / l_info.from_path_;
       if (!FSys::exists(l_local_path)) continue;
+      logger_ptr_->info("找到本地文件 {}", l_local_path);
       if (FSys::is_directory(l_local_path))
         for (auto&& p : FSys::recursive_directory_iterator(l_local_path)) {
           if (p.is_directory()) continue;
+          logger_ptr_->info("找到本地文件 {}", p.path());
           auto l_relative_path = p.path().lexically_relative(l_ue_project_dir);
           auto l_remote_path   = l_info.to_path_ / p.path().lexically_relative(l_local_path);
           if (FSys::is_old_file(l_remote_path, p.path()))
@@ -70,6 +72,8 @@ boost::asio::awaitable<void> task_sync::run() {
         if (FSys::is_old_file(l_info.to_path_, l_local_path))
           l_ue_upload_list.push_back({l_local_path, l_relative_path.generic_string()});
       };
+      for (auto&& l_upload : l_ue_upload_list)
+        logger_ptr_->info("准备上传文件 {} -> {}", l_upload.local_path_, l_upload.field_name_);
       if (!l_ue_upload_list.empty())
         co_await kitsu_client_->upload_shot_animation_ue(l_info.task_id_, l_ue_upload_list);
       co_await kitsu_client_->comment_task(
