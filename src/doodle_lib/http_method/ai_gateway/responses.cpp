@@ -1,5 +1,3 @@
-#include <doodle_lib/http_method/ai_gateway/responses.h>
-
 #include <doodle_core/configure/static_value.h>
 #include <doodle_core/metadata/ai_studio.h>
 #include <doodle_core/metadata/entity.h>
@@ -13,6 +11,7 @@
 #include <doodle_lib/http_client/ai_client_factory.h>
 #include <doodle_lib/http_client/seedance2_client.h>
 #include <doodle_lib/http_method/ai_gateway/gateway_billing.h>
+#include <doodle_lib/http_method/ai_gateway/responses.h>
 #include <doodle_lib/http_method/http_jwt_fun.h>
 #include <doodle_lib/logger/logger.h>
 #include <doodle_lib/sqlite_orm/orm/orm.h>
@@ -22,11 +21,10 @@
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/beast/http.hpp>
 
-#include <spdlog/spdlog.h>
-
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <spdlog/spdlog.h>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -131,14 +129,6 @@ class ai_gateway_sse_body_t : public http_body_stream_t {
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   using namespace orm;
-
-  const std::string l_auth{in_handle->req_header_[boost::beast::http::field::authorization]};
-  if (!l_auth.starts_with("Bearer ")) {
-    co_return make_gateway_error(
-        boost::beast::http::status::unauthorized, "invalid_api_key", "缺少 Authorization: Bearer 凭据"
-    );
-  }
-
   const std::string l_entity_id_str{in_handle->req_header_["X-Doodle-Entity-Id"]};
   if (l_entity_id_str.empty()) {
     co_return make_gateway_error(
@@ -218,7 +208,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
     );
   }
 
-  bool l_stream            = false;
+  bool l_stream = false;
   std::string l_model{};
   std::optional<std::string> l_param_error{};
   try {
@@ -237,7 +227,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   l_body["store"]  = false;
   l_body["stream"] = true;
 
-  auto l_client = std::make_shared<seedance2_client>();
+  auto l_client    = std::make_shared<seedance2_client>();
   l_client->set_token(l_studio->seedance2_key_);
   l_client->set_logger(g_logger_ctrl().get_http());
   l_client->set_url_sign_secret(core_set::get_set().ai_client_factory_->get_url_sign_secret());
@@ -254,34 +244,28 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   l_client_task.archived_        = false;
 
   gateway_billing_t l_billing{};
-  l_billing.person_id_   = l_owner_id;
-  l_billing.project_id_  = l_entity.project_id_;
-  l_billing.entity_id_   = l_entity.uuid_id_;
+  l_billing.person_id_    = l_owner_id;
+  l_billing.project_id_   = l_entity.project_id_;
+  l_billing.entity_id_    = l_entity.uuid_id_;
   l_billing.ai_studio_id_ = l_studio->uuid_id_;
-  l_billing.model_name_  = l_model;
-  l_billing.stream_      = l_stream;
+  l_billing.model_name_   = l_model;
+  l_billing.stream_       = l_stream;
 
-  auto l_upstream = l_client->run_infer_task(l_client_task);
-  auto l_head     = co_await l_upstream.async_resume(boost::asio::use_awaitable);
+  auto l_upstream         = l_client->run_infer_task(l_client_task);
+  auto l_head             = co_await l_upstream.async_resume(boost::asio::use_awaitable);
   if (!l_head) {
     co_await settle_gateway_billing(l_billing, nlohmann::json::object());
-    co_return make_gateway_error(
-        boost::beast::http::status::bad_gateway, "upstream_error", "上游未返回响应"
-    );
+    co_return make_gateway_error(boost::beast::http::status::bad_gateway, "upstream_error", "上游未返回响应");
   }
 
   if (!std::holds_alternative<sse_event_t::res_header>(l_head->data_)) {
     co_await settle_gateway_billing(l_billing, nlohmann::json::object());
-    co_return make_gateway_error(
-        boost::beast::http::status::bad_gateway, "upstream_error", "上游响应缺少状态头"
-    );
+    co_return make_gateway_error(boost::beast::http::status::bad_gateway, "upstream_error", "上游响应缺少状态头");
   }
   const auto l_res_header = std::get<sse_event_t::res_header>(std::move(l_head->data_));
   if (!l_res_header.status_.has_value() || !l_res_header.header_.has_value()) {
     co_await settle_gateway_billing(l_billing, nlohmann::json::object());
-    co_return make_gateway_error(
-        boost::beast::http::status::bad_gateway, "upstream_error", "上游响应缺少状态头"
-    );
+    co_return make_gateway_error(boost::beast::http::status::bad_gateway, "upstream_error", "上游响应缺少状态头");
   }
   const auto l_status = *l_res_header.status_;
   const std::string l_content_type{(*l_res_header.header_)[boost::beast::http::field::content_type]};
@@ -318,9 +302,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   if (l_is_sse) {
     if (!l_terminal.has_value()) {
       co_await settle_gateway_billing(l_billing, nlohmann::json::object());
-      co_return make_gateway_error(
-          boost::beast::http::status::bad_gateway, "upstream_error", "上游流在终态事件前结束"
-      );
+      co_return make_gateway_error(boost::beast::http::status::bad_gateway, "upstream_error", "上游流在终态事件前结束");
     }
     auto l_response = std::move(*l_terminal);
     co_await settle_gateway_billing(l_billing, l_response);
@@ -337,9 +319,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   }
   if (!l_parsed) {
     co_await settle_gateway_billing(l_billing, nlohmann::json::object());
-    co_return make_gateway_error(
-        boost::beast::http::status::bad_gateway, "upstream_error", "上游响应不是合法 JSON"
-    );
+    co_return make_gateway_error(boost::beast::http::status::bad_gateway, "upstream_error", "上游响应不是合法 JSON");
   }
   co_await settle_gateway_billing(l_billing, l_response);
   co_return std::make_unique<http_body_json_t>(std::move(l_response));
