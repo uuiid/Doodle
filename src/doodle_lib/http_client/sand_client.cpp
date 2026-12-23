@@ -449,53 +449,38 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::submit_ta
       l_sand_req.parts_, [](const part_t& in_part) { return in_part.type_ != part_t::part_type::text; }
   );
   if (l_has_reference_media) {
-    bool l_upload_failed               = false;
-    std::string l_local_error{};
     std::unordered_map<std::string, std::string> l_uploaded_assets{};
-    try {
-      for (std::size_t i = 0; i < l_sand_req.parts_.size(); ++i) {
-        auto& l_part = l_sand_req.parts_[i];
-        if (l_part.type_ == part_t::part_type::text) continue;
-        const auto l_source = resolve_upload_source(l_part.url_, l_part.type_);
-        const auto l_key    = fmt::format("{}|{}", static_cast<int>(l_part.type_), l_part.url_);
-        if (const auto l_it = l_uploaded_assets.find(l_key); l_it != l_uploaded_assets.end()) {
-          l_part.asset_id_ = l_it->second;
-          continue;
-        }
-        const auto l_res = co_await upload_asset(l_source.path_, l_source.filename_, l_source.mime_);
-        if (l_res.result_ != boost::beast::http::status::ok) {
-          l_upload_failed = true;
-          nlohmann::json l_error = nlohmann::json::object();
-          if (const auto* l_body = std::get_if<nlohmann::json>(&l_res.body_); l_body != nullptr)
-            l_error = *l_body;
-          else
-            l_error["error"] = l_res.body_as_string();
-          if (!l_error.is_object()) l_error = nlohmann::json{{"error", l_error}};
-          l_error["stage"]       = "upload_asset";
-          l_error["part_index"]  = i;
-          l_error["part_type"]   = part_type_name(l_part.type_);
-          l_error["http_status"] = static_cast<std::uint32_t>(l_res.result_);
-          l_result.data_response_ = std::move(l_error);
-          l_result.status_        = doodle::seedance2::task_status::failed;
-          l_result.need_retry_    = is_submit_retryable(l_res.result_);
-          SPDLOG_LOGGER_ERROR(
-              logger_, "Sand 上传素材失败: HTTP {} body {}", l_res.result_, l_result.data_response_.dump()
-          );
-          break;
-        }
-        l_part.asset_id_ = parse_upload_asset_id(std::get<nlohmann::json>(l_res.body_));
-        l_uploaded_assets.emplace(l_key, l_part.asset_id_);
+    for (std::size_t i = 0; i < l_sand_req.parts_.size(); ++i) {
+      auto& l_part = l_sand_req.parts_[i];
+      if (l_part.type_ == part_t::part_type::text) continue;
+      const auto l_source = resolve_upload_source(l_part.url_, l_part.type_);
+      const auto l_key    = fmt::format("{}|{}", static_cast<int>(l_part.type_), l_part.url_);
+      if (const auto l_it = l_uploaded_assets.find(l_key); l_it != l_uploaded_assets.end()) {
+        l_part.asset_id_ = l_it->second;
+        continue;
       }
-    } catch (const std::exception& l_e) {
-      l_local_error = l_e.what();
+      const auto l_res = co_await upload_asset(l_source.path_, l_source.filename_, l_source.mime_);
+      if (l_res.result_ != boost::beast::http::status::ok) {
+        nlohmann::json l_error = nlohmann::json::object();
+        if (const auto* l_body = std::get_if<nlohmann::json>(&l_res.body_); l_body != nullptr)
+          l_error = *l_body;
+        else
+          l_error["error"] = l_res.body_as_string();
+        if (!l_error.is_object()) l_error = nlohmann::json{{"error", l_error}};
+        l_error["stage"]       = "upload_asset";
+        l_error["part_index"]  = i;
+        l_error["part_type"]   = part_type_name(l_part.type_);
+        l_error["http_status"] = static_cast<std::uint32_t>(l_res.result_);
+        l_result.data_response_ = std::move(l_error);
+        l_result.status_        = doodle::seedance2::task_status::failed;
+        SPDLOG_LOGGER_ERROR(
+            logger_, "Sand 上传素材失败: HTTP {} body {}", l_res.result_, l_result.data_response_.dump()
+        );
+        co_return l_result;
+      }
+      l_part.asset_id_ = parse_upload_asset_id(std::get<nlohmann::json>(l_res.body_));
+      l_uploaded_assets.emplace(l_key, l_part.asset_id_);
     }
-    if (!l_local_error.empty()) {
-      l_result.status_        = doodle::seedance2::task_status::failed;
-      l_result.data_response_ = nlohmann::json{{"stage", "upload_asset"}, {"error", l_local_error}};
-      logger_->error("Sand 上传素材失败: {}", l_local_error);
-      co_return l_result;
-    }
-    if (l_upload_failed) co_return l_result;
   }
 
   const nlohmann::json l_body = l_sand_req;
