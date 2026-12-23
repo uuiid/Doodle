@@ -9,7 +9,7 @@
 #include <doodle_lib/core/http/http_body.h>
 #include <doodle_lib/core/http/json_body.h>
 #include <doodle_lib/http_client/ai_client_factory.h>
-#include <doodle_lib/http_client/seedance2_client.h>
+#include <doodle_lib/http_client/ai_client_base.h>
 #include <doodle_lib/http_method/ai_gateway/gateway_billing.h>
 #include <doodle_lib/http_method/ai_gateway/responses.h>
 #include <doodle_lib/http_method/http_jwt_fun.h>
@@ -211,11 +211,6 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   l_body["store"]  = false;
   l_body["stream"] = true;
 
-  auto l_client    = std::make_shared<seedance2_client>();
-  l_client->set_token(l_studio->seedance2_key_);
-  l_client->set_logger(g_logger_ctrl().get_http());
-  l_client->set_url_sign_secret(core_set::get_set().ai_client_factory_->get_url_sign_secret());
-
   sd2::task l_client_task{};
   l_client_task.type_            = sd2::task_type::inference;
   l_client_task.backend_         = sd2::task_backend::seedance2;
@@ -226,6 +221,8 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   l_client_task.model_name_      = l_model;
   l_client_task.data_request_    = std::move(l_body);
   l_client_task.archived_        = false;
+
+  auto l_client = core_set::get_set().ai_client_factory_->get_client(l_client_task, *l_studio);
 
   gateway_billing_t l_billing{};
   l_billing.person_id_    = l_owner_id;
