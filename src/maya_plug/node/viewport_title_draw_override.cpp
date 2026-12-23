@@ -21,7 +21,6 @@ namespace doodle::maya_plug {
 namespace {
 constexpr unsigned int k_font_size{20};
 constexpr double k_margin{24.0};
-constexpr double k_line_step{40.0};
 
 struct viewport_title_data_t : MUserData {
   std::string title{};
@@ -288,19 +287,27 @@ void viewport_title_draw_override::addUIDrawables(
     return;
   }
 
-  const double l_x = k_margin;
-  double l_y       = static_cast<double>(l_height) - k_margin * 3 - static_cast<double>(k_font_size);
-  const std::array<std::string, 6> l_lines{
-      l_data->title, l_data->producer, l_data->camera_name, l_data->focal, l_data->frame, l_data->date,
-  };
+  const double l_left_x   = k_margin;
+  const double l_center_x = static_cast<double>(l_width) / 2.0;
+  const double l_right_x  = static_cast<double>(l_width) - k_margin;
+  const double l_top_y    = static_cast<double>(l_height) - k_margin - static_cast<double>(k_font_size);
+  const double l_bottom_y = k_margin;
   in_draw_manager.beginDrawable(MHWRender::MUIDrawManager::kNonSelectable);
   in_draw_manager.setColor(MColor{1.0f, 1.0f, 1.0f, 1.0f});
   in_draw_manager.setFontName(conv::to_ms("Microsoft YaHei"));
   in_draw_manager.setFontSize(k_font_size);
-  for (const auto& l_line : l_lines) {
-    in_draw_manager.text2d(MPoint{l_x, l_y, 0.0}, conv::to_ms(l_line), MHWRender::MUIDrawManager::kLeft);
-    l_y -= k_line_step;
-  }
+  const auto l_draw_text = [&in_draw_manager](
+                               const std::string& in_text, double in_x, double in_y,
+                               MHWRender::MUIDrawManager::TextAlignment in_alignment
+                           ) {
+    in_draw_manager.text2d(MPoint{in_x, in_y, 0.0}, conv::to_ms(in_text), in_alignment);
+  };
+  l_draw_text(l_data->title, l_left_x, l_top_y, MHWRender::MUIDrawManager::kLeft);
+  l_draw_text(l_data->producer, l_center_x, l_top_y, MHWRender::MUIDrawManager::kCenter);
+  l_draw_text(l_data->camera_name, l_right_x, l_top_y, MHWRender::MUIDrawManager::kRight);
+  l_draw_text(l_data->focal, l_left_x, l_bottom_y, MHWRender::MUIDrawManager::kLeft);
+  l_draw_text(l_data->frame, l_center_x, l_bottom_y, MHWRender::MUIDrawManager::kCenter);
+  l_draw_text(l_data->date, l_right_x, l_bottom_y, MHWRender::MUIDrawManager::kRight);
   in_draw_manager.endDrawable();
 }
 }  // namespace doodle::maya_plug

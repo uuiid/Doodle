@@ -81,16 +81,16 @@ cmds.setAttr(node + ".producer", "张三", type="string")
 
 ## 4. 显示内容与取值规则
 
-固定按以下六行从上到下显示：
+六个字段分别显示在视口边缘的六个位置（两行三列）：
 
-| 显示行 | 内容来源 | 未设置 / 无效时的显示 |
-| --- | --- | --- |
-| `文件名: ...` | `file_name_override`；为空时取 `MFileIO::currentFile()` 的文件名（去掉目录，保留扩展名） | 当前场景未保存、文件名为空时显示 `untitled` |
-| `制作人: ...` | `producer` | 属性为空时显示 `未知` |
-| `相机名称: ...` | `camera_focal_length` 连接源 `MPlug::source()` 所属节点的父变换节点名称 | 未连接或取不到时显示 `未知` |
-| `焦距: ...` | `camera_focal_length` 的数值 | 数值为 `0`（绝对值小于 `1e-9`）时显示 `未知`；不显示单位 |
-| `帧: <开始> - <结束>   当前: <当前>   帧速率: <帧率>` | 开始帧、结束帧、当前帧由 `MAnimControl::minTime()` / `maxTime()` / `currentTime()` 按 Maya 当前时间单位实时读取；帧速率由 `MTime::uiUnit()` 枚举直接转换 | 无法识别的帧率单位显示 `未知` |
-| `日期: YYYY/MM/DD` | 本机当前日期（`std::chrono::system_clock` + 本地时间） | 无 |
+| 位置 | 显示内容 | 内容来源 | 未设置 / 无效时的显示 |
+| --- | --- | --- | --- |
+| 左上 | `文件名: ...` | `file_name_override`；为空时取 `MFileIO::currentFile()` 的文件名（去掉目录，保留扩展名） | 当前场景未保存、文件名为空时显示 `untitled` |
+| 中上 | `制作人: ...` | `producer` | 属性为空时显示 `未知` |
+| 右上 | `相机名称: ...` | `camera_focal_length` 连接源 `MPlug::source()` 所属节点的父变换节点名称 | 未连接或取不到时显示 `未知` |
+| 左下 | `焦距: ...` | `camera_focal_length` 的数值 | 数值为 `0`（绝对值小于 `1e-9`）时显示 `未知`；不显示单位 |
+| 中下 | `帧: <开始> - <结束>   当前: <当前>   帧速率: <帧率>` | 开始帧、结束帧、当前帧由 `MAnimControl::minTime()` / `maxTime()` / `currentTime()` 按 Maya 当前时间单位实时读取；帧速率由 `MTime::uiUnit()` 枚举直接转换 | 无法识别的帧率单位显示 `未知` |
+| 右下 | `日期: YYYY/MM/DD` | 本机当前日期（`std::chrono::system_clock` + 本地时间） | 无 |
 
 ### 4.1 相机名称与焦距
 
@@ -119,7 +119,7 @@ cmds.setAttr(node + ".producer", "张三", type="string")
 
 - **刷新**：构造 draw override 时设置 `isAlwaysDirty = true`，每次视口刷新都会调用 `prepareForDraw()` 重新读取节点属性和场景状态。
 - **显示范围**：不按相机筛选，所有视口都会绘制。
-- **位置**：固定在视口左上区域，左边距 `24` 像素；首行基线为 `viewportHeight - 24 * 3 - 20`，行距 `40` 像素。
+- **位置**：六个字段分两行三列固定在视口边缘。左列 x = `24`、中列 x = `viewportWidth / 2`、右列 x = `viewportWidth - 24`；上排 y = `viewportHeight - 24 - 20`、下排 y = `24`（`text2d` 的 y 为文字框底部）。左列使用 `kLeft`、中列使用 `kCenter`、右列使用 `kRight` 对齐。
 - **样式**：字号 `20` 像素，字体 `Microsoft YaHei`，白色不透明文字，不可选择（`kNonSelectable`）。
 - **几何**：节点 `isBounded()` 返回 `false`，绘制适配器 `isBounded()` 返回 `false`，不参与视锥裁剪，也不显示 3D 几何。
 - **图形 API**：`supportedDrawAPIs()` 返回 `MHWRender::kAllDevices`，`hasUIDrawables()` 返回 `true`。
