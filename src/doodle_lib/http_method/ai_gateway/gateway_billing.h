@@ -20,6 +20,7 @@ struct gateway_billing_t {
   uuid ai_studio_id_{};
   std::string model_name_{};
   bool stream_{false};
+  seedance2::task_backend backend_{seedance2::task_backend::seedance2};
   chrono::system_zoned_time started_at_{chrono::current_zone(), chrono::system_clock::now()};
 };
 

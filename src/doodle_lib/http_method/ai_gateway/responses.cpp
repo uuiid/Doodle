@@ -202,6 +202,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
     );
   }
 
+  const auto l_backend = l_body.at("backend").get<sd2::task_backend>();
+  l_body.erase("backend");
+
   const bool l_stream        = l_body.value("stream", false);
   const std::string l_model  = l_body.value("model", std::string{});
   if (l_model.empty()) {
@@ -213,7 +216,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
 
   sd2::task l_client_task{};
   l_client_task.type_            = sd2::task_type::inference;
-  l_client_task.backend_         = sd2::task_backend::seedance2;
+  l_client_task.backend_         = l_backend;
   l_client_task.user_id_         = l_owner_id;
   l_client_task.ai_studio_id_    = l_studio->uuid_id_;
   l_client_task.project_uuid_id_ = l_entity.project_id_;
@@ -231,6 +234,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   l_billing.ai_studio_id_ = l_studio->uuid_id_;
   l_billing.model_name_   = l_model;
   l_billing.stream_       = l_stream;
+  l_billing.backend_      = l_backend;
 
   auto l_upstream         = l_client->run_infer_task(l_client_task);
   auto l_head             = co_await l_upstream.async_resume(boost::asio::use_awaitable);

@@ -69,7 +69,7 @@ boost::asio::awaitable<void> settle_gateway_billing(
 
   seedance2::task l_task{};
   l_task.type_                = seedance2::task_type::inference;
-  l_task.backend_             = seedance2::task_backend::seedance2;
+  l_task.backend_             = in_billing.backend_;
   l_task.status_              = l_ok ? seedance2::task_status::succeeded : seedance2::task_status::failed;
   l_task.user_id_             = in_billing.person_id_;
   l_task.project_uuid_id_     = in_billing.project_id_;
