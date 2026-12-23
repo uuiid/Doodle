@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -30,6 +31,7 @@ struct sse_body {
   class reader {
     value_type& body_;
     bool raw_mode_{false};
+    std::function<bool()> resolve_raw_mode_{};
     std::string pending_{};
 
     void push_message(std::string in_message) {
@@ -64,11 +66,13 @@ struct sse_body {
     explicit reader(boost::beast::http::header<isRequest, Fields>& in_header, value_type& in_body)
         : body_(in_body) {
       if constexpr (!isRequest) {
-        const auto l_status       = in_header.result();
-        const auto l_content_type = in_header[boost::beast::http::field::content_type];
-        const bool l_success      = static_cast<std::uint16_t>(l_status) >= 200 &&
-                                    static_cast<std::uint16_t>(l_status) < 300;
-        raw_mode_ = !l_success || l_content_type.find("text/event-stream") == std::string_view::npos;
+        resolve_raw_mode_ = [&in_header]() {
+          const auto l_status       = in_header.result();
+          const auto l_content_type = in_header[boost::beast::http::field::content_type];
+          const bool l_success      = static_cast<std::uint16_t>(l_status) >= 200 &&
+                                      static_cast<std::uint16_t>(l_status) < 300;
+          return !l_success || l_content_type.find("text/event-stream") == std::string_view::npos;
+        };
       }
     }
 
@@ -76,6 +80,10 @@ struct sse_body {
 
     template <class ConstBufferSequence>
     std::size_t put(ConstBufferSequence const& in_buffers, boost::system::error_code& ec) {
+      if (resolve_raw_mode_) {
+        raw_mode_         = resolve_raw_mode_();
+        resolve_raw_mode_ = {};
+      }
       const auto l_extra    = boost::beast::buffer_bytes(in_buffers);
       const auto l_old_size = pending_.size();
       pending_.resize(l_old_size + l_extra);

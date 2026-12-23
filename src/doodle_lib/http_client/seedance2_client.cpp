@@ -219,15 +219,11 @@ boost::asio::experimental::generator<sse_event_t> seedance2_client::run_infer_ta
 boost::asio::experimental::generator<sse_event_t> seedance2_client::run_infer_task_impl(
     boost::asio::any_io_executor in_executor, seedance2_client* in_self, doodle::seedance2::task in_task
 ) {
-  const auto l_uid = in_task.user_id_.is_nil() ? std::string{} : boost::uuids::to_string(in_task.user_id_);
-
   auto l_body      = in_task.data_request_;
   l_body["store"]  = false;
   l_body["stream"] = true;
 
-  // 每次尝试都重新取 IP 并**重新签名**
-  auto l_ip       = co_await boost::asio::co_spawn(in_executor, in_self->get_ip_str(), boost::asio::deferred);
-  auto l_req_json = add_ip_to_req(l_body, l_ip, in_self->url_sign_secret_, l_uid);
+  auto l_req_json = l_body;
 
   http_request_t l_request{};
   l_request.method_             = boost::beast::http::verb::post;

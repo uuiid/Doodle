@@ -93,13 +93,19 @@ std::optional<nlohmann::json> parse_terminal_event(const std::string& in_block) 
 class ai_gateway_sse_body_t : public http_body_stream_t {
   using stream_type = boost::asio::experimental::generator<sse_event_t>;
 
+  std::shared_ptr<ai_client_base> client_;
   stream_type stream_;
   gateway_billing_t billing_;
   bool settled_{false};
 
  public:
-  ai_gateway_sse_body_t(stream_type in_stream, gateway_billing_t in_billing)
-      : http_body_stream_t(), stream_(std::move(in_stream)), billing_(std::move(in_billing)) {}
+  ai_gateway_sse_body_t(
+      std::shared_ptr<ai_client_base> in_client, stream_type in_stream, gateway_billing_t in_billing
+  )
+      : http_body_stream_t(),
+        client_(std::move(in_client)),
+        stream_(std::move(in_stream)),
+        billing_(std::move(in_billing)) {}
 
   boost::asio::experimental::generator<std::string> next_chunk() override {
     return next_chunk_impl(boost::asio::any_io_executor{g_io_context().get_executor()}, this);
@@ -262,7 +268,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   }
 
   if (l_stream) {
-    co_return std::make_unique<ai_gateway_sse_body_t>(std::move(l_upstream), std::move(l_billing));
+    co_return std::make_unique<ai_gateway_sse_body_t>(l_client, std::move(l_upstream), std::move(l_billing));
   }
 
   const bool l_is_sse = l_content_type.find("text/event-stream") != std::string::npos;

@@ -13,6 +13,7 @@
     "test:canvas": "playwright test canvas.js",
     "test:casting": "playwright test casting.js",
     "test:face_capture": "playwright test face_capture.js",
+    "test:ai_gateway": "playwright test ai_gateway.js",
     "test:chunked_body": "playwright test chunked_body.js",
     "test:image_to_move": "playwright test image_to_move.js"
   },

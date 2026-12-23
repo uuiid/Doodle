@@ -36,6 +36,7 @@ npx playwright show-report             # 打开上次的 HTML 报告
 | --- | --- | --- |
 | `DOODLE_BASE_URL` | `http://localhost:50025` | 被测服务端地址 |
 | `AI_LIGHT_ENTITY_ID` | 内置 uuid | AI 灯光用例所需的「有灯光任务的镜头」id |
+| `AI_GATEWAY_ENTITY_ID` | `019e8267-2505-70d6-8050-430e4565ad8e` | AI 推理网关用例的归属实体 id；需存在且 JWT 人员有项目权限、存在可用 AI 工作室密钥 |
 | `AI_LIGHT_FULL_FLOW` | 未设置 | 设为 `1` 才跑会调用 LLM、产生真实计费的完整链路 |
 | `AI_LIGHT_IMAGE_DIR` | `<仓库>/build/image` | AI 灯光参考图目录 |
 | `MULTIPART_TEST_FILE` | `E:/cache/down/sadsadasd.mp4` | multipart 上传用例的源文件 |
@@ -69,6 +70,7 @@ npx playwright show-report             # 打开上次的 HTML 报告
 | `config.js` | 共享配置：URL / JWT / authHeader / 常量 / `filePart` 等工具 |
 | `helpers.js` | `readJson` / `readBuffer` / `expectError` / `waitFor` / `pngSignatureHex` |
 | `seedance2.js` | seedance2 子项目 / 剧集 / 实体 / 类别 / 任务（含 transfer_station、apipy_image 两个后端） |
+| `ai_gateway.js` | OpenAI Responses 推理网关 `/ai-gateway/v1/responses`：JWT/实体头校验、参数校验，以及 seedance2 后端 `deepseek-v4-1-flash-1214-261214` 的非流式/流式推理（真实调用上游并计费；仅 seedance2 已接入） |
 | `canvas.js` | seedance2 无限画布：画布 / 节点 / 连线 / 可见人员、鉴权、枚举与默认值 |
 | `test_data_user.js` | 登录、鉴权、授权、用户上下文、todo 查询 |
 | `test-loc.js` | 本地作业提交（maya 检查、替换引用、自动灯光）、视频截图、socket.io 事件 |

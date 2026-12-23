@@ -11,6 +11,7 @@
 #include <doodle_lib/core/http/http_route.h>
 #include <doodle_lib/exe_warp/maya_exe.h>
 #include <doodle_lib/exe_warp/ue_exe.h>
+#include <doodle_lib/http_client/ai_client_factory.h>
 #include <doodle_lib/sqlite_orm/sqlite_database.h>
 
 #include <boost/dll.hpp>
@@ -37,6 +38,7 @@ bool kitsu_supplement_test_main::init() {
   l_set.exe_runner_ = std::make_shared<test_exe_runner>();
   l_set.maya_ctx_   = std::make_shared<maya_ctx>();
   l_set.ue_ctx_     = std::make_shared<ue_ctx>();
+  l_set.ai_client_factory_ = std::make_shared<http::default_ai_client_factory>();
   l_set.database_   = std::make_shared<sqlite_storage>();
 
   auto l_root = FSys::from_quotation_marks(arg_str(
