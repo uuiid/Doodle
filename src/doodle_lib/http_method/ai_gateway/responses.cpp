@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <spdlog/spdlog.h>
 #include <string>
 #include <string_view>
@@ -34,6 +35,14 @@ namespace doodle::http {
 namespace sd2 = doodle::seedance2;
 
 namespace {
+
+std::optional<uuid> try_from_uuid_str(const std::string& in_str) {
+  uuid l_uuid{};
+  std::istringstream l_stream{in_str};
+  l_stream >> l_uuid;
+  if (l_stream.fail()) return std::nullopt;
+  return l_uuid;
+}
 
 void parse_sse_block(const std::string& in_block, std::string& out_event, std::string& out_data) {
   out_event.clear();
@@ -135,26 +144,20 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
         boost::beast::http::status::bad_request, "missing_entity_id", "缺少请求头 X-Doodle-Entity-Id"
     );
   }
-  uuid l_entity_id{};
-  bool l_entity_uuid_ok = true;
-  try {
-    l_entity_id = from_uuid_str(l_entity_id_str);
-  } catch (const std::exception&) {
-    l_entity_uuid_ok = false;
-  }
-  if (!l_entity_uuid_ok) {
+  const auto l_entity_id = try_from_uuid_str(l_entity_id_str);
+  if (!l_entity_id.has_value()) {
     co_return make_gateway_error(
         boost::beast::http::status::bad_request, "invalid_entity_id", "请求头 X-Doodle-Entity-Id 不是合法 UUID"
     );
   }
 
   auto l_sql = get_sqlite_database();
-  if (l_sql.uuid_to_id<entity>(l_entity_id) == 0) {
+  if (l_sql.uuid_to_id<entity>(*l_entity_id) == 0) {
     co_return make_gateway_error(
         boost::beast::http::status::forbidden, "entity_not_accessible", "实体不存在或没有访问权限"
     );
   }
-  auto l_entity = l_sql.get_by_uuid<entity>(l_entity_id);
+  auto l_entity = l_sql.get_by_uuid<entity>(*l_entity_id);
   if (!person_.is_in_project(l_entity.project_id_)) {
     co_return make_gateway_error(
         boost::beast::http::status::forbidden, "entity_not_accessible", "实体不存在或没有访问权限"
@@ -189,16 +192,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
     );
   }
 
-  nlohmann::json l_body{};
-  std::optional<std::string> l_body_error{};
-  try {
-    l_body = in_handle->get_json();
-  } catch (const std::exception& e) {
-    l_body_error = e.what();
-  }
-  if (l_body_error) {
-    co_return make_gateway_error(boost::beast::http::status::bad_request, "invalid_json", *l_body_error);
-  }
+  auto l_body = in_handle->get_json();
   if (!l_body.is_object()) {
     co_return make_gateway_error(boost::beast::http::status::bad_request, "invalid_request", "请求体必须是 JSON 对象");
   }
@@ -208,18 +202,8 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
     );
   }
 
-  bool l_stream = false;
-  std::string l_model{};
-  std::optional<std::string> l_param_error{};
-  try {
-    l_stream = l_body.value("stream", false);
-    l_model  = l_body.value("model", std::string{});
-  } catch (const std::exception& e) {
-    l_param_error = e.what();
-  }
-  if (l_param_error) {
-    co_return make_gateway_error(boost::beast::http::status::bad_request, "invalid_request", *l_param_error);
-  }
+  const bool l_stream        = l_body.value("stream", false);
+  const std::string l_model  = l_body.value("model", std::string{});
   if (l_model.empty()) {
     co_return make_gateway_error(boost::beast::http::status::bad_request, "invalid_request", "缺少 model");
   }
@@ -309,15 +293,8 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
     co_return std::make_unique<http_body_json_t>(std::move(l_response));
   }
 
-  nlohmann::json l_response{};
-  bool l_parsed = false;
-  try {
-    l_response = nlohmann::json::parse(l_raw);
-    l_parsed   = l_response.is_object();
-  } catch (const nlohmann::json::exception&) {
-    l_parsed = false;
-  }
-  if (!l_parsed) {
+  auto l_response = nlohmann::json::parse(l_raw);
+  if (!l_response.is_object()) {
     co_await settle_gateway_billing(l_billing, nlohmann::json::object());
     co_return make_gateway_error(boost::beast::http::status::bad_gateway, "upstream_error", "上游响应不是合法 JSON");
   }
