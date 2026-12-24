@@ -8,6 +8,7 @@ const GATEWAY_URL = `${URL}/ai-gateway/v1/responses`;
 const ENTITY_ID = process.env.AI_GATEWAY_ENTITY_ID || '019e8267-2505-70d6-8050-430e4565ad8e';
 const MODEL = 'deepseek-v4-1-flash-1214-261214';
 const MODEL_KMT = 'gpt-6.3-astra';
+const STREAM_INPUT = '请逐行输出数字 1 到 20，每行一个数字，不要输出其他内容。';
 
 function gatewayHeaders(extra = {}) {
   return {
@@ -67,7 +68,7 @@ function extractOutputText(response) {
   for (const item of response.output) {
     if (!Array.isArray(item.content)) continue;
     for (const content of item.content) {
-      if (content && typeof content.text === 'string') parts.push(content.text);
+      if (content && content.type === 'output_text' && typeof content.text === 'string') parts.push(content.text);
     }
   }
   return parts.join('');
@@ -165,7 +166,7 @@ test.describe('AI 推理网关', () => {
     test.setTimeout(120000);
     const res = await request.post(GATEWAY_URL, {
       headers: gatewayHeaders({ 'Content-Type': 'application/json' }),
-      data: gatewayBody({ stream: true }),
+      data: gatewayBody({ stream: true, input: STREAM_INPUT }),
       timeout: 120000,
     });
     const status = res.status();
@@ -180,11 +181,12 @@ test.describe('AI 推理网关', () => {
     }
     expect(res.headers()['content-type']).to.include('text/event-stream');
     const blocks = parseSseBlocks(text);
-    expect(blocks.length, text.slice(0, 2000)).to.be.greaterThan(0);
-    const deltas = blocks
-      .filter((block) => block.event === 'response.output_text.delta' || block.data?.type === 'response.output_text.delta')
-      .map((block) => block.data?.delta || '')
-      .join('');
+    expect(blocks.length, text.slice(0, 2000)).to.be.greaterThan(2);
+    const deltaBlocks = blocks.filter(
+      (block) => block.event === 'response.output_text.delta' || block.data?.type === 'response.output_text.delta'
+    );
+    expect(deltaBlocks.length, text.slice(0, 2000)).to.be.greaterThan(1);
+    const deltas = deltaBlocks.map((block) => block.data?.delta || '').join('');
     expect(deltas.length, text.slice(0, 2000)).to.be.greaterThan(0);
     const completed = blocks.find(
       (block) => (block.event || block.data?.type) === 'response.completed'
@@ -192,6 +194,7 @@ test.describe('AI 推理网关', () => {
     expect(completed, text.slice(0, 2000)).to.not.equal(undefined);
     expect(completed.data.response.status).to.equal('completed');
     expect(completed.data.response.usage.total_tokens).to.be.greaterThan(0);
+    expect(extractOutputText(completed.data.response), text.slice(0, 2000)).to.equal(deltas);
   });
 
   test('kmt_image 后端非流式推理返回完整响应（gpt-6.3-astra）', async ({ request }) => {
@@ -214,7 +217,7 @@ test.describe('AI 推理网关', () => {
     test.setTimeout(120000);
     const res = await request.post(GATEWAY_URL, {
       headers: gatewayHeaders({ 'Content-Type': 'application/json' }),
-      data: gatewayBody({ backend: 'kmt_image', model: MODEL_KMT, stream: true }),
+      data: gatewayBody({ backend: 'kmt_image', model: MODEL_KMT, stream: true, input: STREAM_INPUT }),
       timeout: 120000,
     });
     const status = res.status();
@@ -229,11 +232,12 @@ test.describe('AI 推理网关', () => {
     }
     expect(res.headers()['content-type']).to.include('text/event-stream');
     const blocks = parseSseBlocks(text);
-    expect(blocks.length, text.slice(0, 2000)).to.be.greaterThan(0);
-    const deltas = blocks
-      .filter((block) => block.event === 'response.output_text.delta' || block.data?.type === 'response.output_text.delta')
-      .map((block) => block.data?.delta || '')
-      .join('');
+    expect(blocks.length, text.slice(0, 2000)).to.be.greaterThan(2);
+    const deltaBlocks = blocks.filter(
+      (block) => block.event === 'response.output_text.delta' || block.data?.type === 'response.output_text.delta'
+    );
+    expect(deltaBlocks.length, text.slice(0, 2000)).to.be.greaterThan(1);
+    const deltas = deltaBlocks.map((block) => block.data?.delta || '').join('');
     expect(deltas.length, text.slice(0, 2000)).to.be.greaterThan(0);
     const completed = blocks.find(
       (block) => (block.event || block.data?.type) === 'response.completed'
@@ -241,5 +245,6 @@ test.describe('AI 推理网关', () => {
     expect(completed, text.slice(0, 2000)).to.not.equal(undefined);
     expect(completed.data.response.status).to.equal('completed');
     expect(completed.data.response.usage.total_tokens).to.be.greaterThan(0);
+    expect(extractOutputText(completed.data.response), text.slice(0, 2000)).to.equal(deltas);
   });
 });
