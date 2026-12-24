@@ -7,7 +7,7 @@ $headers = @{
 
 $res = Invoke-WebRequest -Uri "http://$Kitsu_Ip/api/doodle/backup" -Method Post -Headers $headers 
 
-Copy-Item -Path $res.Content -Destination "\\192.168.0.67\188bak\kitsu_backup" -Force
+Copy-Item -Path $res.Content -Destination "\\192.168.0.67\188bak\kitsu_backup\" -Force
 
 # 归档前一日 token 消耗统计 (seedance2_tokens_person_date POST)
 $Yesterday = (Get-Date).AddDays(-1).ToString("yyyy-MM-dd")
