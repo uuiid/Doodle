@@ -29,6 +29,7 @@ namespace {
 constexpr std::string_view g_generations_path{"/v1/images/generations"};
 constexpr std::string_view g_edits_path{"/v1/images/edits"};
 constexpr std::string_view g_tasks_prefix{"/v1/images/tasks/"};
+constexpr std::string_view g_responses_path{"/v1/responses"};
 constexpr std::string_view g_pictures_prefix{"/api/seedance2/pictures/"};
 constexpr std::string_view g_edit_image_field{"image"};
 constexpr std::string_view g_compressed_ext{".png"};
@@ -280,6 +281,39 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kmt_image_client::subm
     );
   }
   co_return l_result;
+}
+
+boost::asio::experimental::generator<sse_event_t> kmt_image_client::run_infer_task(
+    const doodle::seedance2::task& in_task
+) {
+  return run_infer_task_impl(boost::asio::any_io_executor{g_io_context().get_executor()}, this, in_task);
+}
+
+boost::asio::experimental::generator<sse_event_t> kmt_image_client::run_infer_task_impl(
+    boost::asio::any_io_executor in_executor, kmt_image_client* in_self, doodle::seedance2::task in_task
+) {
+  (void)in_executor;
+  auto l_body      = std::move(in_task.data_request_);
+  l_body["stream"] = true;
+
+  http_request_t l_request{};
+  l_request.method_             = boost::beast::http::verb::post;
+  l_request.target_             = std::string{g_responses_path};
+  l_request.body_               = std::move(l_body);
+  l_request.timeout_            = g_request_timeout;
+  l_request.header_.set(boost::beast::http::field::content_type, "application/json");
+  l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", in_self->token_));
+  l_request.header_.set(boost::beast::http::field::accept, "text/event-stream");
+  l_request.header_.set(
+      boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
+  );
+  l_request.header_.set(boost::beast::http::field::connection, "keep-alive");
+
+  in_self->sender_ = in_self->make_sender();
+  auto l_stream    = in_self->sender_->send_stream(l_request);
+  while (auto l_part = co_await l_stream) {
+    co_yield std::move(*l_part);
+  }
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> kmt_image_client::query_task(

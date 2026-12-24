@@ -70,7 +70,7 @@ npx playwright show-report             # 打开上次的 HTML 报告
 | `config.js` | 共享配置：URL / JWT / authHeader / 常量 / `filePart` 等工具 |
 | `helpers.js` | `readJson` / `readBuffer` / `expectError` / `waitFor` / `pngSignatureHex` |
 | `seedance2.js` | seedance2 子项目 / 剧集 / 实体 / 类别 / 任务（含 transfer_station、apipy_image 两个后端） |
-| `ai_gateway.js` | OpenAI Responses 推理网关 `/ai-gateway/v1/responses`：JWT/实体头校验、参数校验，以及 seedance2 后端 `deepseek-v4-1-flash-1214-261214` 的非流式/流式推理（真实调用上游并计费；仅 seedance2 已接入） |
+| `ai_gateway.js` | OpenAI Responses 推理网关 `/ai-gateway/v1/responses`：JWT/实体头校验、参数校验，以及 seedance2 后端 `deepseek-v4-1-flash-1214-261214`、kmt_image 后端 `gpt-6.3-astra` 的非流式/流式推理（真实调用上游并计费；其余后端未接入） |
 | `canvas.js` | seedance2 无限画布：画布 / 节点 / 连线 / 可见人员、鉴权、枚举与默认值 |
 | `test_data_user.js` | 登录、鉴权、授权、用户上下文、todo 查询 |
 | `test-loc.js` | 本地作业提交（maya 检查、替换引用、自动灯光）、视频截图、socket.io 事件 |

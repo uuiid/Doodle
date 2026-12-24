@@ -7,6 +7,7 @@ import { readJson } from './helpers.js';
 const GATEWAY_URL = `${URL}/ai-gateway/v1/responses`;
 const ENTITY_ID = process.env.AI_GATEWAY_ENTITY_ID || '019e8267-2505-70d6-8050-430e4565ad8e';
 const MODEL = 'deepseek-v4-1-flash-1214-261214';
+const MODEL_KMT = 'gpt-6.3-astra';
 
 function gatewayHeaders(extra = {}) {
   return {
@@ -177,6 +178,55 @@ test.describe('AI 推理网关', () => {
     const res = await request.post(GATEWAY_URL, {
       headers: gatewayHeaders({ 'Content-Type': 'application/json' }),
       data: gatewayBody({ stream: true }),
+      timeout: 120000,
+    });
+    const status = res.status();
+    const text = await res.text();
+    if (status !== 200) {
+      let body = text;
+      try {
+        body = JSON.parse(text);
+      } catch {}
+      skipIfPrereqMissing(status, body);
+      expect(status, text).to.equal(200);
+    }
+    expect(res.headers()['content-type']).to.include('text/event-stream');
+    const blocks = parseSseBlocks(text);
+    expect(blocks.length, text.slice(0, 2000)).to.be.greaterThan(0);
+    const deltas = blocks
+      .filter((block) => block.event === 'response.output_text.delta' || block.data?.type === 'response.output_text.delta')
+      .map((block) => block.data?.delta || '')
+      .join('');
+    expect(deltas.length, text.slice(0, 2000)).to.be.greaterThan(0);
+    const completed = blocks.find(
+      (block) => (block.event || block.data?.type) === 'response.completed'
+    );
+    expect(completed, text.slice(0, 2000)).to.not.equal(undefined);
+    expect(completed.data.response.status).to.equal('completed');
+    expect(completed.data.response.usage.total_tokens).to.be.greaterThan(0);
+  });
+
+  test('kmt_image 后端非流式推理返回完整响应（gpt-6.3-astra）', async ({ request }) => {
+    test.setTimeout(120000);
+    const res = await request.post(GATEWAY_URL, {
+      headers: gatewayHeaders({ 'Content-Type': 'application/json' }),
+      data: gatewayBody({ backend: 'kmt_image', model: MODEL_KMT, stream: false }),
+      timeout: 120000,
+    });
+    const req = await readJson(res);
+    skipIfPrereqMissing(req.status, req.body);
+    expect(req.status, JSON.stringify(req.body)).to.be.oneOf([200, 201]);
+    expect(req.body.status, JSON.stringify(req.body)).to.equal('completed');
+    expect(req.body.usage).to.be.an('object');
+    expect(req.body.usage.total_tokens).to.be.greaterThan(0);
+    expect(extractOutputText(req.body).length, JSON.stringify(req.body)).to.be.greaterThan(0);
+  });
+
+  test('kmt_image 后端流式推理返回 SSE 消息块并以 response.completed 结束（gpt-6.3-astra）', async ({ request }) => {
+    test.setTimeout(120000);
+    const res = await request.post(GATEWAY_URL, {
+      headers: gatewayHeaders({ 'Content-Type': 'application/json' }),
+      data: gatewayBody({ backend: 'kmt_image', model: MODEL_KMT, stream: true }),
       timeout: 120000,
     });
     const status = res.status();
