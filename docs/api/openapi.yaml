@@ -88,6 +88,8 @@ tags:
     description: |
       OpenAI Responses 协议推理网关（`POST /ai-gateway/v1/responses`）。
       鉴权使用 Doodle 登录 JWT，实体归属由请求头 `X-Doodle-Entity-Id` 指定，按项目/实体计费。
+      前端必须携带 Doodle 自定义部分：请求头 `X-Doodle-Entity-Id`，以及请求体 `backend`、`stream`、`model`；
+      详见该路径文档。
     x-displayName: AI推理网关
   - name: 动作-人员
     description: Kitsu 动作 API：人员 相关接口
