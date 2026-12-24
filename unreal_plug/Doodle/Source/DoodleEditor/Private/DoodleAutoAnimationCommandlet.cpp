@@ -1370,9 +1370,10 @@ void UDoodleAutoAnimationCommandlet::OnSaveReanderConfig()
 		Config->FindOrAddSettingByClass(UMoviePipelineConsoleVariableSetting::StaticClass())))
 	{
 		ConsoleVar->AddOrUpdateConsoleVariable("r.MotionBlurQuality", 0.0);
-		ConsoleVar->AddOrUpdateConsoleVariable("r.DefaultFeature.MotionBlur", 0.0);
-		ConsoleVar->AddOrUpdateConsoleVariable("r.Streaming.UseFixedPoolSize", 1.0);
-		ConsoleVar->AddOrUpdateConsoleVariable("r.Streaming.PoolSize", 4096.0);
+		ConsoleVar->AddOrUpdateConsoleVariable("r.BloomQuality", 5.0);
+		ConsoleVar->AddOrUpdateConsoleVariable("r.DepthOfFieldQuality", 5.0);
+		ConsoleVar->AddOrUpdateConsoleVariable("r.ShadowQuality", 5.0);
+		ConsoleVar->AddOrUpdateConsoleVariable("r.ScreenPercentage", 100.0);
 	}
 
 	// 设置抗拒齿方法
