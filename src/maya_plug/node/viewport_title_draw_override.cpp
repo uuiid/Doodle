@@ -24,6 +24,7 @@ constexpr double k_margin{24.0};
 constexpr double k_background_padding_x{10.0};
 constexpr double k_background_padding_y{4.0};
 constexpr double k_background_height{static_cast<double>(k_font_size) + k_background_padding_y * 2.0};
+constexpr double k_text_vertical_offset{1.0};
 
 struct viewport_title_data_t : MUserData {
   std::string title{};
@@ -356,7 +357,7 @@ void viewport_title_draw_override::addUIDrawables(
       l_text_x = l_item.anchor_x_ - k_background_padding_x;
     }
     in_draw_manager.text2d(
-        MPoint{l_text_x, l_item.box_bottom_ + k_background_padding_y, 0.0}, conv::to_ms(*l_item.text_),
+        MPoint{l_text_x, l_item.box_bottom_ + k_text_vertical_offset, 0.0}, conv::to_ms(*l_item.text_),
         l_item.alignment_
     );
   }
