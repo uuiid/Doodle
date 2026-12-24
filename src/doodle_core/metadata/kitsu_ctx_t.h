@@ -48,6 +48,15 @@ struct kitsu_ctx_t {
   FSys::path get_jobs_logs_file(const uuid& in_uuid) {
     return root_ / "jobs" / FSys::split_uuid_path(fmt::format("{}.log", in_uuid));
   }
+  FSys::path get_ai_gateway_request_file(const uuid& in_uuid) const {
+    return root_ / "ai_gateway" / "requests" / FSys::split_uuid_path(fmt::format("{}.json", in_uuid));
+  }
+  FSys::path get_ai_gateway_response_file(const uuid& in_uuid) const {
+    return root_ / "ai_gateway" / "responses" / FSys::split_uuid_path(fmt::format("{}.json", in_uuid));
+  }
+  FSys::path get_ai_gateway_response_sse_file(const uuid& in_uuid) const {
+    return root_ / "ai_gateway" / "responses" / FSys::split_uuid_path(fmt::format("{}.sse", in_uuid));
+  }
 
   FSys::path get_tiles_file_path(const uuid& in_uuid) { return root_ / get_tiles_file_path_(in_uuid); }
   FSys::path get_pictures_thumbnails_file(const uuid& in_uuid, const std::string& in_ext = {}) {

@@ -1,6 +1,7 @@
 #include <doodle_core/configure/static_value.h>
 #include <doodle_core/metadata/ai_studio.h>
 #include <doodle_core/metadata/entity.h>
+#include <doodle_core/metadata/kitsu_ctx_t.h>
 #include <doodle_core/metadata/person.h>
 #include <doodle_core/metadata/seedance2/task.h>
 
@@ -22,6 +23,7 @@
 #include <boost/beast/http.hpp>
 
 #include <cstdint>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -35,6 +37,17 @@ namespace doodle::http {
 namespace sd2 = doodle::seedance2;
 
 namespace {
+
+void write_gateway_text_file(const FSys::path& in_path, std::string_view in_text) {
+  if (auto l_parent = in_path.parent_path(); !l_parent.empty() && !FSys::exists(l_parent))
+    FSys::create_directories(l_parent);
+  FSys::ofstream l_file{in_path, std::ios::binary | std::ios::trunc};
+  l_file.write(in_text.data(), static_cast<std::streamsize>(in_text.size()));
+}
+
+void write_gateway_json_file(const FSys::path& in_path, const nlohmann::json& in_json) {
+  write_gateway_text_file(in_path, in_json.dump(2));
+}
 
 std::optional<uuid> try_from_uuid_str(const std::string& in_str) {
   uuid l_uuid{};
@@ -96,16 +109,19 @@ class ai_gateway_sse_body_t : public http_body_stream_t {
   std::shared_ptr<ai_client_base> client_;
   stream_type stream_;
   gateway_billing_t billing_;
+  uuid request_id_;
+  std::string raw_response_;
   bool settled_{false};
 
  public:
   ai_gateway_sse_body_t(
-      std::shared_ptr<ai_client_base> in_client, stream_type in_stream, gateway_billing_t in_billing
+      std::shared_ptr<ai_client_base> in_client, stream_type in_stream, gateway_billing_t in_billing, uuid in_request_id
   )
       : http_body_stream_t(),
         client_(std::move(in_client)),
         stream_(std::move(in_stream)),
-        billing_(std::move(in_billing)) {}
+        billing_(std::move(in_billing)),
+        request_id_(std::move(in_request_id)) {}
 
   boost::asio::experimental::generator<std::string> next_chunk() override {
     return next_chunk_impl(boost::asio::any_io_executor{g_io_context().get_executor()}, this);
@@ -119,6 +135,7 @@ class ai_gateway_sse_body_t : public http_body_stream_t {
       if (!std::holds_alternative<std::string>(l_item->data_)) continue;
       auto l_block = std::get<std::string>(std::move(l_item->data_));
       if (l_block.empty()) continue;
+      in_self->raw_response_ += l_block;
       if (auto l_response = parse_terminal_event(l_block); l_response && !in_self->settled_) {
         in_self->settled_ = true;
         (void)co_await boost::asio::co_spawn(
@@ -127,6 +144,10 @@ class ai_gateway_sse_body_t : public http_body_stream_t {
       }
       co_yield std::move(l_block);
     }
+    if (!in_self->raw_response_.empty())
+      write_gateway_text_file(
+          g_kitsu_ctx().get_ai_gateway_response_sse_file(in_self->request_id_), in_self->raw_response_
+      );
     if (!in_self->settled_) {
       in_self->settled_ = true;
       (void)co_await boost::asio::co_spawn(
@@ -196,6 +217,8 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   if (!l_body.is_object()) {
     co_return make_gateway_error(boost::beast::http::status::bad_request, "invalid_request", "请求体必须是 JSON 对象");
   }
+  const uuid l_gateway_request_id = core_set::get_set().get_uuid();
+  write_gateway_json_file(g_kitsu_ctx().get_ai_gateway_request_file(l_gateway_request_id), l_body);
   if (l_body.contains("previous_response_id") && !l_body.at("previous_response_id").is_null()) {
     co_return make_gateway_error(
         boost::beast::http::status::bad_request, "unsupported_parameter", "不支持 previous_response_id"
@@ -260,6 +283,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
       if (std::holds_alternative<std::string>(l_item->data_)) l_error_body += std::get<std::string>(l_item->data_);
     }
     co_await settle_gateway_billing(l_billing, nlohmann::json::object());
+    write_gateway_text_file(g_kitsu_ctx().get_ai_gateway_response_file(l_gateway_request_id), l_error_body);
     co_return std::make_unique<http_body_string_t>(
         std::move(l_error_body),
         l_content_type.empty() ? std::string_view{"application/json; charset=utf-8"} : std::string_view{l_content_type},
@@ -268,7 +292,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   }
 
   if (l_stream) {
-    co_return std::make_unique<ai_gateway_sse_body_t>(l_client, std::move(l_upstream), std::move(l_billing));
+    co_return std::make_unique<ai_gateway_sse_body_t>(
+        l_client, std::move(l_upstream), std::move(l_billing), l_gateway_request_id
+    );
   }
 
   const bool l_is_sse = l_content_type.find("text/event-stream") != std::string::npos;
@@ -277,19 +303,21 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   while (auto l_item = co_await l_upstream.async_resume(boost::asio::use_awaitable)) {
     if (!std::holds_alternative<std::string>(l_item->data_)) continue;
     auto l_block = std::get<std::string>(std::move(l_item->data_));
+    l_raw += l_block;
     if (l_is_sse) {
       if (auto l_response = parse_terminal_event(l_block)) l_terminal = std::move(*l_response);
-    } else {
-      l_raw += l_block;
     }
   }
 
   if (l_is_sse) {
     if (!l_terminal.has_value()) {
       co_await settle_gateway_billing(l_billing, nlohmann::json::object());
+      if (!l_raw.empty())
+        write_gateway_text_file(g_kitsu_ctx().get_ai_gateway_response_sse_file(l_gateway_request_id), l_raw);
       co_return make_gateway_error(boost::beast::http::status::bad_gateway, "upstream_error", "上游流在终态事件前结束");
     }
     auto l_response = std::move(*l_terminal);
+    write_gateway_json_file(g_kitsu_ctx().get_ai_gateway_response_file(l_gateway_request_id), l_response);
     co_await settle_gateway_billing(l_billing, l_response);
     co_return std::make_unique<http_body_json_t>(std::move(l_response));
   }
@@ -299,6 +327,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
     co_await settle_gateway_billing(l_billing, nlohmann::json::object());
     co_return make_gateway_error(boost::beast::http::status::bad_gateway, "upstream_error", "上游响应不是合法 JSON");
   }
+  write_gateway_json_file(g_kitsu_ctx().get_ai_gateway_response_file(l_gateway_request_id), l_response);
   co_await settle_gateway_billing(l_billing, l_response);
   co_return std::make_unique<http_body_json_t>(std::move(l_response));
 }
