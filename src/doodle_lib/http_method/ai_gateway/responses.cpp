@@ -225,8 +225,19 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
     );
   }
 
-  const auto l_backend = l_body.at("backend").get<sd2::task_backend>();
-  l_body.erase("backend");
+  const std::string l_backend_str{in_handle->req_header_["X-Doodle-Backend"]};
+  if (l_backend_str.empty()) {
+    co_return make_gateway_error(
+        boost::beast::http::status::bad_request, "missing_backend", "缺少请求头 X-Doodle-Backend"
+    );
+  }
+  const auto l_backend_opt = magic_enum::enum_cast<sd2::task_backend>(l_backend_str);
+  if (!l_backend_opt.has_value()) {
+    co_return make_gateway_error(
+        boost::beast::http::status::bad_request, "invalid_backend", "请求头 X-Doodle-Backend 不是合法后端枚举"
+    );
+  }
+  const auto l_backend = *l_backend_opt;
 
   const std::string l_model  = l_body.at("model").get<std::string>();
   if (l_model.empty()) {

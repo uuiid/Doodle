@@ -14,13 +14,13 @@ function gatewayHeaders(extra = {}) {
   return {
     Authorization: `Bearer ${JWT}`,
     'X-Doodle-Entity-Id': ENTITY_ID,
+    'X-Doodle-Backend': 'seedance2',
     ...extra,
   };
 }
 
 function gatewayBody(overrides = {}) {
   return {
-    backend: 'seedance2',
     model: MODEL,
     input: '只回复两个字符：OK',
     stream: false,
@@ -113,22 +113,23 @@ test.describe('AI 推理网关', () => {
     expect(req.body.error.code).to.equal('entity_not_accessible');
   });
 
-  test('缺少 backend 返回 400', async ({ request }) => {
-    const body = gatewayBody();
-    delete body.backend;
+  test('缺少 backend 请求头返回 400', async ({ request }) => {
+    const headers = gatewayHeaders({ 'Content-Type': 'application/json' });
+    delete headers['X-Doodle-Backend'];
     const res = await request.post(GATEWAY_URL, {
-      headers: gatewayHeaders({ 'Content-Type': 'application/json' }),
-      data: body,
+      headers,
+      data: gatewayBody(),
     });
     const req = await readJson(res);
     skipIfPrereqMissing(req.status, req.body);
     expect(req.status, JSON.stringify(req.body)).to.equal(400);
+    expect(req.body.error.code).to.equal('missing_backend');
   });
 
-  test('未知 backend 返回 400', async ({ request }) => {
+  test('未知 backend 请求头返回 400', async ({ request }) => {
     const res = await request.post(GATEWAY_URL, {
-      headers: gatewayHeaders({ 'Content-Type': 'application/json' }),
-      data: gatewayBody({ backend: 'not_a_backend' }),
+      headers: gatewayHeaders({ 'Content-Type': 'application/json', 'X-Doodle-Backend': 'not_a_backend' }),
+      data: gatewayBody(),
     });
     const req = await readJson(res);
     skipIfPrereqMissing(req.status, req.body);
@@ -200,8 +201,8 @@ test.describe('AI 推理网关', () => {
   test('kmt_image 后端非流式推理返回完整响应（gpt-6.3-astra）', async ({ request }) => {
     test.setTimeout(120000);
     const res = await request.post(GATEWAY_URL, {
-      headers: gatewayHeaders({ 'Content-Type': 'application/json' }),
-      data: gatewayBody({ backend: 'kmt_image', model: MODEL_KMT, stream: false }),
+      headers: gatewayHeaders({ 'Content-Type': 'application/json', 'X-Doodle-Backend': 'kmt_image' }),
+      data: gatewayBody({ model: MODEL_KMT, stream: false }),
       timeout: 120000,
     });
     const req = await readJson(res);
@@ -216,8 +217,8 @@ test.describe('AI 推理网关', () => {
   test('kmt_image 后端流式推理返回 SSE 消息块并以 response.completed 结束（gpt-6.3-astra）', async ({ request }) => {
     test.setTimeout(120000);
     const res = await request.post(GATEWAY_URL, {
-      headers: gatewayHeaders({ 'Content-Type': 'application/json' }),
-      data: gatewayBody({ backend: 'kmt_image', model: MODEL_KMT, stream: true, input: STREAM_INPUT }),
+      headers: gatewayHeaders({ 'Content-Type': 'application/json', 'X-Doodle-Backend': 'kmt_image' }),
+      data: gatewayBody({ model: MODEL_KMT, stream: true, input: STREAM_INPUT }),
       timeout: 120000,
     });
     const status = res.status();
