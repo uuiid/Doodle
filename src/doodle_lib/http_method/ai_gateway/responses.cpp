@@ -228,14 +228,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   const auto l_backend = l_body.at("backend").get<sd2::task_backend>();
   l_body.erase("backend");
 
-  const bool l_stream        = l_body.at("stream").get<bool>();
   const std::string l_model  = l_body.at("model").get<std::string>();
   if (l_model.empty()) {
     co_return make_gateway_error(boost::beast::http::status::bad_request, "invalid_request", "缺少 model");
   }
-
-  l_body["store"]  = false;
-  l_body["stream"] = true;
 
   sd2::task l_client_task{};
   l_client_task.type_            = sd2::task_type::inference;
@@ -256,7 +252,6 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
   l_billing.entity_id_    = l_entity.uuid_id_;
   l_billing.ai_studio_id_ = l_studio->uuid_id_;
   l_billing.model_name_   = l_model;
-  l_billing.stream_       = l_stream;
   l_billing.backend_      = l_backend;
 
   auto l_upstream         = l_client->run_infer_task(l_client_task);
@@ -291,35 +286,18 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
     );
   }
 
-  if (l_stream) {
+  const bool l_is_sse = l_content_type.find("text/event-stream") != std::string::npos;
+  if (l_is_sse) {
     co_return std::make_unique<ai_gateway_sse_body_t>(
         l_client, std::move(l_upstream), std::move(l_billing), l_gateway_request_id
     );
   }
 
-  const bool l_is_sse = l_content_type.find("text/event-stream") != std::string::npos;
   std::string l_raw{};
-  std::optional<nlohmann::json> l_terminal{};
   while (auto l_item = co_await l_upstream.async_resume(boost::asio::use_awaitable)) {
     if (!std::holds_alternative<std::string>(l_item->data_)) continue;
     auto l_block = std::get<std::string>(std::move(l_item->data_));
     l_raw += l_block;
-    if (l_is_sse) {
-      if (auto l_response = parse_terminal_event(l_block)) l_terminal = std::move(*l_response);
-    }
-  }
-
-  if (l_is_sse) {
-    if (!l_terminal.has_value()) {
-      co_await settle_gateway_billing(l_billing, nlohmann::json::object());
-      if (!l_raw.empty())
-        write_gateway_text_file(g_kitsu_ctx().get_ai_gateway_response_sse_file(l_gateway_request_id), l_raw);
-      co_return make_gateway_error(boost::beast::http::status::bad_gateway, "upstream_error", "上游流在终态事件前结束");
-    }
-    auto l_response = std::move(*l_terminal);
-    write_gateway_json_file(g_kitsu_ctx().get_ai_gateway_response_file(l_gateway_request_id), l_response);
-    co_await settle_gateway_billing(l_billing, l_response);
-    co_return std::make_unique<http_body_json_t>(std::move(l_response));
   }
 
   auto l_response = nlohmann::json::parse(l_raw);

@@ -294,7 +294,6 @@ boost::asio::experimental::generator<sse_event_t> kmt_image_client::run_infer_ta
 ) {
   (void)in_executor;
   auto l_body      = std::move(in_task.data_request_);
-  l_body["stream"] = true;
 
   http_request_t l_request{};
   l_request.method_             = boost::beast::http::verb::post;

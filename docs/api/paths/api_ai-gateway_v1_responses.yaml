@@ -11,8 +11,7 @@ post:
 
     1. **请求头 `X-Doodle-Entity-Id`**（必填）：本次调用归属的 Doodle 实体 UUID。标准 OpenAI Responses 协议没有这个请求头；服务端用它取实体的 `project_id`，做项目权限校验、任务记录和计费。缺失返回 400 `missing_entity_id`，非法返回 400 `invalid_entity_id`，实体不存在或当前登录人无项目权限返回 403 `entity_not_accessible`。
     2. **请求体 `backend`**（必填）：Doodle 自定义字段，标准 OpenAI Responses 协议没有这个字段；用于选择推理后端。当前仅接入 `seedance2` 和 `kmt_image`，其它后端未接入推理。该字段只用于后端路由，转发上游前会被删除，不会透传。
-    3. **请求体 `stream`**（必填）：标准 Responses 字段，但本网关要求必须显式传入，不能省略。`true` 时以 SSE 返回上游事件流；`false` 时服务端仍向上游发起流式请求，聚合终态 `Response` 后以 JSON 一次性返回。
-    4. **请求体 `model`**（必填且非空）：标准 Responses 字段，但本网关要求显式提供。当前已接入并验证的模型：`seedance2` → `deepseek-v4-1-flash-1214-261214`；`kmt_image` → `gpt-6.3-astra`。
+    3. **请求体 `model`**（必填且非空）：标准 Responses 字段，但本网关要求显式提供。当前已接入并验证的模型：`seedance2` → `deepseek-v4-1-flash-1214-261214`；`kmt_image` → `gpt-6.3-astra`。
 
     **鉴权与上游密钥（Doodle 自定义）：**
 
@@ -21,10 +20,10 @@ post:
 
     **请求体其它字段说明：**
 
-    - 标准 OpenAI Responses 字段（如 `input`、`tools`）原样透传给上游；字段格式以 OpenAI Responses 协议为准。
+    - 标准 OpenAI Responses 字段（如 `input`、`tools`、`store`）原样透传给上游，服务端不强制改写；字段格式以 OpenAI Responses 协议为准。
+    - `stream`：标准 Responses 字段，可选并原样透传给上游，网关不强制传入也不强制改写；上游返回 `Content-Type: text/event-stream` 时以 SSE 返回事件流，否则按 JSON 返回响应体。
     - `previous_response_id` 不支持，传入非 `null` 值返回 400 `unsupported_parameter`。
-    - `store` 由后端强制改写为 `false`，前端不能通过该字段开启上游存储。
-    - `backend` 缺失或不是合法任务后端枚举、`stream` 缺失或类型错误、`model` 缺失返回 400；`model` 为空字符串返回 400 `invalid_request`。
+    - `backend` 缺失或不是合法任务后端枚举、`model` 缺失返回 400；`model` 为空字符串返回 400 `invalid_request`。
 
     计费：成功（`response.completed` 且 `status=completed`）按 `usage.total_tokens` 从登录人
     `remaining_completion_tokens_` 扣减，并写入 `seedance2_task_2`（`type=inference`、`project_uuid_id=项目`、
@@ -48,7 +47,6 @@ post:
           required:
             - backend
             - model
-            - stream
           properties:
             backend:
               type: string
@@ -62,19 +60,19 @@ post:
               description: 必填且非空。当前已验证：seedance2 使用 deepseek-v4-1-flash-1214-261214，kmt_image 使用 gpt-6.3-astra。
             stream:
               type: boolean
-              description: 必填且必须显式传入。true 返回 SSE 事件流；false 由服务端聚合上游流后返回完整 Response JSON。
+              description: 可选，原样透传给上游。上游返回 text/event-stream 时以 SSE 返回事件流，否则按 JSON 返回响应体。
             store:
               type: boolean
-              description: 可选；服务端始终强制为 false，不能通过该字段开启上游存储。
+              description: 可选；标准 OpenAI Responses 字段，原样透传给上游。
             previous_response_id:
               type: string
               nullable: true
               description: 不支持非 null 值；传入非 null 返回 400 unsupported_parameter。
           description: |
-            除 Doodle 自定义的 backend 字段和上述必填约束外，其余标准 OpenAI Responses 字段（如 input、tools）原样透传给上游；store 强制为 false。
+            除 Doodle 自定义的 backend 字段和上述必填约束外，其余标准 OpenAI Responses 字段（如 input、tools、store）原样透传给上游。
   responses:
     '200':
-      description: 推理结果；`stream=true` 时为 `text/event-stream`，否则为最终 Response JSON
+      description: 推理结果；上游返回 `text/event-stream` 时为 SSE 事件流，否则为最终 Response JSON
       content:
         application/json:
           schema:
@@ -84,7 +82,7 @@ post:
           schema:
             type: string
     '400':
-      description: 缺少/非法实体头、缺少 backend/stream/model、非法 backend、model 为空、请求体非法、不支持 previous_response_id 等
+      description: 缺少/非法实体头、缺少 backend/model、非法 backend、model 为空、请求体非法、不支持 previous_response_id 等
       content:
         application/json:
           schema:

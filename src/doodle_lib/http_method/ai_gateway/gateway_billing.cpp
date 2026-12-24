@@ -84,10 +84,6 @@ boost::asio::awaitable<void> settle_gateway_billing(
     l_task.model_name_ = in_response.at("model").get<std::string>();
   if (in_response.is_object() && in_response.contains("id") && in_response.at("id").is_string())
     l_task.task_id_ = in_response.at("id").get<std::string>();
-  nlohmann::json l_request = nlohmann::json::object();
-  l_request["model"]       = in_billing.model_name_;
-  l_request["stream"]      = in_billing.stream_;
-  l_task.data_request_     = std::move(l_request);
   nlohmann::json l_response = nlohmann::json::object();
   if (!l_usage.empty()) l_response["usage"] = std::move(l_usage);
   l_task.data_response_ = std::move(l_response);

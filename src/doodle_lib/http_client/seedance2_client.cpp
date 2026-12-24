@@ -219,9 +219,7 @@ boost::asio::experimental::generator<sse_event_t> seedance2_client::run_infer_ta
 boost::asio::experimental::generator<sse_event_t> seedance2_client::run_infer_task_impl(
     boost::asio::any_io_executor in_executor, seedance2_client* in_self, doodle::seedance2::task in_task
 ) {
-  auto l_body      = in_task.data_request_;
-  l_body["store"]  = false;
-  l_body["stream"] = true;
+  auto l_body = in_task.data_request_;
 
   auto l_req_json = l_body;
 

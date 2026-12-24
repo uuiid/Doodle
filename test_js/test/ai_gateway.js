@@ -145,18 +145,6 @@ test.describe('AI 推理网关', () => {
     expect(req.body.error.code).to.equal('invalid_request');
   });
 
-  test('缺少 stream 返回 400', async ({ request }) => {
-    const body = gatewayBody();
-    delete body.stream;
-    const res = await request.post(GATEWAY_URL, {
-      headers: gatewayHeaders({ 'Content-Type': 'application/json' }),
-      data: body,
-    });
-    const req = await readJson(res);
-    skipIfPrereqMissing(req.status, req.body);
-    expect(req.status, JSON.stringify(req.body)).to.equal(400);
-  });
-
   test('seedance2 后端非流式推理返回完整响应', async ({ request }) => {
     test.setTimeout(120000);
     const res = await request.post(GATEWAY_URL, {
