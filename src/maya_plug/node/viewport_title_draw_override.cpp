@@ -16,6 +16,7 @@
 #include <maya/MPlug.h>
 #include <maya/MTime.h>
 #include <string>
+#include <Windows.h>
 
 namespace doodle::maya_plug {
 namespace {
@@ -166,21 +167,63 @@ std::string format_focal_length(double in_value) {
   return fmt::format("{:g}", in_value);
 }
 
-double estimate_text_width(const std::string& in_text) {
-  double l_width{0.0};
-  for (const char l_char : in_text) {
-    const auto l_ch = static_cast<unsigned char>(l_char);
-    if ((l_ch & 0xC0) == 0x80) {
-      continue;
+struct text_measure_t {
+  HDC dc_{nullptr};
+  HFONT font_{nullptr};
+  HFONT old_font_{nullptr};
+
+  text_measure_t() {
+    dc_ = GetDC(nullptr);
+    if (dc_ == nullptr) {
+      return;
     }
-    if (l_ch < 0x80) {
-      l_width += (l_ch == ' ' || l_ch == ':' || l_ch == '.' || l_ch == '-') ? 0.35 : 0.65;
-    } else {
-      l_width += 1.0;
+    font_ = CreateFontW(
+        -static_cast<int>(k_font_size), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Microsoft YaHei"
+    );
+    if (font_ != nullptr) {
+      old_font_ = static_cast<HFONT>(SelectObject(dc_, font_));
     }
   }
-  return l_width * static_cast<double>(k_font_size);
-}
+
+  ~text_measure_t() {
+    if (dc_ == nullptr) {
+      return;
+    }
+    if (old_font_ != nullptr) {
+      SelectObject(dc_, old_font_);
+    }
+    if (font_ != nullptr) {
+      DeleteObject(font_);
+    }
+    ReleaseDC(nullptr, dc_);
+  }
+
+  text_measure_t(const text_measure_t&) = delete;
+  text_measure_t& operator=(const text_measure_t&) = delete;
+
+  double width(const std::string& in_text) const {
+    if (dc_ == nullptr || in_text.empty()) {
+      return 0.0;
+    }
+    const int l_len =
+        MultiByteToWideChar(CP_UTF8, 0, in_text.data(), static_cast<int>(in_text.size()), nullptr, 0);
+    if (l_len <= 0) {
+      return 0.0;
+    }
+    std::wstring l_wide(static_cast<std::size_t>(l_len), L'\0');
+    if (MultiByteToWideChar(
+            CP_UTF8, 0, in_text.data(), static_cast<int>(in_text.size()), l_wide.data(), l_len
+        ) <= 0) {
+      return 0.0;
+    }
+    SIZE l_size{};
+    if (!GetTextExtentPoint32W(dc_, l_wide.c_str(), l_len, &l_size)) {
+      return 0.0;
+    }
+    return static_cast<double>(l_size.cx);
+  }
+};
 
 std::string current_date() {
   const std::time_t l_time = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
@@ -329,8 +372,9 @@ void viewport_title_draw_override::addUIDrawables(
   in_draw_manager.beginDrawable(MHWRender::MUIDrawManager::kNonSelectable);
   in_draw_manager.setColor(MColor{0.0f, 0.0f, 0.0f, 0.6f});
   in_draw_manager.setPaintStyle(MHWRender::MUIDrawManager::kFlat);
+  const text_measure_t l_measure{};
   for (const auto& l_item : l_items) {
-    const double l_box_width = estimate_text_width(*l_item.text_) + k_background_padding_x * 2.0;
+    const double l_box_width = l_measure.width(*l_item.text_) + k_background_padding_x * 2.0;
     double l_box_center_x{};
     if (l_item.alignment_ == MHWRender::MUIDrawManager::kLeft) {
       l_box_center_x = l_item.anchor_x_ + l_box_width / 2.0;
