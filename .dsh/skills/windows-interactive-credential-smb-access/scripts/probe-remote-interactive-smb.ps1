@@ -97,6 +97,20 @@ foreach ($p in $paths) {
         $entry.DotNetListOk = $false
         $entry.DotNetError = [string]$_.Exception.Message
     }
+    $probeFile = Join-Path $p 'desktop.ini'
+    try {
+        $entry.ProbeFileExists = [bool][System.IO.File]::Exists($probeFile)
+        if ($entry.ProbeFileExists) {
+            $stream = [System.IO.File]::Open($probeFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            $entry.FileReadOk = $true
+            $entry.FileLength = $stream.Length
+            $stream.Close()
+        }
+    }
+    catch {
+        $entry.FileReadOk = $false
+        $entry.FileReadError = [string]$_.Exception.Message
+    }
     try {
         $cmdOut = @(& cmd.exe /d /c dir /b $p 2>&1 | ForEach-Object { [string]$_ })
         $entry.CmdDirExitCode = $LASTEXITCODE

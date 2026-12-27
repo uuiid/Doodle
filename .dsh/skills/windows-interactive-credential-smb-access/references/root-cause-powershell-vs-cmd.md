@@ -1,6 +1,6 @@
 # 根因定位：为什么 cmd 能访问共享而 PowerShell/.NET 被拒绝
 
-日期：2026-12-27  
+日期：2026-12-27（16:21 管理员加白名单后复测，结果见文末“白名单验证”）  
 主机：`192.168.40.188`（Windows Server 2019，`10.0.17763.0`，64 位）  
 账号：`WIN-89GH2SS8CM0\Administrator`
 
@@ -9,6 +9,8 @@
 这是 `192.168.40.188` 上安装的**第三方终端文档安全/DLP 代理**对特定进程做的进程级文件访问拦截，不是共享权限不足、不是保存凭据失效、不是 WinRM 会话问题、不是 RunLevel 问题，也不是 Windows PowerShell 5.1 独有的语法/功能问题。
 
 拦截由已签名的厂商模块在 PowerShell/.NET 进程内实现：同一个管理员身份和登录会话、同一 Session 2、同一 UNC 路径，PowerShell 进程内直接调用 `kernel32!FindFirstFileW` 也得到 `Win32 error 5 (ERROR_ACCESS_DENIED)`；而 `cmd.exe` 的 `dir` 正常。具体是哪个 DLL 的哪条钩子/策略未进一步隔离，但进程模块集合与失败面高度吻合，足以给出工程结论和规避方式。
+
+**已通过白名单反向验证**：管理员添加白名单后，2026-12-27 16:21 复测，交互任务中的 `Get-ChildItem`、`.NET Directory.GetFileSystemEntries` 和 `.NET File.Open` 读取全部恢复成功（详见文末）。
 
 ## 1. 排除令牌、提权与线程模拟
 
@@ -79,9 +81,25 @@
 ## 5. 对操作结论的修正
 
 1. **RunLevel 不是决定因素**：15:37 用 `probe-remote-interactive-smb.ps1 -RunLevel Highest` 复测，`cmd dir` 对 `C:\sy\DXSMR` 和 UNC 都 exit 0（各 16 行）；`PsListOk=false`、`DotNetListOk=false`。此前“Highest 失败、必须 Limited”的结论错误，因为最初 Highest 只跑了 PowerShell/.NET 探测，没有跑 `cmd dir`。默认 Limited 只是最小权限习惯；实际两级别在本机都得到 High Mandatory Level。
-2. **继续可用 `cmd.exe` 通道**：`cmd dir` 已验证；需要真正可靠的文件读写时优先 native 工具或让信息部门对 DSH/脚本进程加白名单，而不是尝试绕过或卸载 DLP。
+2. **白名单与回退**：管理员已加白名单，交互任务里 PowerShell/.NET 的枚举和读取已恢复；在未加白名单的主机/策略下仍应使用 `cmd.exe` 或 native 通道，并让信息部门评估加白名单，而不是尝试绕过或卸载 DLP。
 3. **换主机要重测**：该拦截与主机安装的终端安全软件有关；没有同类注入的机器上 PowerShell/.NET 可能正常。用 skill 的探测脚本确认实际行为，不要把这个主机结论无条件推广到所有 Windows 主机。
 
 ## 6. 本次诊断的临时产物与清理
 
 所有诊断都通过临时交互任务运行，任务名含随机后缀，输出/worker 脚本放在远程 `%TEMP%\dsh-interact-*`，在 `finally` 中删除。诊断期间未读取或导出密码，最终的 skill 探测脚本只输出 `cmdkey` 的目标计数和目标是否存在。复查后远程无残留 `DSH-Interact-*` 任务和 `dsh-interact-*`/`dsh-diag-*` 文件；本地临时诊断脚本在 `build/ssh_probe`，诊断完删除。
+
+## 7. 白名单验证（16:20 管理员添加，16:21 复测）
+
+管理员添加白名单后，用更新后的 `probe-remote-interactive-smb.ps1` 复测：
+
+| 运行级别 | 路径 | `cmd dir` | `Get-ChildItem` (`PsListOk`) | .NET `GetFileSystemEntries` | .NET `File.Open` 只读 | 任务清理 |
+|---|---|---|---|---|---|---|
+| Limited | `C:\sy\DXSMR` | exit 0，16 行 | **true** | **true**（17 项） | **成功**（`desktop.ini`，668 字节） | `TaskRemoved=true` |
+| Limited | `\\192.168.10.253\public\DXSMR` | exit 0，16 行 | **true** | **true**（17 项） | **成功**（`desktop.ini`，668 字节） | 同上 |
+| Limited | `\\192.168.10.253\public` | exit 0，15 行 | **true** | **true**（15 项） | 该目录无 `desktop.ini`，跳过 | 同上 |
+| Highest | `C:\sy\DXSMR`、`\\192.168.10.253\public\DXSMR` | exit 0 | **true** | **true**（17 项） | **成功** | `TaskRemoved=true` |
+
+同一时刻普通 WinRM（`New-ServerPSSession`）仍运行在 Session 0，`cmdkey` 看不到 `192.168.10.253` 目标，直接访问仍拒绝。这说明：
+
+- 白名单解决了 DLP 对 PowerShell/.NET 进程的拦截，**反向证明了此前根因判断**；
+- 白名单不解决 WinRM Session 0 与交互会话之间的凭据隔离，复用共享访问仍需通过交互式计划任务（或等价的已登录交互会话进程）。

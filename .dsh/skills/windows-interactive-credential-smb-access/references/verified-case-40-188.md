@@ -54,3 +54,13 @@
 - `scripts/invoke-remote-interactive-cmd.ps1`
   - `-CommandText 'dir /b "C:\sy\DXSMR"'` 实际验证返回 `Ok=true`、`ExitCode=0`、`SessionId=2`、`TaskState=Ready`、`TaskRemoved=true`、`Truncated=false`、输出前 4 项同上。
 - 两个脚本都只依赖已有模块函数连接，不复制凭据；默认 `-RunLevel Limited`。
+
+## 5. 管理员添加白名单后的复测（2026-12-27 16:21）
+
+管理员添加白名单后，用 `probe-remote-interactive-smb.ps1` 复测：
+
+- **Limited 交互任务**：`C:\sy\DXSMR`、`\\192.168.10.253\public\DXSMR`、`\\192.168.10.253\public` 三条路径 `cmd dir` 均 exit 0（16/16/15 行）；三条路径 `PsListOk=true`、`DotNetListOk=true`（前两条 .NET 枚举 17 项，父共享 15 项）；前两条路径的 `desktop.ini` 用 .NET `File.Open` 只读成功（668 字节），`TaskRemoved=true`。
+- **Highest 交互任务**：两条 DXSMR 路径 `cmd dir` exit 0，`PsListOk=true`、`DotNetListOk=true`（17 项）、`FileReadOk=true`，`TaskRemoved=true`。
+- **普通 WinRM（Session 0）**：`cmdkey` 仍看不到 `192.168.10.253` 目标；`Get-ChildItem`/`.NET` 对 `C:\sy\DXSMR` 和 UNC 仍被拒绝（凭据隔离仍在，白名单只解决 DLP 对 PowerShell/.NET 的拦截）。
+
+因此根因“终端 DLP 进程级拦截”得到白名单反向验证；后续在本机访问共享应继续走临时交互任务，但 PowerShell/.NET 文件工具现在在交互任务中可用。

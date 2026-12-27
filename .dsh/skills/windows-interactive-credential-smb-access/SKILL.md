@@ -12,8 +12,8 @@ user-invocable: true
 
 1. **不要尝试从截图或凭据管理器 GUI 读出密码。** Windows 凭据管理器只显示掩码；凭据属于保存它的 Windows 用户和交互登录上下文，不能跨用户或跨机器读取。不要用脚本导出密码、DPAPI 密文或写入日志。
 2. `New-ServerPSSession`（WinRM）里 `cmdkey /list` 返回 `* NONE *` **不代表**交互桌面里没有保存凭据。实测 WinRM 命令运行在 Session 0，而 40.188 的管理员 RDP 交互会话是 Session 2；桌面里 `dir \\192.168.10.253\public\DXSMR` 可以正常列出，但同一账号的 WinRM 命令得到 `Access denied`。
-3. 在用户明确授权后，可在远程主机注册一个**临时的交互式计划任务**（`-LogonType Interactive`），以已登录的同一用户运行工作进程；默认用 `-RunLevel Limited` 作为最小权限实践。**RunLevel 不是本问题的决定因素**：复测中 Limited 和 Highest 的 `cmd dir` 都能通过系统已保存凭据访问 `C:\sy\DXSMR`、`Z:\` 和 UNC；两者里的 PowerShell/.NET 文件 API 都被拒绝。
-4. **`cmd.exe` 可以、PowerShell/.NET 不行**：同一交互任务里，Windows PowerShell 5.1 的 `Get-ChildItem`、PowerShell 7 的 `Get-ChildItem`/`[IO.Directory]`、独立的 .NET Framework C# 程序、以及 `[IO.File]::Open` 都报 Access denied（Win32 error 5）；`cmd.exe /d /c dir /b` 成功。根因已定位到 `192.168.40.188` 上的第三方终端文档安全/DLP 代理（Quan'an Software / TEC Solutions 的 OCular Agent / TEC Safe Document 注入模块）做进程级拦截，不是 Windows 共享权限、凭据失效或运行级别问题；证据和对照实验见 [references/root-cause-powershell-vs-cmd.md](references/root-cause-powershell-vs-cmd.md)。实操用 `cmd.exe` 或 native 工具访问共享，不要依赖 PowerShell 文件 cmdlet。
+3. 在用户明确授权后，可在远程主机注册一个**临时的交互式计划任务**（`-LogonType Interactive`），以已登录的同一用户运行工作进程；默认用 `-RunLevel Limited` 作为最小权限实践。**RunLevel 不是本问题的决定因素**：白名单前 Limited 和 Highest 的 `cmd dir` 都能通过系统已保存凭据访问 `C:\sy\DXSMR`、`Z:\` 和 UNC，两者里的 PowerShell/.NET 文件 API 都被拒绝；2026-12-27 16:21 管理员添加白名单后，Limited 和 Highest 的 `cmd`、`Get-ChildItem`、.NET `Directory.GetFileSystemEntries`、`File.Open/Read` 全部成功（见验证基线）。
+4. **白名单前 `cmd.exe` 可以、PowerShell/.NET 不行；白名单后两者都正常**：白名单前同一交互任务里，Windows PowerShell 5.1 的 `Get-ChildItem`、PowerShell 7 的 `Get-ChildItem`/`[IO.Directory]`、独立 .NET Framework C# 程序、以及 `[IO.File]::Open` 都报 Access denied（Win32 error 5），`cmd.exe /d /c dir /b` 成功。根因定位到 `192.168.40.188` 上的第三方终端文档安全/DLP 代理（Quan'an Software / TEC Solutions 的 OCular Agent / TEC Safe Document 注入模块）做进程级拦截；管理员为相关路径/进程加白名单后，交互任务中的 PowerShell/.NET 立即恢复，反向验证了定位。证据见 [references/root-cause-powershell-vs-cmd.md](references/root-cause-powershell-vs-cmd.md)。在没有确认已加白名单的其他主机或账号上，用 skill 的探测脚本重测，`cmd.exe` 仍作为可靠回退。
 5. 该通道只证明并用于当前授权共享的读取/列目录；不要未经确认做写入、删除、重命名。临时任务和远程 %TEMP% 下的结果文件必须在 `finally` 中清理，并复查无残留。
 
 已验证的完整案例、预期现象与证据见 [references/verified-case-40-188.md](references/verified-case-40-188.md)。
@@ -56,7 +56,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File E:\Doodle\.dsh\skills\windows-inte
 `-Paths` 用逗号分隔（`pwsh -File` 下避免拆成多个参数）；`-CredentialTarget` 可选，只输出该目标是否存在，不输出凭据清单。脚本行为：
 
 - 通过 `$ModuleFunction`（默认 `New-ServerPSSession`）连接，自动按交互/有限权限创建 `DSH-Interact-Probe-*` 任务并等待 `Ready`。
-- Worker（Session 2）检查 `whoami`、`SessionId`、`cmdkey` 目标计数、`net use`，对每个路径同时记录：`Get-Item` 属性/链接目标、`Test-Path`、PowerShell 枚举结果（通常 `PsListOk=false`，错误在 `PsListError`）、.NET `Directory.GetFileSystemEntries` 结果（通常 `DotNetListOk=false`，错误在 `DotNetError`；成功时有 `DotNetCount`）、`cmd.exe /d /c dir /b <path>` 的行数和前 10 行（`CmdDirExitCode`、`CmdDirLineCount`、`CmdDirFirst`）。
+- Worker（Session 2）检查 `whoami`、`SessionId`、`cmdkey` 目标计数、`net use`，对每个路径同时记录：`Get-Item` 属性/链接目标、`Test-Path`、PowerShell 枚举结果（`PsListOk`/`PsListError`）、.NET `Directory.GetFileSystemEntries` 结果（`DotNetListOk`/`DotNetError`，成功时有 `DotNetCount`）、.NET 只读打开 `desktop.ini` 的结果（`ProbeFileExists`/`FileReadOk`/`FileLength`/`FileReadError`）、`cmd.exe /d /c dir /b <path>` 的行数和前 10 行（`CmdDirExitCode`、`CmdDirLineCount`、`CmdDirFirst`）。
 - 最终打印 JSON；`Ok=true` 仅表示每个传入路径的 `CmdDirExitCode` 都是 0 且任务已删除。`TaskCreated`、`TaskRemoved`、`LastTaskResult` 可用于检查清理。
 
 可复用的底层脚本在本 skill 下，复制到其他工作区时只需保证 4 层上能找到 `build_script\doodlepackagefun.psm1` 或显式传 `-ModulePath`。
@@ -87,8 +87,8 @@ Invoke-Command -Session $session -ScriptBlock {
 ## 坑点清单
 
 - **WinRM Session 0 vs RDP Session 2**：`New-PSSession` 的 `cmdkey /list` 为 `NONE` 时不要下结论“账户没保存凭据”；必须到实际交互会话或临时交互任务验证。
-- **RunLevel 不是根因**：实测 Limited、Highest 的 `cmd dir` 都成功，两者的 PowerShell/.NET 都失败；默认 Limited 仅出于最小权限，不要误判 Highest 不能用 `cmd`。早期“Highest 失败”的记录来自当时 Highest 只测了 PowerShell 文件 API，属于误归因，已在验证基线中纠正。
-- **cmd 可以、PowerShell/.NET 不行**：交互任务里 `cmd /c dir` 可列目录，但 `Get-ChildItem`、`[IO.Directory]::GetFileSystemEntries`、`[IO.File]::Open` 被拒绝；在 `192.168.40.188` 上这是 Quan'an/TEC OCular DLP 模块的进程级拦截（`FindFirstFileW` 在 PowerShell 进程内直接返回 Win32 error 5）。`Test-Path`/`Get-Item`/`File.Exists`/`GetAttributes` 成功只说明元数据可读，不代表能枚举或打开。换一台未安装同类终端安全软件的主机，PowerShell/.NET 可能正常；先按本 skill 验证再下结论。
+- **RunLevel 不是根因**：白名单前实测 Limited、Highest 的 `cmd dir` 都成功，两者的 PowerShell/.NET 都失败；白名单后两级别的 cmd 与 PowerShell/.NET 都成功。默认 Limited 仅出于最小权限，不要误判 Highest 不能用 `cmd`。早期“Highest 失败”的记录来自当时 Highest 只测了 PowerShell 文件 API，属于误归因。
+- **PowerShell/.NET 被拒时先查终端 DLP**：白名单前在 `192.168.40.188` 上 `FindFirstFileW` 在 PowerShell 进程内直接返回 Win32 error 5、`File.Open`/`Get-ChildItem` 拒绝，但 `Test-Path`/`Get-Item`/`File.Exists`/`GetAttributes` 成功；同一任务 `cmd /c dir` 成功。管理员加白名单后 16:21 复测，PowerShell/.NET 的枚举与 `desktop.ini` 读取恢复。若其他主机仍复现，先让管理员查 OCular Agent 等文档安全/DLP 的策略日志或加白名单；未确认前用 `cmd.exe`/native 回退，不要擅自关闭安全软件。
 - **驱动映射只在对应登录会话有效**：WinRM 里 `Z:` 为 `Unavailable`；交互任务内 `net use` 才显示 `Z:`、`W:` 为 `OK`。优先用完整 UNC `\\192.168.10.253\public\DXSMR`，但本案例中 `C:\sy\DXSMR` 符号链接在交互任务里也可用。
 - **符号链接不是 junction**：`C:\sy\DXSMR` 的 `Attributes=Directory, ReparsePoint`、`LinkType=SymbolicLink`、`Target=UNC\192.168.10.253\public\DXSMR`；不要只凭“连接”一词假设类型。
 - **cmd 退出码与截断**：不要把 `cmd` 输出接到 `Select-Object -First N` 后再读 `$LASTEXITCODE`（上游提前停止会得到 -1）；先完整捕获数组再截取。脚本探测已这样处理。
@@ -98,7 +98,7 @@ Invoke-Command -Session $session -ScriptBlock {
 
 ## 验证基线（2026-12-27，192.168.40.188）
 
-- WinRM Session 0：`cmdkey` `* NONE *`，`C:\sy\DXSMR`/UNC `Get-ChildItem` Access denied，`Z:` Unavailable。
-- 临时交互 Limited 任务：`SessionId=2`、High Mandatory Level、`cmdkey` 有 `192.168.10.253`、`net use` 的 `W:`/`Z:` 为 OK、两条路径及 `\\192.168.10.253\public` 的 `cmd /c dir /b` 均 exit 0（前两者各 16 行，父共享 15 行），`C:\sy\DXSMR` 前两项为 `0-文件信息`、`03_Workflow`；三条路径均 `PsListOk=false`、`DotNetListOk=false`（`Access to the path ... is denied`）。该现象在 15:31 的复测中保持不变。
-- 临时交互 **Highest** 任务复测（同一 probe 脚本加 `-RunLevel Highest`）：`Ok=true`、`TaskState=Ready`、`LastTaskResult=0`、`TaskRemoved=true`、`SessionId=2`；两条路径 `cmd /c dir /b` 均 exit 0、各 16 行，`PsListOk=false`、`DotNetListOk=false`。因此此前“Highest 不行”的结论已纠正。
-- 任务清理后 `TaskRemoved=true`；远程查询无 `DSH-Interact-*` 任务与临时结果文件。本 skill 的 `probe-remote-interactive-smb.ps1` 与 `invoke-remote-interactive-cmd.ps1` 均已实际运行验证（前者 `Ok=true` 两条路径各 16 行，后者 `ExitCode=0` 输出目录列表）。
+- **白名单前（15:31 / 15:37）**：WinRM Session 0 的 `cmdkey` 为 `* NONE *`，直接 `Get-ChildItem`/`.NET` Access denied；临时交互 Limited 任务 `SessionId=2`、`High Mandatory Level`、`cmdkey` 有 `192.168.10.253`、`net use` 的 `W:`/`Z:` 为 OK，三条路径 `cmd dir` 均 exit 0（16/16/15 行），三条路径均 `PsListOk=false`、`DotNetListOk=false`。Highest 任务 `cmd dir` 也成功而 PowerShell/.NET 同样失败。
+- **管理员加白名单后（16:21）**：Limited 与 Highest 交互任务中，`C:\sy\DXSMR`、`\\192.168.10.253\public\DXSMR`、`\\192.168.10.253\public` 的 `cmd dir` 均 exit 0（16/16/15 行）；三条路径 `PsListOk=true`、`DotNetListOk=true`（前两条 `.NET` 枚举 17 项，父共享 15 项）；对前两条路径的 `desktop.ini` 用 .NET `File.Open` 只读成功，文件长度 668 字节（`FileReadOk=true`）；任务清理 `TaskRemoved=true`。这反向确认之前拒绝访问就是 DLP 白名单所致。
+- **白名单后 WinRM 直连仍不可用（16:21）**：普通 `New-ServerPSSession` Session 0 里 `cmdkey` 仍看不到 `192.168.10.253` 目标，`Get-ChildItem`/`.NET` 仍因凭据不可用而拒绝访问；所以仍需通过交互式计划任务复用桌面会话已保存的凭据。白名单解决 PowerShell/.NET 被 DLP 拦截的问题，不解决 WinRM Session 0 与交互会话的凭据隔离。
+- 任务清理后 `TaskRemoved=true`；远程查询无 `DSH-Interact-*` 任务与临时结果文件。`probe-remote-interactive-smb.ps1` 已加入 .NET 枚举（`DotNetListOk`/`DotNetCount`）与只读文件探测（`ProbeFileExists`/`FileReadOk`/`FileLength`）字段；`invoke-remote-interactive-cmd.ps1` 也已验证（`ExitCode=0` 输出目录列表）。
