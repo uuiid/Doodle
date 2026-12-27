@@ -117,13 +117,13 @@ std::vector<double> fit_with_samples(const std::vector<fit_sample_t>& in_samples
           return false;
         }
         const double l_v = l_sum.sum_gv_ / l_sum.sum_vv_;
-        if (l_v < -1e-9 || l_v > 1.0 + 1e-9) {
+        if (l_v < -1.0 - 1e-9 || l_v > 1.0 + 1e-9) {
           display_error(
-              "通道 {} 第 {} 个分量拟合结果为 {}, 超出 [0, 1]", face_map::k_channel_names[l_c], l_in, l_v
+              "通道 {} 第 {} 个分量拟合结果为 {}, 超出 [-1, 1]", face_map::k_channel_names[l_c], l_in, l_v
           );
           return false;
         }
-        l_coef[in_offset + l_c * face_map::k_input_count + l_in] = std::clamp(l_v, 0.0, 1.0);
+        l_coef[in_offset + l_c * face_map::k_input_count + l_in] = std::clamp(l_v, -1.0, 1.0);
       }
     }
     return true;

@@ -232,7 +232,7 @@ dna_calib_node::gui_value_array_t dna_calib_node::calc_gui_values(
     }
   }
   for (auto&& l_value : l_sum) {
-    l_value = std::clamp(l_value, 0.0, 1.0);
+    l_value = std::clamp(l_value, -1.0, 1.0);
   }
   return l_sum;
 }
