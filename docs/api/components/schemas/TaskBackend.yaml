@@ -117,11 +117,17 @@ description: |
     - 只有 `type=text`：文生视频。文本按顺序以换行拼接成 `prompt`（必填）；`ratio` 必填并映射
       `aspect_ratio`，`v7 / v6-max / c1 / v6` 支持 `16:9 / 9:16 / 4:3 / 3:4 / 1:1 / 2:3 / 3:2 / 21:9`，
       `v5.6 / v5` 支持 `16:9 / 9:16 / 4:3 / 3:4 / 1:1`。
-    - 含 `type=image_url`：图生视频 / 视频模板。只接受文本与图片内容，图片按 `content` 顺序收集并统一作为
-      公网签名的 `img_url`（单图）或 `img_urls`（多图）提交，不发送 `aspect_ratio`；非模板请求仅允许 1 张图，
-      且除 `v7` 外提示词必填。`template_id` 可选，传入后允许单图或多图且提示词可省略；`v7` / `v6-max`
-      不支持模板，`template_id` 必须大于 0。`content` 中的 `type=video_url` / `audio_url` / `draft_task`
-      返回 400。
+    - 含 `type=image_url`：图生视频 / 视频模板。只接受文本与图片内容，图片按 `content` 顺序收集；
+      参考图仅支持本站图片素材 URL（`/api/seedance2/pictures/<uuid><ext>` 与
+      `/api/seedance2/pictures_8n_1/<uuid><ext>`，也接受带协议 / 签名的等价 URL），扩展名限
+      `.png` / `.jpg` / `.jpeg` / `.webp`，文件须存在且不超过 20MB。提交时先逐张调用
+      `POST /openapi/v2/image/upload`（multipart 文件字段 `image`，带 `API-KEY` / `Ai-trace-id`），
+      取 `Resp.img_id` 后生成请求只发送 `img_id`（单图）或 `img_ids`（多图），不再发送
+      `img_url` / `img_urls`，也不发送 `aspect_ratio`。上传失败（HTTP 非 200 或 `ErrCode != 0`）时任务直接落
+      `failed`，原始响应写入 `data_response` 并附带 `stage=upload_image` / `image_index` / `http_status`。
+      非模板请求仅允许 1 张图，且除 `v7` 外提示词必填。`template_id` 可选，传入后允许单图或多图且提示词可省略；
+      `v7` / `v6-max` 不支持模板，`template_id` 必须大于 0。`content` 中的
+      `type=video_url` / `audio_url` / `draft_task` 返回 400。
   - 未传的可选字段不补默认值、不发送；`resolution` / `ratio` / `duration` / `seed` / `template_id` 的非法
     取值与未知模型返回 400。
   - 计费按拍我AI 标准刊例 ¥1.32 / 45 credits 折算人民币后换算 token（¥77 / 百万 token）：

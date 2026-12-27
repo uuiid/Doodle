@@ -1,7 +1,9 @@
 #include "test_pai_client_route.h"
 
 #include <doodle_core/exception/exception.h>
+#include <doodle_core/metadata/kitsu_ctx_t.h>
 
+#include <doodle_lib/core/core_set.h>
 #include <doodle_lib/core/http/json_body.h>
 #include <doodle_lib/doodle_lib_fwd.h>
 
@@ -11,8 +13,11 @@
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/asio/use_future.hpp>
+#include <boost/uuid/uuid_io.hpp>
 
 #include <cctype>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <optional>
 
@@ -53,18 +58,11 @@ void await_sync(boost::asio::awaitable<void>&& in_awaitable) {
 constexpr std::string_view k_text_target{"/openapi/v2/video/text/generate"};
 constexpr std::string_view k_image_target{"/openapi/v2/video/img/generate"};
 constexpr std::string_view k_result_target{"/openapi/v2/video/result/"};
+constexpr std::string_view k_upload_target{"/openapi/v2/image/upload"};
 constexpr std::string_view k_mock_task_id{"123456789"};
-constexpr std::string_view k_mock_ip{"203.0.113.7"};
 constexpr std::string_view k_mock_video_url{"https://media.example.com/video.mp4"};
 
 http_response_t make_json_response(boost::beast::http::status in_status, nlohmann::json in_body) {
-  http_response_t l_res{};
-  l_res.result_ = in_status;
-  l_res.body_   = std::move(in_body);
-  return l_res;
-}
-
-http_response_t make_text_response(boost::beast::http::status in_status, std::string in_body) {
   http_response_t l_res{};
   l_res.result_ = in_status;
   l_res.body_   = std::move(in_body);
@@ -78,6 +76,17 @@ http_response_t make_create_ok(std::int64_t in_video_id = 123456789) {
           {"ErrCode", 0},
           {"ErrMsg", "Success"},
           {"Resp", nlohmann::json{{"video_id", in_video_id}, {"credits", 60}}},
+      }
+  );
+}
+
+http_response_t make_upload_ok(std::int64_t in_img_id) {
+  return make_json_response(
+      boost::beast::http::status::ok,
+      nlohmann::json{
+          {"ErrCode", 0},
+          {"ErrMsg", "Success"},
+          {"Resp", nlohmann::json{{"img_id", in_img_id}, {"img_url", "https://media.example.com/uploaded.png"}}},
       }
   );
 }
@@ -137,6 +146,16 @@ bool is_uuid_like(std::string_view in_value) {
   return true;
 }
 
+std::string make_picture_url(std::string in_ext = ".png") {
+  const auto l_id   = core_set::get_set().get_uuid();
+  const auto l_path = g_kitsu_ctx().get_sd2_pictures_file(l_id, in_ext);
+  FSys::create_directories(l_path.parent_path());
+  std::ofstream l_file{l_path, std::ios::binary | std::ios::trunc};
+  l_file << "mock-picture";
+  l_file.close();
+  return "/api/seedance2/pictures/" + boost::uuids::to_string(l_id) + in_ext;
+}
+
 nlohmann::json make_text_request(
     std::string in_model = "v6-max", std::string in_resolution = "720p", std::int32_t in_duration = 5
 ) {
@@ -161,7 +180,7 @@ nlohmann::json make_image_request(
                nlohmann::json{
                    {"type", "image_url"},
                    {"role", "reference_image"},
-                   {"image_url", {{"url", "/api/seedance2/pictures/first.png"}}},
+                   {"image_url", {{"url", make_picture_url(".png")}}},
                },
            }
        )},
@@ -177,7 +196,7 @@ nlohmann::json make_template_request(bool in_multi = true, bool in_with_prompt =
       nlohmann::json{
           {"type", "image_url"},
           {"role", "reference_image"},
-          {"image_url", {{"url", "/api/seedance2/pictures/first.png"}}},
+          {"image_url", {{"url", make_picture_url(".png")}}},
       }
   );
   if (in_multi)
@@ -185,7 +204,7 @@ nlohmann::json make_template_request(bool in_multi = true, bool in_with_prompt =
         nlohmann::json{
             {"type", "image_url"},
             {"role", "reference_image"},
-            {"image_url", {{"url", "https://cdn.example.com/second.png"}}},
+            {"image_url", {{"url", make_picture_url(".jpg")}}},
         }
     );
   return nlohmann::json{
@@ -301,12 +320,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_pai_client, get) {
     DOODLE_CHICK(!l_body.contains("generate_audio_switch"), "未传 generate_audio 不应发送");
   });
 
-  l_result["submit_image_to_video_signed"] = run_case([&] {
+  l_result["submit_image_uploads_then_uses_id"] = run_case([&] {
     auto l_client = make_client();
-    l_client.set_url_sign_secret("test-secret");
-    l_client.ip_sender()->add_rule(
-        boost::beast::http::verb::get, "/ip",
-        {make_text_response(boost::beast::http::status::ok, std::string{k_mock_ip})}
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::post, std::string{k_upload_target}, {make_upload_ok(111222)}
     );
     l_client.main_sender()->add_rule(
         boost::beast::http::verb::post, std::string{k_image_target}, {make_create_ok()}
@@ -318,7 +335,21 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_pai_client, get) {
         l_res.status_ == doodle::seedance2::task_status::queued, "图生视频提交后状态不是 queued: {}",
         static_cast<int>(l_res.status_)
     );
-    const auto& l_req = l_client.main_sender()->received().front();
+    const auto& l_received = l_client.main_sender()->received();
+    DOODLE_CHICK(l_received.size() == 2, "应先上传图片再提交生成, 实际请求数 {}", l_received.size());
+    const auto& l_upload_req = l_received.at(0);
+    DOODLE_CHICK(l_upload_req.target_ == k_upload_target, "上传图片 path 不匹配: {}", l_upload_req.target_);
+    DOODLE_CHICK(l_upload_req.method_ == boost::beast::http::verb::post, "上传图片方法不是 POST");
+    DOODLE_CHICK(header_value(l_upload_req, "API-KEY") == "mock-token", "上传图片 API-KEY 头不匹配");
+    DOODLE_CHICK(is_uuid_like(header_value(l_upload_req, "Ai-trace-id")), "上传图片 Ai-trace-id 不是 UUID");
+    DOODLE_CHICK(
+        header_value(l_upload_req, "Content-Type").starts_with("multipart/form-data; boundary="),
+        "上传图片 Content-Type 不是 multipart"
+    );
+    DOODLE_CHICK(
+        std::holds_alternative<http_file_body_t>(l_upload_req.body_), "上传图片应为文件表单请求"
+    );
+    const auto& l_req = l_received.at(1);
     DOODLE_CHICK(l_req.target_ == k_image_target, "图生视频 path 不匹配: {}", l_req.target_);
     const auto& l_body = std::get<nlohmann::json>(l_req.body_);
     DOODLE_CHICK(l_body.value("model", std::string{}) == "v6-max", "model 不匹配");
@@ -326,40 +357,79 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_pai_client, get) {
     DOODLE_CHICK(l_body.value("quality", std::string{}) == "720p", "quality 不匹配");
     DOODLE_CHICK(l_body.value("duration", 0) == 5, "duration 不匹配");
     DOODLE_CHICK(!l_body.contains("aspect_ratio"), "图生视频不应发送 aspect_ratio");
-    DOODLE_CHICK(l_body.contains("img_url") && !l_body.contains("img_urls"), "单图应使用 img_url");
-    const auto& l_url = l_body.at("img_url").get_ref<const std::string&>();
-    DOODLE_CHICK(l_url.find(k_mock_ip) != std::string::npos, "图片 URL 未带公网 IP: {}", l_url);
-    DOODLE_CHICK(l_url.find("sig=") != std::string::npos, "图片 URL 未带签名: {}", l_url);
-    DOODLE_CHICK(l_client.ip_sender()->received().size() == 1, "带相对图片时只应取一次 IP");
+    DOODLE_CHICK(l_body.value("img_id", 0LL) == 111222LL, "单图应使用上传返回的 img_id");
+    DOODLE_CHICK(!l_body.contains("img_ids"), "单图不应发送 img_ids");
+    DOODLE_CHICK(!l_body.contains("img_url") && !l_body.contains("img_urls"), "生成请求不应携带图片 URL");
+    DOODLE_CHICK(l_client.ip_sender()->received().empty(), "上传流程不应请求 IP");
   });
 
-  l_result["submit_image_absolute_url_skips_ip"] = run_case([&] {
+  l_result["submit_image_upload_http_error_fails"] = run_case([&] {
     auto l_client = make_client();
     l_client.main_sender()->add_rule(
-        boost::beast::http::verb::post, std::string{k_image_target}, {make_create_ok()}
+        boost::beast::http::verb::post, std::string{k_upload_target},
+        {make_pai_error(400017, "Invalid image", boost::beast::http::status::bad_request)}
     );
-    auto l_request = make_image_request();
-    l_request["content"][1]["image_url"]["url"] = "https://cdn.example.com/first.png";
-    auto l_res = await_sync(l_client.submit_task(make_task(doodle::seedance2::task_status::preparing, l_request)));
-    DOODLE_CHICK(l_res.status_ == doodle::seedance2::task_status::queued, "绝对 URL 图片提交失败");
-    const auto& l_body = std::get<nlohmann::json>(l_client.main_sender()->received().front().body_);
-    DOODLE_CHICK(
-        l_body.at("img_url").get<std::string>() == "https://cdn.example.com/first.png", "绝对 URL 不应被改写"
+    auto l_res = await_sync(
+        l_client.submit_task(make_task(doodle::seedance2::task_status::preparing, make_image_request()))
     );
-    DOODLE_CHICK(l_client.ip_sender()->received().empty(), "只有绝对 URL 时不应请求 IP");
+    DOODLE_CHICK(l_res.status_ == doodle::seedance2::task_status::failed, "上传失败时任务应失败");
+    DOODLE_CHICK(!l_res.need_retry_, "上传失败不应自动重提");
+    DOODLE_CHICK(l_res.data_response_.value("ErrCode", -1) == 400017, "上传错误响应未保留");
+    DOODLE_CHICK(l_res.data_response_.value("stage", std::string{}) == "upload_image", "缺少 upload_image 阶段标记");
+    DOODLE_CHICK(l_res.data_response_.value("image_index", -1) == 0, "缺少 image_index");
+    DOODLE_CHICK(l_res.data_response_.value("http_status", 0) == 400, "缺少 http_status");
+    DOODLE_CHICK(l_client.main_sender()->received().size() == 1, "上传失败后不应继续提交生成");
+  });
+
+  l_result["submit_image_upload_business_error_fails"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::post, std::string{k_upload_target},
+        {make_pai_error(500090, "Insufficient balance", boost::beast::http::status::ok)}
+    );
+    auto l_res = await_sync(
+        l_client.submit_task(make_task(doodle::seedance2::task_status::preparing, make_image_request()))
+    );
+    DOODLE_CHICK(l_res.status_ == doodle::seedance2::task_status::failed, "上传业务错误时任务应失败");
+    DOODLE_CHICK(l_res.data_response_.value("ErrCode", -1) == 500090, "上传业务错误未保留");
+    DOODLE_CHICK(l_res.data_response_.value("stage", std::string{}) == "upload_image", "缺少 upload_image 阶段标记");
+    DOODLE_CHICK(l_client.main_sender()->received().size() == 1, "上传业务错误后不应继续提交生成");
+  });
+
+  l_result["submit_image_upload_missing_id_fails"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::post, std::string{k_upload_target},
+        {make_json_response(
+            boost::beast::http::status::ok,
+            nlohmann::json{{"ErrCode", 0}, {"ErrMsg", "Success"}, {"Resp", nlohmann::json::object()}}
+        )}
+    );
+    auto l_res = await_sync(
+        l_client.submit_task(make_task(doodle::seedance2::task_status::preparing, make_image_request()))
+    );
+    DOODLE_CHICK(l_res.status_ == doodle::seedance2::task_status::failed, "上传缺少 img_id 应失败");
+    DOODLE_CHICK(l_res.data_response_.value("stage", std::string{}) == "upload_image", "缺少 upload_image 阶段标记");
   });
 
   l_result["submit_image_audio_false_mapping"] = run_case([&] {
     auto l_client = make_client();
     l_client.main_sender()->add_rule(
+        boost::beast::http::verb::post, std::string{k_upload_target}, {make_upload_ok(444)}
+    );
+    l_client.main_sender()->add_rule(
         boost::beast::http::verb::post, std::string{k_image_target}, {make_create_ok()}
     );
     auto l_request             = make_image_request();
     l_request["generate_audio"] = false;
-    l_request["content"][1]["image_url"]["url"] = "https://cdn.example.com/first.png";
     l_request["seed"] = 0;
     await_sync(l_client.submit_task(make_task(doodle::seedance2::task_status::preparing, l_request)));
-    const auto& l_body = std::get<nlohmann::json>(l_client.main_sender()->received().front().body_);
+    const auto& l_received = l_client.main_sender()->received();
+    DOODLE_CHICK(l_received.size() == 2, "应先上传再生成, 实际请求数 {}", l_received.size());
+    const auto& l_body = std::get<nlohmann::json>(l_received.back().body_);
+    DOODLE_CHICK(
+        l_body.value("img_id", 0LL) == 444LL, "生成请求应使用上传返回的 img_id: {}", l_body.dump()
+    );
     DOODLE_CHICK(l_body.contains("generate_audio_switch"), "generate_audio=false 应发送");
     DOODLE_CHICK(!l_body.at("generate_audio_switch").get<bool>(), "generate_audio_switch 应为 false");
     DOODLE_CHICK(l_body.value("seed", -1) == 0, "seed=0 应发送");
@@ -367,10 +437,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_pai_client, get) {
 
   l_result["submit_template_multi_images"] = run_case([&] {
     auto l_client = make_client();
-    l_client.set_url_sign_secret("test-secret");
-    l_client.ip_sender()->add_rule(
-        boost::beast::http::verb::get, "/ip",
-        {make_text_response(boost::beast::http::status::ok, std::string{k_mock_ip})}
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::post, std::string{k_upload_target},
+        {make_upload_ok(111), make_upload_ok(222)}
     );
     l_client.main_sender()->add_rule(
         boost::beast::http::verb::post, std::string{k_image_target}, {make_create_ok()}
@@ -381,7 +450,11 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_pai_client, get) {
     l_request["duration"]     = 10;
     auto l_res = await_sync(l_client.submit_task(make_task(doodle::seedance2::task_status::preparing, l_request)));
     DOODLE_CHICK(l_res.status_ == doodle::seedance2::task_status::queued, "视频模板提交失败");
-    const auto& l_req = l_client.main_sender()->received().front();
+    const auto& l_received = l_client.main_sender()->received();
+    DOODLE_CHICK(l_received.size() == 3, "多图模板应上传 2 次再生成, 实际请求数 {}", l_received.size());
+    DOODLE_CHICK(l_received.at(0).target_ == k_upload_target, "第一次不是上传图片");
+    DOODLE_CHICK(l_received.at(1).target_ == k_upload_target, "第二次不是上传图片");
+    const auto& l_req = l_received.at(2);
     DOODLE_CHICK(l_req.target_ == k_image_target, "视频模板 path 不匹配");
     const auto& l_body = std::get<nlohmann::json>(l_req.body_);
     DOODLE_CHICK(l_body.value("model", std::string{}) == "v5.6", "模板 model 不匹配");
@@ -390,30 +463,62 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_pai_client, get) {
     DOODLE_CHICK(l_body.value("template_id", 0LL) == 10001LL, "template_id 不匹配");
     DOODLE_CHICK(!l_body.contains("prompt"), "无文本时不应发送 prompt");
     DOODLE_CHICK(!l_body.contains("aspect_ratio"), "模板不应发送 aspect_ratio");
+    DOODLE_CHICK(!l_body.contains("img_id"), "多图模板不应发送 img_id");
     DOODLE_CHICK(!l_body.contains("img_url"), "多图模板不应发送 img_url");
-    const auto& l_urls = l_body.at("img_urls");
-    DOODLE_CHICK(l_urls.is_array() && l_urls.size() == 2, "多图模板 img_urls 数量不匹配");
-    const auto& l_first = l_urls.at(0).get_ref<const std::string&>();
-    DOODLE_CHICK(l_first.find(k_mock_ip) != std::string::npos, "多图第一张未带公网 IP: {}", l_first);
-    DOODLE_CHICK(l_first.find("sig=") != std::string::npos, "多图第一张未带签名");
-    DOODLE_CHICK(
-        l_urls.at(1).get<std::string>() == "https://cdn.example.com/second.png", "多图第二张绝对 URL 不应被改写"
-    );
+    DOODLE_CHICK(!l_body.contains("img_urls"), "多图模板不应发送 img_urls");
+    const auto& l_ids = l_body.at("img_ids");
+    DOODLE_CHICK(l_ids.is_array() && l_ids.size() == 2, "多图模板 img_ids 数量不匹配");
+    DOODLE_CHICK(l_ids.at(0).get<std::int64_t>() == 111LL, "多图模板第一张 img_id 不匹配");
+    DOODLE_CHICK(l_ids.at(1).get<std::int64_t>() == 222LL, "多图模板第二张 img_id 不匹配");
+    DOODLE_CHICK(l_client.ip_sender()->received().empty(), "上传流程不应请求 IP");
   });
 
   l_result["submit_template_single_image"] = run_case([&] {
     auto l_client = make_client();
     l_client.main_sender()->add_rule(
+        boost::beast::http::verb::post, std::string{k_upload_target}, {make_upload_ok(333)}
+    );
+    l_client.main_sender()->add_rule(
         boost::beast::http::verb::post, std::string{k_image_target}, {make_create_ok()}
     );
     auto l_request            = make_template_request(false, true);
-    l_request["content"][1]["image_url"]["url"] = "https://cdn.example.com/single.png";
     await_sync(l_client.submit_task(make_task(doodle::seedance2::task_status::preparing, l_request)));
-    const auto& l_body = std::get<nlohmann::json>(l_client.main_sender()->received().front().body_);
+    const auto& l_received = l_client.main_sender()->received();
+    DOODLE_CHICK(l_received.size() == 2, "单图模板应先上传再生成, 实际请求数 {}", l_received.size());
+    const auto& l_body = std::get<nlohmann::json>(l_received.back().body_);
     DOODLE_CHICK(l_body.value("template_id", 0LL) == 10001LL, "单图模板 template_id 不匹配");
     DOODLE_CHICK(l_body.value("prompt", std::string{}) == "template prompt", "单图模板 prompt 不匹配");
-    DOODLE_CHICK(l_body.contains("img_url") && !l_body.contains("img_urls"), "单图模板应使用 img_url");
+    DOODLE_CHICK(l_body.value("img_id", 0LL) == 333LL, "单图模板应使用 img_id");
+    DOODLE_CHICK(!l_body.contains("img_ids"), "单图模板不应发送 img_ids");
+    DOODLE_CHICK(!l_body.contains("img_url") && !l_body.contains("img_urls"), "单图模板不应发送图片 URL");
     DOODLE_CHICK(!l_body.contains("aspect_ratio"), "单图模板不应发送 aspect_ratio");
+  });
+
+  l_result["submit_template_duplicate_images_uploads_once"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::post, std::string{k_upload_target}, {make_upload_ok(555)}
+    );
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::post, std::string{k_image_target}, {make_create_ok()}
+    );
+    auto l_request = make_template_request(false, false);
+    const auto l_url = l_request.at("content").at(0).at("image_url").at("url").get<std::string>();
+    l_request["content"].push_back(
+        nlohmann::json{
+            {"type", "image_url"},
+            {"role", "reference_image"},
+            {"image_url", {{"url", l_url}}},
+        }
+    );
+    auto l_res = await_sync(l_client.submit_task(make_task(doodle::seedance2::task_status::preparing, l_request)));
+    DOODLE_CHICK(l_res.status_ == doodle::seedance2::task_status::queued, "重复图片模板提交失败");
+    const auto& l_received = l_client.main_sender()->received();
+    DOODLE_CHICK(l_received.size() == 2, "同一图片 URL 只应上传一次, 实际请求数 {}", l_received.size());
+    const auto& l_body = std::get<nlohmann::json>(l_received.back().body_);
+    const auto& l_ids  = l_body.at("img_ids");
+    DOODLE_CHICK(l_ids.is_array() && l_ids.size() == 2, "重复图片仍应按顺序发送两个 img_ids");
+    DOODLE_CHICK(l_ids.at(0) == 555 && l_ids.at(1) == 555, "重复图片 img_ids 不匹配");
   });
 
   l_result["submit_business_error_non_retryable"] = run_case([&] {
@@ -668,10 +773,24 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_pai_client, get) {
         nlohmann::json{
             {"type", "image_url"},
             {"role", "reference_image"},
-            {"image_url", {{"url", "https://cdn.example.com/second.png"}}},
+            {"image_url", {{"url", make_picture_url(".jpg")}}},
         }
     );
     DOODLE_CHICK(collect_throws(l_client, l_request), "无 template_id 的多图应抛 bad_request");
+  });
+
+  l_result["i2v_external_url_throws"] = run_case([&] {
+    auto l_client  = make_client();
+    auto l_request = make_image_request();
+    l_request["content"][1]["image_url"]["url"] = "https://cdn.example.com/first.png";
+    DOODLE_CHICK(collect_throws(l_client, l_request), "外部图片 URL 应抛 bad_request");
+  });
+
+  l_result["i2v_bad_image_ext_throws"] = run_case([&] {
+    auto l_client  = make_client();
+    auto l_request = make_image_request();
+    l_request["content"][1]["image_url"]["url"] = make_picture_url(".gif");
+    DOODLE_CHICK(collect_throws(l_client, l_request), "不支持的图片扩展名应抛 bad_request");
   });
 
   l_result["i2v_unsupported_content_throws"] = run_case([&] {
@@ -698,7 +817,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_pai_client, get) {
   l_result["template_validation_throws"] = run_case([&] {
     auto l_client = make_client();
     for (const auto* l_model : {"v7", "v6-max"}) {
-      auto l_request  = make_template_request(true, true);
+      auto l_request     = make_template_request(true, true);
       l_request["model"] = l_model;
       DOODLE_CHICK(collect_throws(l_client, l_request), "模型 {} 不支持模板应抛 bad_request", l_model);
     }
@@ -706,8 +825,6 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_pai_client, get) {
     l_bad_id["template_id"] = 0;
     DOODLE_CHICK(collect_throws(l_client, l_bad_id), "template_id=0 应抛 bad_request");
     auto l_audio = make_template_request();
-    l_audio["content"][0]["image_url"]["url"] = "https://cdn.example.com/first.png";
-    l_audio["content"][1]["image_url"]["url"] = "https://cdn.example.com/second.png";
     l_audio["generate_audio"] = true;
     DOODLE_CHICK(collect_throws(l_client, l_audio), "模板开启 generate_audio 应抛 bad_request");
   });

@@ -32,6 +32,7 @@ class DOODLELIB_API pai_client : public ai_client_base {
     std::optional<std::string> aspect_ratio_;
     std::optional<std::int64_t> template_id_;
     std::vector<std::string> image_urls_;
+    std::vector<std::int64_t> image_ids_;
     std::optional<bool> generate_audio_switch_;
 
     explicit request_t(const doodle::seedance2::video_request_t& in_req);
@@ -53,6 +54,9 @@ class DOODLELIB_API pai_client : public ai_client_base {
 
  private:
   static doodle::seedance2::task_status parse_status(const nlohmann::json& in_status);
+  boost::asio::awaitable<http_response_t> upload_image(
+      const FSys::path& in_path, const std::string& in_filename, const std::string& in_mime
+  );
 };
 
 }  // namespace doodle::http

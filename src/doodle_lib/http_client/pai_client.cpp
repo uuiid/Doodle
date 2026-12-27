@@ -2,19 +2,30 @@
 
 #include <doodle_core/configure/static_value.h>
 #include <doodle_core/exception/exception.h>
+#include <doodle_core/metadata/kitsu_ctx_t.h>
 
+#include <doodle_lib/core/core_set.h>
+#include <doodle_lib/core/global_function.h>
 #include <doodle_lib/core/http/json_body.h>
+#include <doodle_lib/doodle_lib_fwd.h>
 #include <doodle_lib/lib_warp/boost_fmt_beast.h>
 #include <doodle_lib/logger/logger.h>
 
+#include <boost/scope/scope_exit.hpp>
 #include <boost/uuid/random_generator.hpp>
 #include <boost/uuid/uuid_io.hpp>
 
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <fmt/format.h>
+#include <fstream>
+#include <limits>
+#include <regex>
 #include <span>
+#include <system_error>
+#include <unordered_map>
 
 namespace doodle::http {
 
@@ -23,7 +34,14 @@ namespace {
 constexpr std::string_view g_text_generate_path{"/openapi/v2/video/text/generate"};
 constexpr std::string_view g_image_generate_path{"/openapi/v2/video/img/generate"};
 constexpr std::string_view g_result_path{"/openapi/v2/video/result/"};
+constexpr std::string_view g_upload_image_path{"/openapi/v2/image/upload"};
+constexpr std::string_view g_pictures_prefix{"/api/seedance2/pictures/"};
+constexpr std::string_view g_pictures_8n_1_prefix{"/api/seedance2/pictures_8n_1/"};
+const std::regex g_uuid_regex{R"(^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$)"};
 constexpr std::chrono::seconds g_request_timeout{300};
+constexpr std::chrono::seconds g_upload_timeout{1200};
+constexpr std::uintmax_t g_max_upload_form_bytes{201'048'576};
+constexpr std::uintmax_t g_max_image_bytes{20'000'000};
 constexpr std::int32_t g_max_seed{2147483647};
 constexpr double g_cny_per_credit{1.32 / 45.0};
 constexpr double g_max_credits{3600.0};
@@ -195,10 +213,12 @@ std::string make_trace_id() {
   return boost::uuids::to_string(l_generator());
 }
 
-void set_pai_headers(http_request_t& in_request, const std::string& in_token) {
+void set_pai_headers(
+    http_request_t& in_request, const std::string& in_token, std::string_view in_content_type = "application/json"
+) {
   in_request.header_.set("API-KEY", in_token);
   in_request.header_.set("Ai-trace-id", make_trace_id());
-  in_request.header_.set(boost::beast::http::field::content_type, "application/json");
+  in_request.header_.set(boost::beast::http::field::content_type, std::string{in_content_type});
   in_request.header_.set(boost::beast::http::field::accept, "application/json");
   in_request.header_.set(
       boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
@@ -210,11 +230,101 @@ void append_prompt(std::string& in_prompt, const std::string& in_text) {
   in_prompt += in_text;
 }
 
-bool needs_public_url(std::string_view in_url) {
-  if (in_url.empty()) return false;
-  if (in_url.starts_with("http://") || in_url.starts_with("https://")) return false;
-  const auto l_colon = in_url.find(':');
-  return l_colon == std::string_view::npos || in_url.find('/') < l_colon;
+std::string to_lower(std::string in_value) {
+  for (auto& l_c : in_value) l_c = static_cast<char>(std::tolower(static_cast<unsigned char>(l_c)));
+  return in_value;
+}
+
+std::string_view path_of_site_url(std::string_view in_url) {
+  const auto l_end = in_url.find_first_of("?#");
+  auto l_path      = in_url.substr(0, l_end);
+  if (const auto l_scheme = l_path.find("://"); l_scheme != std::string_view::npos) {
+    const auto l_begin = l_path.find('/', l_scheme + 3);
+    if (l_begin == std::string_view::npos) return {};
+    l_path = l_path.substr(l_begin);
+  }
+  return l_path;
+}
+
+struct upload_source_t {
+  FSys::path path_{};
+  std::string filename_{};
+  std::string mime_{};
+  std::uintmax_t size_{};
+};
+
+upload_source_t resolve_upload_source(std::string_view in_url) {
+  const auto l_path    = path_of_site_url(in_url);
+  const bool l_is_8n_1 = l_path.starts_with(g_pictures_8n_1_prefix);
+  const auto l_prefix  = l_is_8n_1 ? g_pictures_8n_1_prefix : g_pictures_prefix;
+  DOODLE_CHICK_HTTP(
+      l_path.starts_with(l_prefix), bad_request, "PAI 参考图仅支持本站素材 URL, 收到: {}", in_url
+  );
+  const auto l_name_str = std::string{l_path.substr(l_prefix.size())};
+  DOODLE_CHICK_HTTP(
+      !l_name_str.empty() && l_name_str.find_first_of("/\\") == std::string::npos, bad_request,
+      "PAI 参考图 URL 非法: {}", in_url
+  );
+  const FSys::path l_name{l_name_str};
+  const auto l_ext  = to_lower(l_name.extension().generic_string());
+  const auto l_stem = l_name.stem().generic_string();
+  DOODLE_CHICK_HTTP(
+      !l_ext.empty() && std::regex_match(l_stem, g_uuid_regex), bad_request, "PAI 参考图 URL 非法: {}", in_url
+  );
+  std::string l_mime{};
+  if (l_ext == ".png")
+    l_mime = "image/png";
+  else if (l_ext == ".jpg" || l_ext == ".jpeg")
+    l_mime = "image/jpeg";
+  else if (l_ext == ".webp")
+    l_mime = "image/webp";
+  else
+    throw_exception(
+        http_request_error{
+            boost::beast::http::status::bad_request,
+            fmt::format("PAI 参考图仅支持 png / jpg / jpeg / webp, 收到: {}", in_url)
+        }
+    );
+  const auto l_id   = from_uuid_str(l_stem);
+  const auto l_file = l_is_8n_1 ? g_kitsu_ctx().get_sd2_pictures_file_8n_1(l_id, l_name.extension().generic_string())
+                                : g_kitsu_ctx().get_sd2_pictures_file(l_id, l_name.extension().generic_string());
+  std::error_code l_ec;
+  const bool l_is_file = FSys::is_regular_file(l_file, l_ec);
+  DOODLE_CHICK_HTTP(!l_ec && l_is_file, bad_request, "PAI 参考图文件不存在: {}", in_url);
+  const auto l_size = FSys::file_size(l_file, l_ec);
+  DOODLE_CHICK_HTTP(
+      !l_ec, bad_request, "无法读取 PAI 参考图文件大小: {} ({})", l_file.generic_string(), l_ec.message()
+  );
+  DOODLE_CHICK_HTTP(l_size > 0, bad_request, "PAI 参考图文件为空: {}", in_url);
+  DOODLE_CHICK_HTTP(
+      l_size <= g_max_image_bytes, bad_request, "PAI 参考图大小 {} 字节超出限制 {} 字节: {}", l_size,
+      g_max_image_bytes, in_url
+  );
+  return upload_source_t{
+      .path_     = l_file,
+      .filename_ = l_file.filename().generic_string(),
+      .mime_     = std::move(l_mime),
+      .size_     = l_size,
+  };
+}
+
+std::optional<std::int64_t> parse_upload_image_id(const nlohmann::json& in_body) {
+  if (!in_body.is_object() || !in_body.contains("Resp") || !in_body.at("Resp").is_object()) return std::nullopt;
+  const auto& l_resp = in_body.at("Resp");
+  if (!l_resp.contains("img_id")) return std::nullopt;
+  const auto& l_id = l_resp.at("img_id");
+  if (l_id.is_number_unsigned()) {
+    const auto l_value = l_id.get<std::uint64_t>();
+    if (l_value == 0 || l_value > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+      return std::nullopt;
+    return static_cast<std::int64_t>(l_value);
+  }
+  if (l_id.is_number_integer()) {
+    const auto l_value = l_id.get<std::int64_t>();
+    if (l_value <= 0) return std::nullopt;
+    return l_value;
+  }
+  return std::nullopt;
 }
 
 }  // namespace
@@ -228,10 +338,10 @@ void to_json(nlohmann::json& j, const pai_client::request_t& in_req) {
   if (in_req.mode_ == pai_client::request_t::mode::text_to_video) {
     if (in_req.aspect_ratio_) j["aspect_ratio"] = *in_req.aspect_ratio_;
   } else {
-    if (in_req.image_urls_.size() == 1) {
-      j["img_url"] = in_req.image_urls_.front();
-    } else if (in_req.image_urls_.size() > 1) {
-      j["img_urls"] = in_req.image_urls_;
+    if (in_req.image_ids_.size() == 1) {
+      j["img_id"] = in_req.image_ids_.front();
+    } else if (in_req.image_ids_.size() > 1) {
+      j["img_ids"] = in_req.image_ids_;
     }
   }
   if (in_req.seed_) j["seed"] = *in_req.seed_;
@@ -371,6 +481,8 @@ doodle::seedance2::task_status pai_client::parse_status(const nlohmann::json& in
 ai_client_base::request_info_t pai_client::collect_request_info(const nlohmann::json& in_request) const {
   const auto l_video_req = in_request.get<doodle::seedance2::video_request_t>();
   const request_t l_req{l_video_req};
+  if (l_req.mode_ == request_t::mode::image_to_video)
+    for (const auto& l_url : l_req.image_urls_) static_cast<void>(resolve_upload_source(l_url));
   request_info_t l_info{};
   l_info.model_       = l_req.model_;
   l_info.text_prompt_ = l_req.prompt_;
@@ -396,19 +508,36 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> pai_client::submit_tas
                                         : g_image_generate_path;
 
   if (l_req.mode_ == request_t::mode::image_to_video) {
-    bool l_needs_public_url{false};
-    for (const auto& l_url : l_req.image_urls_)
-      if (needs_public_url(l_url)) {
-        l_needs_public_url = true;
-        break;
+    std::unordered_map<std::string, std::int64_t> l_uploaded_images{};
+    for (std::size_t l_index = 0; l_index < l_req.image_urls_.size(); ++l_index) {
+      const auto& l_url = l_req.image_urls_[l_index];
+      if (const auto l_it = l_uploaded_images.find(l_url); l_it != l_uploaded_images.end()) {
+        l_req.image_ids_.push_back(l_it->second);
+        continue;
       }
-    if (l_needs_public_url) {
-      const auto l_ip  = co_await get_ip_str();
-      const auto l_uid = in_task.user_id_.is_nil() ? std::string{} : boost::uuids::to_string(in_task.user_id_);
-      for (auto& l_url : l_req.image_urls_) {
-        if (!needs_public_url(l_url)) continue;
-        l_url = to_public_url(l_url, l_ip, url_sign_secret_, l_uid);
+      const auto l_source = resolve_upload_source(l_url);
+      const auto l_res    = co_await upload_image(l_source.path_, l_source.filename_, l_source.mime_);
+      const auto l_body   = extract_body(l_res);
+      const auto l_code   = response_code(l_body);
+      const std::optional<std::int64_t> l_image_id =
+          l_res.result_ == boost::beast::http::status::ok && l_code.has_value() && *l_code == 0
+              ? parse_upload_image_id(l_body)
+              : std::nullopt;
+      if (!l_image_id) {
+        nlohmann::json l_error = l_body;
+        if (!l_error.is_object()) l_error = nlohmann::json{{"error", l_error}};
+        l_error["stage"]       = "upload_image";
+        l_error["image_index"] = l_index;
+        l_error["http_status"] = static_cast<std::uint32_t>(l_res.result_);
+        l_result.data_response_ = std::move(l_error);
+        l_result.status_        = doodle::seedance2::task_status::failed;
+        SPDLOG_LOGGER_ERROR(
+            logger_, "PAI 上传图片失败: HTTP {} body {}", l_res.result_, l_result.data_response_.dump()
+        );
+        co_return l_result;
       }
+      l_uploaded_images.emplace(l_url, *l_image_id);
+      l_req.image_ids_.push_back(*l_image_id);
     }
   }
 
@@ -446,6 +575,59 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> pai_client::submit_tas
     SPDLOG_LOGGER_ERROR(logger_, "PAI 提交失败: HTTP {} body {}", l_res.result_, l_body.dump());
   }
   co_return l_result;
+}
+
+boost::asio::awaitable<http_response_t> pai_client::upload_image(
+    const FSys::path& in_path, const std::string& in_filename, const std::string& in_mime
+) {
+  const auto l_cache_dir = core_set::get_set().get_cache_root("http");
+  const auto l_boundary  = fmt::format("----doodle{}", core_set::get_set().get_uuid_str());
+  const auto l_header    = fmt::format(
+      "--{}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
+      l_boundary, in_filename, in_mime
+  );
+  const auto l_footer    = fmt::format("\r\n--{}--\r\n", l_boundary);
+  const auto l_file_size = FSys::file_size(in_path);
+  const auto l_form_size = l_header.size() + l_file_size + l_footer.size();
+  DOODLE_CHICK(
+      l_form_size <= g_max_upload_form_bytes, "PAI 上传图片表单 {} 字节超过上限 {} 字节", l_form_size,
+      g_max_upload_form_bytes
+  );
+  const auto l_form_path =
+      l_cache_dir / fmt::format("pai_upload_{}.multipart", core_set::get_set().get_uuid_str());
+  boost::scope::scope_exit l_cleanup{[&l_form_path]() {
+    std::error_code l_ec;
+    FSys::remove(l_form_path, l_ec);
+  }};
+  {
+    std::ifstream l_source{in_path, std::ios::binary};
+    DOODLE_CHICK(l_source.is_open(), "打开 PAI 上传源文件失败: {}", in_path.generic_string());
+    std::ofstream l_form{l_form_path, std::ios::binary | std::ios::trunc};
+    DOODLE_CHICK(l_form.is_open(), "创建 PAI 上传表单失败: {}", l_form_path.generic_string());
+    l_form.write(l_header.data(), static_cast<std::streamsize>(l_header.size()));
+    std::array<char, 64 * 1024> l_buffer{};
+    while (l_source) {
+      l_source.read(l_buffer.data(), static_cast<std::streamsize>(l_buffer.size()));
+      const auto l_count = l_source.gcount();
+      if (l_count > 0) l_form.write(l_buffer.data(), l_count);
+    }
+    DOODLE_CHICK(l_source.eof(), "读取 PAI 上传源文件失败: {}", in_path.generic_string());
+    l_form.write(l_footer.data(), static_cast<std::streamsize>(l_footer.size()));
+    l_form.close();
+    DOODLE_CHICK(l_form.good(), "写入 PAI 上传表单失败: {}", l_form_path.generic_string());
+  }
+
+  http_request_t l_request{};
+  l_request.method_             = boost::beast::http::verb::post;
+  l_request.target_             = std::string{g_upload_image_path};
+  l_request.body_               = http_file_body_t{.path_ = l_form_path};
+  l_request.response_body_type_ = http_response_body_type::json;
+  l_request.timeout_            = g_upload_timeout;
+  set_pai_headers(l_request, token_, fmt::format("multipart/form-data; boundary={}", l_boundary));
+
+  sender_          = make_sender();
+  const auto l_res = co_await sender_->send(l_request);
+  co_return l_res;
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> pai_client::query_task(
