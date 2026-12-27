@@ -40,12 +40,6 @@ struct listener_port_shm_t {
   std::uint16_t reserved_;
 };
 
-struct kitsu_supplement_instance_t {
-  std::uint32_t pid_{};
-  std::uint16_t port_{};
-  FSys::path exe_path_{};
-};
-
 bool is_kitsu_supplement_exe_path(const FSys::path& in_path) {
   const std::wstring l_name = in_path.filename().wstring();
   if (l_name.size() != k_exe_file_name.size()) return false;
@@ -96,7 +90,9 @@ std::uint16_t read_listener_port(std::uint32_t in_pid) {
   return l_data.port_;
 }
 
-std::vector<kitsu_supplement_instance_t> list_kitsu_supplement_instance() {
+}  // namespace
+
+std::vector<kitsu_supplement_instance_t> kitsu_supplement_info::list_instances() {
   std::vector<kitsu_supplement_instance_t> l_r{};
   for (const auto l_pid : list_process_ids()) {
     FSys::path l_path{};
@@ -121,15 +117,13 @@ std::vector<kitsu_supplement_instance_t> list_kitsu_supplement_instance() {
   return l_r;
 }
 
-}  // namespace
-
 kitsu_supplement_info::kitsu_supplement_info()  = default;
 kitsu_supplement_info::~kitsu_supplement_info() = default;
 
 MStatus kitsu_supplement_info::doIt(const MArgList& in_list) {
   std::vector<kitsu_supplement_instance_t> l_instances{};
   try {
-    l_instances = list_kitsu_supplement_instance();
+    l_instances = list_instances();
   } catch (const wil::ResultException& in_err) {
     display_error("枚举 kitsu_supplement 进程失败: {}", in_err.what());
     return MS::kFailure;
