@@ -1,8 +1,8 @@
-#include <maya_plug/data/maya_display.h>
-#include <maya_plug/data/maya_register_main.h>
 #include <maya_plug/command/dna_gui_names_command.h>
 #include <maya_plug/command/dna_gui_value_command.h>
 #include <maya_plug/command/face_map_fit_command.h>
+#include <maya_plug/data/maya_display.h>
+#include <maya_plug/data/maya_register_main.h>
 #include <maya_plug/maya_comm/add_entt.h>
 #include <maya_plug/maya_comm/chick_export_fbx.h>
 #include <maya_plug/maya_comm/clear_scene_comm.h>
@@ -39,6 +39,7 @@ std::shared_ptr<::doodle::maya_plug::maya_register> maya_reg{nullptr};
 
 MStatus initializePlugin(MObject obj) {
   std::vector<::doodle::maya_plug::kitsu_supplement_instance_t> l_instances{};
+#ifndef NDEBUG
   try {
     l_instances = ::doodle::maya_plug::kitsu_supplement_info::list_instances();
   } catch (const wil::ResultException& in_err) {
@@ -46,9 +47,12 @@ MStatus initializePlugin(MObject obj) {
     return MS::kFailure;
   }
   if (l_instances.empty()) {
-    ::doodle::maya_plug::display_error("没有找到运行中的 kitsu_supplement 进程或其监听端口, 请打开索以魔盒并登录后再启动 Maya");
+    ::doodle::maya_plug::display_error(
+        "没有找到运行中的 kitsu_supplement 进程或其监听端口, 请打开索以魔盒并登录后再启动 Maya"
+    );
     return MS::kFailure;
   }
+#endif
 
   /**
    * @brief 添加插件注册方法
