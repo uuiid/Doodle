@@ -18,6 +18,10 @@ task_sync::args& task_sync::args::operator+=(const args& in_other) {
   download_file_list_.insert(
       download_file_list_.end(), in_other.download_file_list_.begin(), in_other.download_file_list_.end()
   );
+  download_option_file_list_.insert(
+      download_option_file_list_.end(), in_other.download_option_file_list_.begin(),
+      in_other.download_option_file_list_.end()
+  );
 
   // clear duplicate
 
@@ -28,6 +32,9 @@ task_sync::args& task_sync::args::operator+=(const args& in_other) {
   if (auto l_download_end = std::unique(download_file_list_.begin(), download_file_list_.end());
       l_download_end != download_file_list_.end())
     download_file_list_.erase(l_download_end, download_file_list_.end());
+  if (auto l_download_option_end = std::unique(download_option_file_list_.begin(), download_option_file_list_.end());
+      l_download_option_end != download_option_file_list_.end())
+    download_option_file_list_.erase(l_download_option_end, download_option_file_list_.end());
   return *this;
 }
 
