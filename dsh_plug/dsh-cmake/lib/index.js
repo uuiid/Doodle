@@ -389,6 +389,10 @@ export function apply(ctx, config) {
 
   const dataDir = ctx.get('dataDir');
   const defaultDirectory = ctx.get('workingDirectory')?.defaultDirectory;
+  const hasTool = (toolName, scope) =>
+    typeof ctx.tools.getRegistration === 'function'
+      ? ctx.tools.getRegistration(toolName, scope) !== undefined
+      : ctx.tools.get(toolName, scope) !== undefined;
 
   /**
    * @param {number} requested
@@ -749,15 +753,17 @@ export function apply(ctx, config) {
   ctx.effect(() => ctx.systemPrompt.section({
     name: 'cmake',
     order: config.guidanceOrder,
+    interpolate: false,
     text: (context) => {
       const scope = context?.scope;
+      const agent = context?.agent ?? scope;
       const available = ['cmake_presets', 'cmake_configure', 'cmake_build', 'cmake_clean']
-        .filter((toolName) => ctx.tools.get(toolName, scope) !== undefined);
+        .filter((toolName) => hasTool(toolName, scope));
       if (available.length === 0) return '';
 
       const repoRoot = chooseWorkspaceRoot({
-        workingDirectory: scope === undefined ? '' : ctx.get('workingDirectory')?.get(scope.session),
-        sessionCwd: sessionCwdOf(scope),
+        workingDirectory: agent === undefined ? '' : ctx.get('workingDirectory')?.get(agent.session ?? agent),
+        sessionCwd: sessionCwdOf(context?.agent) || sessionCwdOf(scope),
         defaultDirectory,
       });
       const place = repoRoot === '' ? '当前会话的工作区' : repoRoot;

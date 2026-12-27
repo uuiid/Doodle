@@ -138,6 +138,8 @@ pnpm install
 
 5 个插件同时列在 `dsh.profile.bundles` 里（`dsh-doodle-workspace` 不在，因为它没有 patch 层）。
 
+5 个插件的 `package.json` 均声明 `engines.dsh: ">=0.3.0-rc.4 <0.5.0-0"`，同时覆盖当前运行的 `0.3.0-rc.4` 与目标版本 `dsh-v0.4.0-rc.1`。
+
 改完 profile 的依赖后要在 profile 目录跑一次 `pnpm install`，然后**重启** DSH 才会加载新的模块。
 
 ### 改代码之后

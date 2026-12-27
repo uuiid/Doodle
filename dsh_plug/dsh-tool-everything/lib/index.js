@@ -465,6 +465,10 @@ async function search(client, query, limit, signal) {
 export async function apply(ctx, config) {
   const resolved = config ?? {};
   const { readFileSync } = await import("node:fs");
+  const hasTool = (toolName, scope) =>
+    typeof ctx.tools.getRegistration === "function"
+      ? ctx.tools.getRegistration(toolName, scope) !== undefined
+      : ctx.tools.get(toolName, scope) !== undefined;
   const client = {
     endpoint: typeof resolved.endpoint === "string" && resolved.endpoint !== "" ? resolved.endpoint : DEFAULT_ENDPOINT,
   };
@@ -498,12 +502,13 @@ export async function apply(ctx, config) {
   ctx.effect(() => ctx.systemPrompt.section({
     name: GUIDANCE_SECTION,
     order: guidanceOrder,
+    interpolate: false,
     text: ({ scope }) =>
-      ctx.tools.get("esearch", scope) === undefined
+      !hasTool("esearch", scope)
         ? ""
         : esearchGuidanceText(
-            ctx.tools.get("glob", scope) !== undefined,
-            ctx.tools.get("grep", scope) !== undefined,
+            hasTool("glob", scope),
+            hasTool("grep", scope),
             (scopeOptions.scopes.length > 0 ? scopeOptions.scopes : DEFAULT_SCOPES)[0],
           ),
   }));

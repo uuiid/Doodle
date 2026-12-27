@@ -142,6 +142,10 @@ export async function apply(ctx, config) {
   });
   /** @type {string[]} */
   const stateWarnings = [];
+  const hasTool = (toolName, scope) =>
+    typeof ctx.tools.getRegistration === "function"
+      ? ctx.tools.getRegistration(toolName, scope) !== undefined
+      : ctx.tools.get(toolName, scope) !== undefined;
 
   /**
    * 解析发起者的会话工作区根目录；都拿不到就返回空串，由调用方报错。
@@ -348,8 +352,9 @@ export async function apply(ctx, config) {
   ctx.systemPrompt.section({
     name: GUIDANCE_SECTION,
     order: resolved.guidanceOrder,
+    interpolate: false,
     text: ({ scope }) =>
-      ctx.tools.get("kitsu_server_start", scope) === undefined
+      !hasTool("kitsu_server_start", scope)
         ? ""
         : [
           "`kitsu_server_start` 是准备测试后端的**唯一主要启动方式**：默认拉起 `doodle_kitsu_supplement_test.exe`（测试版，路由与生产一致，但 Maya / UE 外部进程被替换成 stub，不需要本机装 Maya / UE / 插件），返回的 `port` 就是传入的显式端口，就绪判定是对 `http://127.0.0.1:<port><readyPath>` 轮询 HTTP（任何状态码都算就绪，最多等 100 秒），测试脚本应引用返回的 `baseUrl` 而不是猜端口。可执行文件路径由**当前会话的工作区与 git 分支**推出（`<工作区上一级>\\build\\<分支>\\Ninja_debug\\bin\\<exeName>`，与 CMakePresets.json 的 binaryDir 同一表达式），参数只收 `exeName`（默认测试 exe，传 `doodle_kitsu_supplement.exe` 才是生产 exe），**不接受任何路径**；工作区、分支或 exe 解析不出来时工具直接失败并结束本轮，此时必须停下来交给用户检查，不要改传别的路径重试。返回里的 `exeKind`（test / production）标出这次跑的是哪一个。",

@@ -303,6 +303,10 @@ export function apply(ctx, config) {
   const editorProjectFileRel = String(config.editorProjectFile ?? '').length > 0
     ? String(config.editorProjectFile)
     : projectFileRel;
+  const hasTool = (toolName, scope) =>
+    typeof ctx.tools.getRegistration === 'function'
+      ? ctx.tools.getRegistration(toolName, scope) !== undefined
+      : ctx.tools.get(toolName, scope) !== undefined;
 
   /** 动态 import 是插件硬约束：顶层不得出现 node: 内置模块。 */
   let fspPromise;
@@ -739,10 +743,11 @@ export function apply(ctx, config) {
   ctx.effect(() => ctx.systemPrompt.section({
     name: 'ue-build',
     order: config.guidanceOrder,
+    interpolate: false,
     text: ({ scope }) => {
-      const hasBuild = ctx.tools.get('ue_build', scope) !== undefined;
-      const hasEditor = ctx.tools.get('ue_editor', scope) !== undefined;
-      const hasTargets = ctx.tools.get('ue_targets', scope) !== undefined;
+      const hasBuild = hasTool('ue_build', scope);
+      const hasEditor = hasTool('ue_editor', scope);
+      const hasTargets = hasTool('ue_targets', scope);
       if (!hasBuild && !hasEditor && !hasTargets) return '';
 
       /** @type {string[]} */

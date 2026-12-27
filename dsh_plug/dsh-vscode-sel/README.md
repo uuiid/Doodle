@@ -107,7 +107,7 @@ Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:3080/api/dsh-vscode-sel/pu
 
 这一节描述的行为属于 **DSH 0.2.1-rc.2**。在 0.3.0-rc.1 上判定规则已经变了，先按下面第二段核对版本，再决定要不要看第一段。
 
-**0.3.0-rc.1 及以后**：DSH 对插件版本要求的判定是「`engines.dsh` 存在时它单独说了算；不存在时才逐个检查 `peerDependencies` 里的每个 `@deepseek-ai/dsh` 或 `@deepseek-ai/dsh-*` 范围」。本插件只声明了 `"@deepseek-ai/cordis": "*"`，两者都不命中，属于「没有任何版本要求」的插件——在 0.3.0-rc.1 上它**照常加载**。若插件页仍显示失败，用启动日志里 `dsh: disabling profile plugin <row>: <reason>` / `dsh: skipping profile bundle "<name>": <reason>` 两行定位真实原因，不要套用下面对 0.2.x 的解释。
+**0.3.0-rc.1 及以后**：DSH 对插件版本要求的判定是「`engines.dsh` 存在时它单独说了算；不存在时才逐个检查 `peerDependencies` 里的每个 `@deepseek-ai/dsh` 或 `@deepseek-ai/dsh-*` 范围」。本插件现在声明 `"engines.dsh": ">=0.3.0-rc.4 <0.5.0-0"`，覆盖当前运行的 `0.3.0-rc.4` 与目标版本 `dsh-v0.4.0-rc.1`，并继续声明 `"@deepseek-ai/cordis": "*"`。若插件页仍显示失败，用启动日志里 `dsh: disabling profile plugin <row>: <reason>` / `dsh: skipping profile bundle "<name>": <reason>` 两行定位真实原因，不要套用下面对 0.2.x 的解释。
 
 **0.2.1-rc.2**：DSH 的插件弹窗对所有不含 `engines.dsh` 的插件都报「启动失败」：
 
