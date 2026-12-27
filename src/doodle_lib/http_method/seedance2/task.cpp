@@ -515,6 +515,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task, get) {
   std::optional<chrono::system_zoned_time> l_time_end{};
   uuid l_episode{};
   uuid l_department{};
+  uuid l_id{};
   for (auto&& [key, value, has_value] : in_handle->url_.params()) {
     if (key == "size") l_size = std::stoi(value);
     if (key == "offset") l_offset = std::stoi(value);
@@ -527,6 +528,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task, get) {
     if (key == "time_end") l_time_end = from_chrono_time_zone_str(value);
     if (key == "episode") l_episode = from_uuid_str(value);
     if (key == "department") l_department = from_uuid_str(value);
+    if (key == "id") l_id = from_uuid_str(value);
   }
 
   auto l_query =
@@ -578,6 +580,8 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task, get) {
   if (!l_episode.is_nil())
     l_query.where(c(&sd2::ai_generate_entity::ai_episode_id_) == l_episode),
         l_query_sum.where(c(&sd2::ai_generate_entity::ai_episode_id_) == l_episode);
+  if (!l_id.is_nil())
+    l_query.where(c(&sd2::task::uuid_id_) == l_id), l_query_sum.where(c(&sd2::task::uuid_id_) == l_id);
   if (!l_department.is_nil())
     l_query.where(c(&sd2::task::uuid_id_)
                       .in(select(l_sql)
