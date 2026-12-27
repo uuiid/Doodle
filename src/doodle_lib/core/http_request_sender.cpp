@@ -21,7 +21,7 @@ namespace {
 
 template <typename RequestT>
 void copy_headers(const http_request_t& in_request, RequestT& in_req, std::string_view in_host) {
-  for (const auto& l_field : in_request.header_) in_req.insert(l_field.name(), l_field.value());
+  for (const auto& l_field : in_request.header_) in_req.insert(l_field.name_string(), l_field.value());
   if (in_req.base().find(boost::beast::http::field::host) != in_req.base().end()) return;
   in_req.set(boost::beast::http::field::host, in_host);
 }

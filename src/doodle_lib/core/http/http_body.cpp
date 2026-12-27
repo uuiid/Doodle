@@ -113,7 +113,7 @@ boost::beast::http::message_generator http_body_json_t::make_message(
   boost::beast::http::response<boost::beast::http::string_body> l_res{
       body_status(in_session_data), in_session_data.version_
   };
-  for (auto const& l_field : headers_) l_res.insert(l_field.name(), l_field.value());
+  for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
   set_response_header(l_res, get_mine_type(), in_session_data.access_control_allow_origin_, in_session_data.timeout_);
   l_res.keep_alive(in_session_data.keep_alive_);
   l_res.body() = body_.dump();
@@ -136,7 +136,7 @@ boost::beast::http::message_generator http_body_string_t::make_message(
   boost::beast::http::response<boost::beast::http::string_body> l_res{
       body_status(in_session_data), in_session_data.version_
   };
-  for (auto const& l_field : headers_) l_res.insert(l_field.name(), l_field.value());
+  for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
   set_response_header(l_res, get_mine_type(), in_session_data.access_control_allow_origin_, in_session_data.timeout_);
   l_res.keep_alive(in_session_data.keep_alive_);
   l_res.body() = body_;
@@ -167,7 +167,7 @@ boost::beast::http::message_generator http_body_binary_t::make_message(
   boost::beast::http::response<boost::beast::http::vector_body<unsigned char>> l_res{
       get_status(), in_session_data.version_
   };
-  for (auto const& l_field : headers_) l_res.insert(l_field.name(), l_field.value());
+  for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
   set_response_header(l_res, get_mine_type(), in_session_data.access_control_allow_origin_, in_session_data.timeout_);
   l_res.keep_alive(in_session_data.keep_alive_);
   l_res.body().resize(body_.size());
@@ -193,7 +193,7 @@ boost::beast::http::message_generator http_body_file_t::make_message(
     boost::beast::http::response<boost::beast::http::empty_body> l_res{
         boost::beast::http::status::ok, in_session_data.version_
     };
-    for (auto const& l_field : headers_) l_res.insert(l_field.name(), l_field.value());
+    for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
     set_response_file_header(
         l_res, path_, get_mine_type(), has_cache_control(), is_attachment(), get_attachment_filename(),
         in_session_data.access_control_allow_origin_, in_session_data.timeout_
@@ -208,7 +208,7 @@ boost::beast::http::message_generator http_body_file_t::make_message(
   boost::beast::http::response<boost::beast::http::file_body> l_res{
       boost::beast::http::status::ok, in_session_data.version_
   };
-  for (auto const& l_field : headers_) l_res.insert(l_field.name(), l_field.value());
+  for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
   l_res.body().open(path_.generic_string().c_str(), boost::beast::file_mode::scan, l_code);
   if (l_code)
     throw_exception(
@@ -264,7 +264,7 @@ boost::beast::http::message_generator http_body_empty_t::make_message(
     const detail::session_data& in_session_data
 ) const {
   boost::beast::http::response<boost::beast::http::empty_body> l_res{get_status(), in_session_data.version_};
-  for (auto const& l_field : headers_) l_res.insert(l_field.name(), l_field.value());
+  for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
   set_response_header(l_res, get_mine_type(), in_session_data.access_control_allow_origin_, in_session_data.timeout_);
   l_res.keep_alive(in_session_data.keep_alive_);
   l_res.prepare_payload();
@@ -284,7 +284,7 @@ boost::beast::http::message_generator http_body_error_t::make_message(
   boost::beast::http::response<boost::beast::http::string_body> l_response{
       get_status(), in_session_data.version_
   };
-  for (auto const& l_field : headers_) l_response.insert(l_field.name(), l_field.value());
+  for (auto const& l_field : headers_) l_response.insert(l_field.name_string(), l_field.value());
   set_response_header(
       l_response, get_mine_type(), in_session_data.access_control_allow_origin_, in_session_data.timeout_
   );
@@ -309,7 +309,7 @@ boost::asio::awaitable<void> http_body_stream_t::send(detail::session_data& io_s
       l_status == boost::beast::http::status::not_modified ||
       boost::beast::http::to_status_class(l_status) == boost::beast::http::status_class::informational;
   boost::beast::http::response<boost::beast::http::empty_body> l_res{l_status, io_session.version_};
-  for (auto const& l_field : headers_) l_res.insert(l_field.name(), l_field.value());
+  for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
   set_response_header(l_res, get_mine_type(), io_session.access_control_allow_origin_, io_session.timeout_);
   l_res.keep_alive(io_session.keep_alive_);
   if (l_no_body) {
