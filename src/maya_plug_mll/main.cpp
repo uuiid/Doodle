@@ -164,6 +164,10 @@ MStatus uninitializePlugin(MObject obj) {
   MStatus status{};
 
   MFnPlugin k_plugin{obj};
+  if (maya_reg == nullptr) {
+    ::doodle::maya_plug::display_error("插件注册对象为空, 无法卸载插件");
+    return MS::kFailure;
+  }
   status = maya_reg->unregister(k_plugin);
   CHECK_MSTATUS(status);
   maya_reg.reset();
