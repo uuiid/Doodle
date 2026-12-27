@@ -84,6 +84,7 @@ Invoke-Command -Session $NewSession -ArgumentList $KitsuCookies, $CopyServer -Sc
                 UpgradeRoot  = (Convert-Path "D:\tmp\sql_upgrade")
                 DatabasePath = (Convert-Path $database_path)
                 SqliteExe    = (Convert-Path "D:\sqlite3.exe")
+                SkipBackup   = $true
             }
             $Result = Invoke-DatabaseUpgrade @Arguments
             Write-Host "版本 $($Result.From) -> $($Result.To)"
