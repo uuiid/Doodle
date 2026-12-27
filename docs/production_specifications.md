@@ -144,6 +144,110 @@
 
 ---
 
+## Maya 导出绑定 SK
+
+本规范面向绑定制作者，说明「导出绑定骨骼 / 皮肤」时 Maya 场景、文件和输出的要求。导出的 FBX 会由流程自动改名、导入 UE 并回传，不需要手工放置 `SK_*.fbx`。
+
+### 适用任务
+
+- 绑定任务：角色、道具、特效、地编。
+- 解算任务：角色、道具、特效、地编；按布料 / 毛发分件输出。
+
+### 场景要求
+
+1. **导出组**
+   - 场景中必须有一个名为 `UE4` 的组，且位于场景根级。
+   - 导出范围是该组下的全部 mesh；组外的模型不会进 FBX。场景里没有 `UE4` 组时不会导出任何文件，任务失败。
+
+2. **分件属性**
+   - 网格的**变换节点**上可添加布尔属性：
+     - `cloth = true`：该网格属于布料分件；
+     - `hair = true`：该网格属于毛发分件。
+   - `UE4` 组节点自身可添加布尔属性 `xgen = true`，表示使用 XGen 分件流程。
+   - 属性不存在或为 `false` 都按「否」处理；`cloth` / `hair` 与场景里是否有 Qualoth 布料求解器无关，只看网格变换节点上的布尔属性。
+   - **绑定任务**输出单个 `SK_...fbx`，上述属性请全部保持为否（不加属性或为 `false`）；否则会生成带 `_cloth` / `_hair` / `_cloth_hair` 后缀的分件，与绑定任务要求的单个无后缀文件不匹配，任务会失败。
+   - **解算任务**至少要有 `cloth=true` 或 `hair=true` 的网格；不要只勾 `xgen=true` 而不标 `hair=true`，否则会同时生成无后缀文件，导致任务失败。
+
+3. **蒙皮与材质**
+   - 每个参与导出的 mesh 都必须带 skinCluster（蒙皮簇）；缺少蒙皮的 mesh 会使导出失败。
+   - 每个 mesh 都必须能通过 shading engine 找到有效材质；找不到材质会使导出失败。
+   - 骨骼会按蒙皮关系自动补齐：skinCluster 的 influence 骨骼及其祖先链、以及骨骼层级下的 transform / joint 都会进入 FBX，无需把骨骼手动放进 `UE4`。
+
+4. **命名与变换**
+   - 导出范围内任何节点名都不能以 `rig1` 结尾，否则导出失败。
+   - 导出帧范围内任一 transform / joint 节点的任一轴缩放不能接近 0（阈值 `1e-10`），否则导出失败。
+
+### 文件命名与输出
+
+自动导出流程中，FBX 先生成在 **Maya 当前工作区的 `fbx/` 目录**，再由流程改名为 `SK_...` 并导入 UE。工作区按打开的 `.ma` 所在目录或上一级目录的 `workspace.mel` 确定；两处都没有时，Maya 会在 `.ma` 所在目录创建并保存工作区。
+
+输出文件中的 `<stem>` 是**被打开导出的 `.ma` 文件名 stem**（保留文件名原有的 `_cloth` 等后缀）。设：
+
+- `C` = 变换节点 `cloth=true` 的网格集合
+- `H` = 变换节点 `hair=true` 的网格集合
+
+下表各行条件独立判断，命中几行就生成几个文件：
+
+| 条件 | 输出文件（位于工作区 `fbx/` 下） | 文件内包含的网格 |
+| --- | --- | --- |
+| `C` 非空 | `<stem>_cloth.fbx` | `UE4` 下除 `C` 外的全部网格 |
+| `H` 非空，或 `xgen=true` | `<stem>_hair.fbx` | `UE4` 下除 `H` 外的全部网格 |
+| `C` 非空，且 `H` 非空或 `xgen=true` | `<stem>_cloth_hair.fbx` | `UE4` 下除 `C`、`H` 外的全部网格 |
+| `C`、`H` 都为空 | `<stem>.fbx` | `UE4` 下全部网格 |
+
+- 例 1：绑定场景没有任何 `cloth` / `hair` 标记 → 只生成 `<stem>.fbx`。
+- 例 2：解算场景同时有布料、毛发标记 → 生成 `_cloth.fbx`、`_hair.fbx`、`_cloth_hair.fbx` 三个分件：`_cloth` 不含布料网格（保留毛发网格和其他网格），`_hair` 不含毛发网格（保留布料网格和其他网格），`_cloth_hair` 两者都不含。
+- 例 3：只勾 `xgen=true` 且没有 `hair=true` 网格 → 生成 `_hair.fbx`（全部网格）和无后缀 `<stem>.fbx`（全部网格）。
+
+**最终皮肤 FBX 名**（流程自动改名得到；`[_{版本}]` 在资产未填版本时整段省略）：
+
+| 任务 / 资产 | 打开的 Maya 文件 | 最终皮肤 FBX |
+| --- | --- | --- |
+| 绑定 · 角色 | `Ch{编号}_rig{制作人}.ma` | `SK_Ch{编号}[_{版本}].fbx` |
+| 绑定 · 道具 / 特效 | `{名称}[_{版本}]_rig{制作人}.ma` | `SK_{名称}[_{版本}].fbx` |
+| 绑定 · 地编 | `{名称}[_{版本}]_Low.ma` | `SK_{名称}[_{版本}].fbx` |
+| 解算 · 角色 / 道具 / 特效 | `<绑定 rig 名>_cloth.ma` | `SK_…_cloth.fbx`、`SK_…_hair.fbx`、`SK_…_cloth_hair.fbx` |
+| 解算 · 地编 | `{名称}[_{版本}]_Low.ma` | `SK_{名称}[_{版本}]_cloth.fbx`、`SK_{名称}[_{版本}]_hair.fbx`、`SK_{名称}[_{版本}]_cloth_hair.fbx` |
+
+- 解算 · 角色 / 道具 / 特效必须使用 `A/CFX` 下的 `<绑定 rig 名>_cloth.ma` 命名；每个分件后缀必须与上表对应，Maya 文件名 stem 与任务要求不匹配时，流程会因找不到改名目标而失败。
+- 每个分件最终名保留自己的 `_cloth` / `_hair` / `_cloth_hair` 后缀，并以 `SK_...` 皮肤资产名开头：角色为 `SK_Ch{编号}[_{版本}]`，道具 / 特效 / 地编为 `SK_{名称}[_{版本}]`。
+
+### FBX 内容规范
+
+- **格式**：二进制 FBX（非 ASCII）。
+- **单位与轴向**：厘米（cm）、Maya Y 轴向上。
+- **帧率**：按 Maya 当前时间单位；25fps 按 PAL，24fps、30fps 按对应帧率，其他按 PAL。
+- **帧范围**：当前场景时间轴首帧到末帧，逐帧采样并打 key；不是固定从 1001 帧开始，请在 Maya 中设置好播放范围。
+- **动画**：
+  - transform / joint 节点写出逐帧 `translate`、`rotate`（度）、`scale` 曲线；
+  - mesh 节点写出逐帧 blendShape 权重（`DeformPercent` = 权重 × 100）。
+- **骨骼**：skinCluster 的 influence 骨骼及祖先链自动补入；joint 写为 LimbNode，包含 radius、jointOrient（作为 pre-rotation）、inherit type。
+- **网格**：顶点、多边形、材质、全部 UV 集、顶点法线、平滑标记。
+- **蒙皮**：写 skinCluster 权重（只写非零权重）、绑定矩阵、skinningMethod 对应的蒙皮类型；所有导出 mesh 都必须有蒙皮。
+- **blendShape**：导出非零目标；以下固定命名的层不导出：`EyeLidLayer`、`SquintLayer`、`EyeBrowLayer`、`LipLayer`、`JawLayer`、`zipperLips_RLayer`、`zipperLips_LLayer`、`NoseLayer`、`SmilePullLayer`、`SmileBulgeLayer`、`CheekRaiserLayer`、`MouthNarrowLayer`、`CheekLayer`、`RegionsLayer`、`UpMidLoLayer`、`asFaceBS`、`ByeLidLayer`、`Envelope`、`ByeBrowLayer`。
+- **绑定姿势**：FBX 内含名为 `main_post` 的 bind pose。
+- **材质**：按 Maya shading engine 找到的材质节点名写出 Lambert 材质，同名材质复用。
+
+### 导出后的自动处理
+
+1. 导出的 FBX 自动改名为上表的 `SK_...` 皮肤资产名。
+2. 清理目标资产目录下旧的 `.uasset`，并清理旧的 Groom 绑定资产（文件名以 `<皮肤 FBX 名>_Binding` 结尾的文件）。
+3. 逐个 FBX 导入 UE：复用已有皮肤骨骼（没有则新建）；按版本后缀替换对应版本的材质；如果存在 Groom 目录，为其中每个 Groom 资产重新生成绑定到新网格的 Groom 绑定资产。
+4. 回传原始绑定 `.ma` 与更新后的 UE 资产目录；解算任务会自动写任务评论「完成上传解算资产」。
+
+### 常见失败原因
+
+| 现象 | 原因与处理 |
+| --- | --- |
+| 没有生成 FBX，任务报「导出骨架文件失败」 | 场景里没有根级 `UE4` 组，或 `UE4` 下没有 mesh |
+| 「未找到皮肤簇」 | 有参与导出的 mesh 没挂 skinCluster |
+| 「未找到材质」 | 某个 mesh 的 shading engine 找不到材质 |
+| 「不支持导出rig1根节点」 | 导出范围内有节点名以 `rig1` 结尾，请改名 |
+| 「缩放为 0」 | 导出帧范围内某节点缩放接近 0，请检查缩放 |
+| 「文件名无法找到重命名配置」 | Maya 文件名 / 分件后缀不符合上表要求（解算任务尤其注意 `_cloth.ma` 命名，绑定任务不要设置分件标记） |
+
+---
+
 ## 动画与解算工序路径
 
 ### 制作目录（`P/03_Workflow/Shots/...`）
