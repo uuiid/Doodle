@@ -1,10 +1,13 @@
 #pragma once
 
-#include <doodle_lib/core/http/http_function.h>
+#include <doodle_lib/http_method/http_jwt_fun.h>
 
 namespace doodle::http {
 
-DOODLE_HTTP_FUN(mcp_endpoint)
+DOODLE_HTTP_FUN_C(mcp_endpoint, http_jwt_fun)
+protected:
+void parse_header(const session_data_ptr& in_handle) override;
+public:
 DOODLE_HTTP_FUN_OVERRIDE(post)
 DOODLE_HTTP_FUN_OVERRIDE(options)
 DOODLE_HTTP_FUN_OVERRIDE(get)

@@ -80,47 +80,6 @@ class mcp_http_body_t : public http_body_base_t {
   bool has_body_{true};
 };
 
-class mcp_auth_loader_t : public http_jwt_fun {
- public:
-  std::shared_ptr<http_function> clone() const override { return std::make_shared<mcp_auth_loader_t>(*this); }
-
-  http_jwt_t load_bearer(const session_data_ptr& in_handle) {
-    const std::string l_auth{in_handle->req_header_[boost::beast::http::field::authorization]};
-    if (!l_auth.starts_with("Bearer "))
-      throw_exception(
-          http_request_error{boost::beast::http::status::unauthorized, "请先登录"}
-      );
-    const std::string l_jwt = l_auth.substr(7);
-    if (l_jwt.empty())
-      throw_exception(
-          http_request_error{boost::beast::http::status::unauthorized, "请先登录"}
-      );
-    auto& l_ctx       = g_kitsu_ctx();
-    auto l_verifier   = jwt::verify().allow_algorithm(jwt::algorithm::hs256{l_ctx.secret_});
-    std::string l_subject{};
-    try {
-      auto l_decoded = jwt::decode(l_jwt);
-      l_verifier.verify(l_decoded);
-      l_subject = l_decoded.get_subject();
-    } catch (const std::exception&) {
-      throw_exception(
-          http_request_error{boost::beast::http::status::unauthorized, "登录令牌验证失败"}
-      );
-    }
-    load_person(from_uuid_str(l_subject));
-    return person_;
-  }
-};
-
-std::optional<http_jwt_fun::http_jwt_t> try_authenticate(const session_data_ptr& in_handle) {
-  try {
-    mcp_auth_loader_t l_loader{};
-    return l_loader.load_bearer(in_handle);
-  } catch (const std::exception&) {
-    return std::nullopt;
-  }
-}
-
 std::string host_only(std::string_view in_value) {
   auto l_value = in_value;
   if (const auto l_scheme = l_value.find("://"); l_scheme != std::string_view::npos)
@@ -166,6 +125,23 @@ http_body_ptr make_mcp_body(boost::beast::http::status in_status, nlohmann::json
 
 }  // namespace
 
+void mcp_endpoint::parse_header(const session_data_ptr& in_handle) {
+  if (in_handle->method() != boost::beast::http::verb::post) return;
+  const std::string l_auth{in_handle->req_header_[boost::beast::http::field::authorization]};
+  if (!l_auth.starts_with("Bearer ")) return;
+  const std::string l_jwt = l_auth.substr(7);
+  if (l_jwt.empty()) return;
+  try {
+    auto& l_ctx       = g_kitsu_ctx();
+    auto l_verifier   = jwt::verify().allow_algorithm(jwt::algorithm::hs256{l_ctx.secret_});
+    auto l_decoded    = jwt::decode(l_jwt);
+    l_verifier.verify(l_decoded);
+    load_person(from_uuid_str(l_decoded.get_subject()));
+  } catch (const std::exception&) {
+    person_ = base_type::http_jwt_t{};
+  }
+}
+
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, post) {
   const std::string l_origin{in_handle->req_header_[boost::beast::http::field::origin]};
   if (!l_origin.empty()) {
@@ -193,8 +169,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, post) {
         mcp::make_mcp_error(nullptr, -32600, "Request body too large")
     );
 
-  auto l_person = try_authenticate(in_handle);
-  if (!l_person) {
+  if (person_.person_.uuid_id_.is_nil()) {
     auto l_body = std::make_unique<mcp_http_body_t>(
         mcp::make_mcp_error(nullptr, -32001, "Unauthorized"), boost::beast::http::status::unauthorized, true
     );
@@ -221,7 +196,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, post) {
   l_headers.protocol_version_ = std::string{in_handle->req_header_["MCP-Protocol-Version"]};
   l_headers.method_           = std::string{in_handle->req_header_["Mcp-Method"]};
   l_headers.name_             = std::string{in_handle->req_header_["Mcp-Name"]};
-  auto l_response = mcp::handle_mcp_request(l_request, l_headers, *l_person);
+  auto l_response = mcp::handle_mcp_request(l_request, l_headers, person_);
   co_return std::make_unique<mcp_http_body_t>(
       std::move(l_response.body_), l_response.status_, l_response.has_body_
   );
