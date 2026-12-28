@@ -4,18 +4,22 @@
 
 #include "http_body.h"
 
-#include "doodle_core/exception/exception.h"
+#include <doodle_core/configure/static_value.h>
+#include <doodle_core/exception/exception.h>
 
+#include <doodle_lib/core/http/http_session_data.h>
 #include <doodle_lib/logger/logger.h>
 
+#include <boost/asio/use_awaitable.hpp>
 #include <boost/iostreams/categories.hpp>
 #include <boost/iostreams/copy.hpp>
 #include <boost/iostreams/filter/zlib.hpp>
 #include <boost/iostreams/filtering_streambuf.hpp>
-#include <boost/asio/use_awaitable.hpp>
+#include <boost/url.hpp>
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <core/global_function.h>
 #include <cryptopp/adler32.h>
 #include <cryptopp/filters.h>
@@ -25,19 +29,6 @@
 #include <utility>
 
 namespace doodle::http {
-
-std::string http_body_base_t::generate_etag(const FSys::path& in_path) {
-  auto l_time = FSys::file_time_type::clock::to_utc(FSys::last_write_time(in_path));
-  std::string l_path_adler{};
-  {
-    CryptoPP::Adler32 l_adler;
-    CryptoPP::StringSource l_string_source{
-        in_path.generic_string(), true,
-        new CryptoPP::HashFilter(l_adler, new CryptoPP::HexEncoder{new CryptoPP::StringSink{l_path_adler}})
-    };
-  }
-  return fmt::format("\"{}-{}-{}\"", l_time.time_since_epoch().count(), FSys::file_size(in_path), l_path_adler);
-}
 
 std::string http_body_base_t::zlib_compress(const std::string& in_str) {
   std::stringstream compressed{};
@@ -102,6 +93,34 @@ boost::beast::http::status http_body_base_t::body_status(const detail::session_d
              : status_;
 }
 
+boost::beast::http::response_header<> http_body_base_t::make_response_header(
+    const detail::session_data& in_session_data, boost::beast::http::status in_status
+) const {
+  using boost::beast::http::field;
+
+  auto l_header = headers_;
+  l_header.version(in_session_data.version_);
+  l_header.result(in_status);
+  l_header.set(field::server, BOOST_BEAST_VERSION_STRING);
+  if (!mine_type_.empty()) l_header.set(field::content_type, mine_type_);
+  if (!in_session_data.access_control_allow_origin_.empty())
+    l_header.set(field::access_control_allow_origin, in_session_data.access_control_allow_origin_);
+  l_header.set(field::access_control_allow_credentials, "true");
+  if (l_header.find(field::access_control_allow_methods) == l_header.end())
+    l_header.set(field::access_control_allow_methods, "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  if (l_header.find(field::access_control_allow_headers) == l_header.end())
+    l_header.set(field::access_control_allow_headers, "Authorization, Origin, X-Requested-With, Content-Type, Accept");
+  const auto l_time = chrono::floor<chrono::seconds>(chrono::system_clock::now());
+  l_header.set(field::date, fmt::format("{:%a, %d %b %Y %T} GMT", l_time));
+  if (l_header.find(field::vary) == l_header.end()) l_header.set(field::vary, "Cookie");
+  if (in_session_data.timeout_ != doodle_config::g_timeout)
+    l_header.set(
+        field::keep_alive,
+        fmt::format("timeout={}, max={}", in_session_data.timeout_.count(), doodle_config::g_max_keep_alive)
+    );
+  return l_header;
+}
+
 boost::beast::http::message_generator http_body_base_t::make_message(const detail::session_data&) const {
   throw_exception(http_request_error{boost::beast::http::status::internal_server_error, "响应体不支持生成完整消息"});
 }
@@ -117,12 +136,9 @@ boost::beast::http::message_generator http_body_json_t::make_message(
     const detail::session_data& in_session_data
 ) const {
   boost::beast::http::response<boost::beast::http::string_body> l_res{
-      body_status(in_session_data), in_session_data.version_
+      make_response_header(in_session_data, body_status(in_session_data)), body_.dump()
   };
-  for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
-  set_response_header(l_res, get_mine_type(), in_session_data.access_control_allow_origin_, in_session_data.timeout_);
   l_res.keep_alive(in_session_data.keep_alive_);
-  l_res.body() = body_.dump();
   if (is_deflate() && in_session_data.is_deflate()) {
     l_res.set(boost::beast::http::field::content_encoding, "deflate");
     l_res.body() = zlib_compress(l_res.body());
@@ -140,12 +156,9 @@ boost::beast::http::message_generator http_body_string_t::make_message(
     const detail::session_data& in_session_data
 ) const {
   boost::beast::http::response<boost::beast::http::string_body> l_res{
-      body_status(in_session_data), in_session_data.version_
+      make_response_header(in_session_data, body_status(in_session_data)), body_
   };
-  for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
-  set_response_header(l_res, get_mine_type(), in_session_data.access_control_allow_origin_, in_session_data.timeout_);
   l_res.keep_alive(in_session_data.keep_alive_);
-  l_res.body() = body_;
   if (is_deflate() && in_session_data.is_deflate()) {
     l_res.set(boost::beast::http::field::content_encoding, "deflate");
     l_res.body() = zlib_compress(l_res.body());
@@ -171,10 +184,8 @@ boost::beast::http::message_generator http_body_binary_t::make_message(
     const detail::session_data& in_session_data
 ) const {
   boost::beast::http::response<boost::beast::http::vector_body<unsigned char>> l_res{
-      get_status(), in_session_data.version_
+      make_response_header(in_session_data, get_status())
   };
-  for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
-  set_response_header(l_res, get_mine_type(), in_session_data.access_control_allow_origin_, in_session_data.timeout_);
   l_res.keep_alive(in_session_data.keep_alive_);
   l_res.body().resize(body_.size());
   for (std::size_t l_i = 0; l_i < body_.size(); ++l_i) l_res.body()[l_i] = static_cast<unsigned char>(body_[l_i]);
@@ -189,6 +200,48 @@ http_body_file_t::http_body_file_t(
   DOODLE_CHICK_HTTP(FSys::exists(path_), not_found, "文件不存在 {}", path_);
 }
 
+std::string http_body_file_t::generate_etag() const {
+  const auto l_time = FSys::file_time_type::clock::to_utc(FSys::last_write_time(path_));
+  std::string l_path_adler{};
+  {
+    CryptoPP::Adler32 l_adler;
+    CryptoPP::StringSource l_string_source{
+        path_.generic_string(), true,
+        new CryptoPP::HashFilter(l_adler, new CryptoPP::HexEncoder{new CryptoPP::StringSink{l_path_adler}})
+    };
+  }
+  return fmt::format("\"{}-{}-{}\"", l_time.time_since_epoch().count(), FSys::file_size(path_), l_path_adler);
+}
+
+boost::beast::http::response_header<> http_body_file_t::make_file_header(
+    const detail::session_data& in_session_data
+) const {
+  using boost::beast::http::field;
+
+  auto l_header = make_response_header(in_session_data, boost::beast::http::status::ok);
+  if (has_cache_control()) {
+    const auto l_time = chrono::floor<chrono::seconds>(chrono::system_clock::now());
+    l_header.set(field::cache_control, "public,max-age=300");
+    l_header.set(field::expires, fmt::format("{:%a, %d %b %Y %T} GMT", l_time + chrono::seconds{300}));
+  }
+  const auto l_last_time =
+      chrono::floor<chrono::seconds>(FSys::file_time_type::clock::to_utc(FSys::last_write_time(path_)));
+  l_header.set(field::last_modified, fmt::format("{:%a, %d %b %Y %T} GMT", l_last_time));
+  l_header.set(field::etag, generate_etag());
+  if (is_attachment()) {
+    const auto& l_filename = get_attachment_filename().empty() ? path_.filename().string() : get_attachment_filename();
+    l_header.set(
+        field::content_disposition,
+        fmt::format(
+            "attachment; filename=\"{}\"; filename*=UTF-8''{}", l_filename,
+            boost::urls::encode(std::string_view{l_filename}, boost::urls::unreserved_chars)
+        )
+    );
+  }
+  l_header.set(field::accept_ranges, "bytes");
+  return l_header;
+}
+
 boost::beast::http::message_generator http_body_file_t::make_message(
     const detail::session_data& in_session_data
 ) const {
@@ -196,14 +249,7 @@ boost::beast::http::message_generator http_body_file_t::make_message(
     return http_body_error_t{boost::beast::http::status::not_found, "文件不存在"}.make_message(in_session_data);
 
   if (in_session_data.method() == boost::beast::http::verb::head) {
-    boost::beast::http::response<boost::beast::http::empty_body> l_res{
-        boost::beast::http::status::ok, in_session_data.version_
-    };
-    for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
-    set_response_file_header(
-        l_res, path_, get_mine_type(), has_cache_control(), is_attachment(), get_attachment_filename(),
-        in_session_data.access_control_allow_origin_, in_session_data.timeout_
-    );
+    boost::beast::http::response<boost::beast::http::empty_body> l_res{make_file_header(in_session_data)};
     l_res.keep_alive(in_session_data.keep_alive_);
     l_res.prepare_payload();
     l_res.content_length(static_cast<std::uint64_t>(FSys::file_size(path_)));
@@ -211,10 +257,7 @@ boost::beast::http::message_generator http_body_file_t::make_message(
   }
 
   boost::system::error_code l_code{};
-  boost::beast::http::response<boost::beast::http::file_body> l_res{
-      boost::beast::http::status::ok, in_session_data.version_
-  };
-  for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
+  boost::beast::http::response<boost::beast::http::file_body> l_res{make_file_header(in_session_data)};
   l_res.body().open(path_.generic_string().c_str(), boost::beast::file_mode::scan, l_code);
   if (l_code)
     throw_exception(
@@ -251,10 +294,6 @@ boost::beast::http::message_generator http_body_file_t::make_message(
     }
   }
 
-  set_response_file_header(
-      l_res, path_, get_mine_type(), has_cache_control(), is_attachment(), get_attachment_filename(),
-      in_session_data.access_control_allow_origin_, in_session_data.timeout_
-  );
   l_res.keep_alive(in_session_data.keep_alive_);
   l_res.prepare_payload();
   return l_res;
@@ -269,9 +308,9 @@ http_body_empty_t::http_body_empty_t(boost::beast::http::status in_status)
 boost::beast::http::message_generator http_body_empty_t::make_message(
     const detail::session_data& in_session_data
 ) const {
-  boost::beast::http::response<boost::beast::http::empty_body> l_res{get_status(), in_session_data.version_};
-  for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
-  set_response_header(l_res, get_mine_type(), in_session_data.access_control_allow_origin_, in_session_data.timeout_);
+  boost::beast::http::response<boost::beast::http::empty_body> l_res{
+      make_response_header(in_session_data, get_status())
+  };
   l_res.keep_alive(in_session_data.keep_alive_);
   l_res.prepare_payload();
   return l_res;
@@ -288,14 +327,10 @@ boost::beast::http::message_generator http_body_error_t::make_message(
   auto l_msg_code = code_ == -1 ? enum_to_num(get_status()) : code_;
 
   boost::beast::http::response<boost::beast::http::string_body> l_response{
-      get_status(), in_session_data.version_
+      make_response_header(in_session_data, get_status()),
+      nlohmann::json{{"error", message_}, {"code", l_msg_code}}.dump()
   };
-  for (auto const& l_field : headers_) l_response.insert(l_field.name_string(), l_field.value());
-  set_response_header(
-      l_response, get_mine_type(), in_session_data.access_control_allow_origin_, in_session_data.timeout_
-  );
   l_response.keep_alive(in_session_data.keep_alive_);
-  l_response.body() = nlohmann::json{{"error", message_}, {"code", l_msg_code}}.dump();
   l_response.prepare_payload();
   return l_response;
 }
@@ -314,9 +349,7 @@ boost::asio::awaitable<void> http_body_stream_t::send(detail::session_data& io_s
       io_session.method() == boost::beast::http::verb::head || l_status == boost::beast::http::status::no_content ||
       l_status == boost::beast::http::status::not_modified ||
       boost::beast::http::to_status_class(l_status) == boost::beast::http::status_class::informational;
-  boost::beast::http::response<boost::beast::http::empty_body> l_res{l_status, io_session.version_};
-  for (auto const& l_field : headers_) l_res.insert(l_field.name_string(), l_field.value());
-  set_response_header(l_res, get_mine_type(), io_session.access_control_allow_origin_, io_session.timeout_);
+  boost::beast::http::response<boost::beast::http::empty_body> l_res{make_response_header(io_session, l_status)};
   l_res.keep_alive(io_session.keep_alive_);
   if (l_no_body) {
     l_res.chunked(false);
