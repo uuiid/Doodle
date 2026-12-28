@@ -10,8 +10,15 @@
 #include <doodle_lib/http_client/scripted_request_sender.h>
 
 #include <boost/asio/awaitable.hpp>
+#include <boost/asio/experimental/awaitable_operators.hpp>
+#include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/this_coro.hpp>
+#include <boost/asio/use_awaitable.hpp>
+#include <boost/beast/core/flat_buffer.hpp>
+#include <boost/beast/core/tcp_stream.hpp>
 #include <boost/beast/http.hpp>
+#include <boost/beast/version.hpp>
+#include <boost/scope/scope_exit.hpp>
 
 #include <functional>
 #include <fstream>
@@ -43,6 +50,94 @@ case_result_t run_case(const std::function<void()>& in_case) {
   return l_result;
 }
 
+namespace beast_http = boost::beast::http;
+using tcp = boost::asio::ip::tcp;
+
+boost::asio::awaitable<beast_http::request<beast_http::string_body>> receive_request(tcp::acceptor& in_acceptor) {
+  boost::beast::tcp_stream l_stream{co_await in_acceptor.async_accept(boost::asio::use_awaitable)};
+  l_stream.expires_after(std::chrono::seconds{5});
+  boost::beast::flat_buffer l_buffer{};
+  beast_http::request<beast_http::string_body> l_request{};
+  co_await beast_http::async_read(l_stream, l_buffer, l_request, boost::asio::use_awaitable);
+  beast_http::response<beast_http::string_body> l_response{beast_http::status::ok, 11};
+  l_response.keep_alive(false);
+  l_response.prepare_payload();
+  co_await beast_http::async_write(l_stream, l_response, boost::asio::use_awaitable);
+  co_return l_request;
+}
+
+enum class request_case { json, custom, file };
+
+boost::asio::awaitable<case_result_t> check_request_headers(request_case in_case) {
+  using namespace boost::asio::experimental::awaitable_operators;
+  using beast_http::field;
+
+  case_result_t l_result{.pass_ = true};
+  try {
+    tcp::acceptor l_acceptor{g_io_context(), tcp::endpoint{boost::asio::ip::address_v4::loopback(), 0}};
+    const auto l_host = "127.0.0.1:" + std::to_string(l_acceptor.local_endpoint().port());
+    beast_request_sender l_sender{"http://" + l_host};
+    http_request_t l_request{};
+    l_request.method_             = beast_http::verb::post;
+    l_request.target_             = "/headers/check?q=a%20b";
+    l_request.response_body_type_ = http_response_body_type::string;
+    l_request.timeout_            = std::chrono::seconds{5};
+    l_request.header_.insert("X-Doodle-Check", "first");
+    l_request.header_.insert("X-Doodle-Check", "second");
+
+    FSys::path l_path{};
+    boost::scope::scope_exit l_cleanup{[&l_path] {
+      std::error_code l_ec{};
+      if (!l_path.empty()) FSys::remove(l_path, l_ec);
+    }};
+    std::string l_body{};
+    if (in_case == request_case::file) {
+      auto& l_set = core_set::get_set();
+      l_path = l_set.get_cache_root("http") / (l_set.get_uuid_str() + ".bin");
+      l_body = std::string{"abc\0def", 7};
+      std::ofstream l_out{l_path, std::ios::binary};
+      l_out << l_body;
+      l_out.close();
+      DOODLE_CHICK(l_out.good(), "无法写入上传样本");
+      l_request.body_ = http_file_body_t{.path_ = l_path};
+    } else if (in_case == request_case::custom) {
+      l_request.header_.set(field::host, "override.example");
+      l_request.header_.set(field::user_agent, "DoodleTest/1.0");
+      l_body          = "plain text";
+      l_request.body_ = l_body;
+    } else {
+      l_body          = R"({"check":true})";
+      l_request.body_ = nlohmann::json{{"check", true}};
+    }
+
+    const auto [l_received, l_response] = co_await (receive_request(l_acceptor) && l_sender.send(l_request));
+    DOODLE_CHICK(l_response.ok(), "回环请求未成功");
+    DOODLE_CHICK(l_received.method() == l_request.method_ && l_received.target() == l_request.target_ &&
+                     l_received.version() == 11,
+                 "请求方法、路径或协议版本不符");
+    const bool l_custom = in_case == request_case::custom;
+    const auto l_expected_host = l_custom ? "override.example" : l_host;
+    DOODLE_CHICK(l_received.count(field::host) == 1 && l_received[field::host] == l_expected_host,
+                 "Host 不符: {}", l_received[field::host]);
+    DOODLE_CHICK(l_received.count(field::user_agent) == 1 &&
+                     l_received[field::user_agent] == (l_custom ? "DoodleTest/1.0" : BOOST_BEAST_VERSION_STRING),
+                 "User-Agent 不符: {}", l_received[field::user_agent]);
+    const auto [l_first, l_end] = l_received.equal_range("X-Doodle-Check");
+    DOODLE_CHICK(std::distance(l_first, l_end) == 2 && l_first->value() == "first" &&
+                     std::next(l_first)->value() == "second",
+                 "重复自定义头未按顺序保留");
+    DOODLE_CHICK(l_received.body() == l_body && l_received[field::content_length] == std::to_string(l_body.size()),
+                 "请求体内容或 Content-Length 不符");
+    if (!l_custom)
+      DOODLE_CHICK(l_request.header_.count(field::host) == 0 && l_request.header_.count(field::user_agent) == 0,
+                   "默认请求头写回了原请求");
+  } catch (const std::exception& e) {
+    l_result.pass_   = false;
+    l_result.detail_ = e.what();
+  }
+  co_return l_result;
+}
+
 constexpr std::string_view k_sand_host{"api.deepseek.com"};
 constexpr std::string_view k_sand_ssl_url{"https://api.deepseek.com"};
 constexpr std::string_view k_sand_http_url{"http://api.deepseek.com"};
@@ -61,6 +156,10 @@ constexpr std::string_view k_html_target{"/"};
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_http_sender, get) {
   nlohmann::json l_result = nlohmann::json::object();
+
+  l_result["local_json_default_headers"]  = co_await check_request_headers(request_case::json);
+  l_result["local_string_custom_headers"] = co_await check_request_headers(request_case::custom);
+  l_result["local_file_upload_headers"]   = co_await check_request_headers(request_case::file);
 
   l_result["https_flag"] = run_case([] {
     beast_request_sender l_sender{std::string{k_sand_ssl_url}};
