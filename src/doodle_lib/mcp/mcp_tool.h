@@ -3,6 +3,7 @@
 #include <doodle_core/exception/exception.h>
 
 #include <doodle_lib/mcp/mcp_types.h>
+#include <doodle_lib/mcp/tool_schema.h>
 
 #include <nlohmann/json.hpp>
 
@@ -17,7 +18,7 @@ struct mcp_tool_meta_t {
   std::string name_{};
   std::string title_{};
   std::string description_{};
-  nlohmann::json input_schema_{nlohmann::json::object()};
+  nlohmann::json input_schema_{};
   nlohmann::json output_schema_{};
   mcp_tool_annotations_t annotations_{};
 
@@ -39,22 +40,17 @@ class mcp_tool {
 
   const mcp_tool_meta_t& meta() const { return meta_; }
 
-  nlohmann::json to_json() const {
-    nlohmann::json l_json = meta_;
-    return l_json;
-  }
+  virtual nlohmann::json call(const mcp_user_t& in_user, const nlohmann::json& in_json) const = 0;
 
-  virtual nlohmann::json call(mcp_user_t& in_user, const nlohmann::json& in_json) = 0;
-
- protected:
-  mcp_tool_meta_t meta_;
+ private:
+  const mcp_tool_meta_t meta_;
 };
 
 template <typename T>
 struct mcp_tool_signature_traits;
 
 template <typename Return, typename Class, typename... Args>
-struct mcp_tool_signature_traits<Return (Class::*)(mcp_user_t&, Args...)> {
+struct mcp_tool_signature_traits<Return (Class::*)(const mcp_user_t&, Args...) const> {
   using return_type = Return;
   using args_tuple  = std::tuple<std::decay_t<Args>...>;
 };
@@ -64,38 +60,41 @@ struct mcp_tool_args_parser;
 
 template <typename Self>
 struct mcp_tool_args_parser<Self, std::tuple<>> {
-  static std::tuple<> parse(const nlohmann::json& in_json) {
-    DOODLE_CHICK(in_json.is_object(), "arguments 必须是 JSON 对象");
-    DOODLE_CHICK(in_json.empty(), "该工具不接受任何参数");
-    return {};
-  }
+  static nlohmann::json input_schema() { return make_input_schema(nlohmann::json::object()); }
+
+  static std::tuple<> parse(const nlohmann::json&) { return {}; }
 };
 
 template <typename Self, typename T>
 struct mcp_tool_args_parser<Self, std::tuple<T>> {
-  static std::tuple<T> parse(const nlohmann::json& in_json) {
-    DOODLE_CHICK(in_json.is_object(), "arguments 必须是 JSON 对象");
-    return std::tuple<T>{in_json.get<T>()};
-  }
+  static nlohmann::json input_schema() { return T::input_schema(); }
+  static std::tuple<T> parse(const nlohmann::json& in_json) { return std::tuple<T>{in_json.get<T>()}; }
 };
 
 template <typename Self>
 class mcp_tool_template : public mcp_tool {
- public:
-  explicit mcp_tool_template(mcp_tool_meta_t in_meta) : mcp_tool(std::move(in_meta)) {}
+  template <typename T>
+  using parser_t = mcp_tool_args_parser<T, typename mcp_tool_signature_traits<decltype(&T::call_impl)>::args_tuple>;
 
-  nlohmann::json call(mcp_user_t& in_user, const nlohmann::json& in_json) override {
+ protected:
+  mcp_tool_template(std::string in_name, std::string in_title, std::string in_description)
+      : mcp_tool(mcp_tool_meta_t{
+            .name_         = std::move(in_name),
+            .title_        = std::move(in_title),
+            .description_  = std::move(in_description),
+            .input_schema_ = parser_t<Self>::input_schema(),
+        }) {}
+
+ public:
+  nlohmann::json call(const mcp_user_t& in_user, const nlohmann::json& in_json) const final {
     using l_traits = mcp_tool_signature_traits<decltype(&Self::call_impl)>;
-    using l_args_t = typename l_traits::args_tuple;
-    static_assert(
-        std::is_same_v<typename l_traits::return_type, nlohmann::json>, "call_impl must return nlohmann::json"
-    );
-    auto l_args = mcp_tool_args_parser<Self, l_args_t>::parse(in_json);
+    static_assert(std::is_same_v<typename l_traits::return_type, nlohmann::json>, "call_impl must return nlohmann::json");
+    validate_argument_keys(in_json, meta().input_schema_);
     return std::apply(
-        [this, &in_user](auto&&... args) -> nlohmann::json {
-          return static_cast<Self*>(this)->call_impl(in_user, std::forward<decltype(args)>(args)...);
+        [this, &in_user](auto&&... in_args) {
+          return static_cast<const Self*>(this)->call_impl(in_user, std::forward<decltype(in_args)>(in_args)...);
         },
-        l_args
+        parser_t<Self>::parse(in_json)
     );
   }
 };

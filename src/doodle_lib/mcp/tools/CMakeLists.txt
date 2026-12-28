@@ -1,0 +1,12 @@
+target_sources(
+        doodle_lib
+        PRIVATE
+        reg.h
+        reg.cpp
+        query_common.h
+        query_common.cpp
+        project.cpp
+        task.cpp
+        entity.cpp
+        comment.cpp
+)

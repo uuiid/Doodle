@@ -2,6 +2,7 @@
 
 #include <doodle_core/exception/exception.h>
 
+#include <doodle_lib/core/core_set.h>
 #include <doodle_lib/core/http/http_body.h>
 #include <doodle_lib/core/http/http_session_data.h>
 #include <doodle_lib/http_method/kitsu.h>
@@ -138,7 +139,19 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, post) {
   l_headers.protocol_version_ = l_header("MCP-Protocol-Version");
   l_headers.method_           = l_header("Mcp-Method");
   l_headers.name_             = l_header("Mcp-Name");
-  auto l_response = mcp::handle_mcp_request(l_request, l_headers, person_);
+  const auto l_registry = core_set::get_set().mcp_tool_registry_;
+  if (!l_registry) {
+    in_handle->logger_->error("MCP 工具注册表未初始化");
+    const auto l_id = l_request.find("id");
+    co_return make_mcp_body(
+        status::internal_server_error,
+        mcp::make_mcp_error(
+            l_id == l_request.end() ? nlohmann::json(nullptr) : *l_id, mcp_error_code::internal_error,
+            "MCP 工具注册表未初始化"
+        )
+    );
+  }
+  auto l_response = mcp::handle_mcp_request(l_request, l_headers, person_, *l_registry);
   if (!l_response.has_body_) co_return make_mcp_empty_body(l_response.status_);
   co_return make_mcp_body(l_response.status_, std::move(l_response.body_));
 }

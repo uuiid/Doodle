@@ -5,10 +5,14 @@ target_sources(
         mcp_server.h
         mcp_tool.h
         tool_registry.h
-        query_tools.h
+        tool_argument.h
+        tool_schema.h
 
         PRIVATE
         mcp_server.cpp
         tool_registry.cpp
-        query_tools.cpp
+        tool_argument.cpp
+        tool_schema.cpp
 )
+
+add_subdirectory(tools)

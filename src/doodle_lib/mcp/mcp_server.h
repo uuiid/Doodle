@@ -4,14 +4,15 @@
 
 namespace doodle::mcp {
 
+class tool_registry;
+
 nlohmann::json make_mcp_error(
     const nlohmann::json& in_id, mcp_error_code in_code, std::string in_message, nlohmann::json in_data = nullptr
 );
 
-nlohmann::json make_mcp_response(const nlohmann::json& in_id, nlohmann::json in_result);
-
 mcp_response_t handle_mcp_request(
-    const nlohmann::json& in_body, const mcp_request_headers_t& in_headers, mcp_user_t& in_person
+    const nlohmann::json& in_body, const mcp_request_headers_t& in_headers, const mcp_user_t& in_person,
+    const tool_registry& in_registry
 );
 
 }  // namespace doodle::mcp
