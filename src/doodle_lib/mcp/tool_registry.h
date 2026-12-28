@@ -18,6 +18,4 @@ class tool_registry {
   std::map<std::string, mcp_tool_definition_t> tools_{};
 };
 
-const tool_registry& get_tool_registry();
-
 }  // namespace doodle::mcp

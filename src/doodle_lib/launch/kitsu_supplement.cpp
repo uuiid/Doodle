@@ -16,6 +16,8 @@
 #include <doodle_lib/http_method/kitsu.h>
 #include <doodle_lib/http_method/kitsu/computers.h>
 #include <doodle_lib/http_method/seed_email.h>
+#include <doodle_lib/mcp/query_tools.h>
+#include <doodle_lib/mcp/tool_registry.h>
 #include <doodle_lib/platform/win/register_file_type.h>
 #include <doodle_lib/sqlite_orm/sqlite_database.h>
 
@@ -120,6 +122,8 @@ bool kitsu_supplement_main::init() {
   l_set.ue_ctx_            = std::make_shared<ue_ctx>();
   l_set.ai_client_factory_ = std::make_shared<http::default_ai_client_factory>();
   l_set.database_          = std::make_shared<sqlite_storage>();
+  l_set.mcp_tool_registry_ = std::make_shared<mcp::tool_registry>();
+  mcp::register_query_tools(*l_set.mcp_tool_registry_);
   kitsu_supplement_args_t l_args{
       .port_            = 50025,
       .db_path_         = "C:/kitsu_new.database",

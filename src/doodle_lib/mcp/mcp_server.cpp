@@ -4,6 +4,7 @@
 #include <doodle_core/exception/exception.h>
 
 #include <doodle_lib/core/base64.h>
+#include <doodle_lib/core/core_set.h>
 #include <doodle_lib/logger/logger.h>
 #include <doodle_lib/mcp/tool_registry.h>
 #include <doodle_lib/sqlite_orm/orm/exception.h>
@@ -212,10 +213,14 @@ mcp_response_t handle_mcp_request(
   }
 
   if (l_method == "tools/list") {
-    const auto& l_registry = get_tool_registry();
+    const auto& l_registry = core_set::get_set().mcp_tool_registry_;
+    if (!l_registry)
+      return make_error_response(
+          boost::beast::http::status::internal_server_error, l_id, -32603, "MCP 工具注册表未初始化"
+      );
     nlohmann::json l_result = nlohmann::json::object();
     l_result["resultType"]  = "complete";
-    l_result["tools"]       = l_registry.list_tools_json();
+    l_result["tools"]       = l_registry->list_tools_json();
     attach_server_info(l_result);
     return mcp_response_t{
         boost::beast::http::status::ok, make_mcp_response(l_id, std::move(l_result)), true
@@ -223,8 +228,12 @@ mcp_response_t handle_mcp_request(
   }
 
   if (l_method == "tools/call") {
-    const auto& l_registry = get_tool_registry();
-    const auto* l_tool     = l_registry.find(l_tool_name);
+    const auto& l_registry = core_set::get_set().mcp_tool_registry_;
+    if (!l_registry)
+      return make_error_response(
+          boost::beast::http::status::internal_server_error, l_id, -32603, "MCP 工具注册表未初始化"
+      );
+    const auto* l_tool     = l_registry->find(l_tool_name);
     default_logger_raw()->info("MCP 工具调用 user={} tool={}", in_person.person_.email_, l_tool_name);
     if (l_tool == nullptr)
       return mcp_response_t{

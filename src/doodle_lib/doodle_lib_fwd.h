@@ -59,6 +59,10 @@ namespace http {
 struct kitsu_ctx_t;
 }  // namespace http
 
+namespace mcp {
+class tool_registry;
+}  // namespace mcp
+
 class maya_ctx;
 class ue_ctx;
 class exe_runner;

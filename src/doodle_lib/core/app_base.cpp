@@ -92,6 +92,7 @@ void app_base::clear_global_state() {
   core_set::get_set().sid_ctx_.reset();
   core_set::get_set().ctx_ptr.reset();
   core_set::get_set().database_.reset();
+  core_set::get_set().mcp_tool_registry_.reset();
   core_set::get_set().seed_email_ = email::seed_email{"", 0, "", ""};
   core_set::get_set().ort_env_ptr_.reset();
 }

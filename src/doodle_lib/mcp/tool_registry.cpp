@@ -1,7 +1,6 @@
 #include "tool_registry.h"
 
 #include <doodle_core/exception/exception.h>
-#include <doodle_lib/mcp/query_tools.h>
 
 namespace doodle::mcp {
 
@@ -21,15 +20,6 @@ nlohmann::json tool_registry::list_tools_json() const {
   nlohmann::json l_tools = nlohmann::json::array();
   for (const auto& l_pair : tools_) l_tools.push_back(l_pair.second);
   return l_tools;
-}
-
-const tool_registry& get_tool_registry() {
-  static const tool_registry l_registry = [] {
-    tool_registry l_result{};
-    register_query_tools(l_result);
-    return l_result;
-  }();
-  return l_registry;
 }
 
 }  // namespace doodle::mcp
