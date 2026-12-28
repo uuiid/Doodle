@@ -64,6 +64,10 @@ http_body_base_t& http_body_base_t::set_deflate(bool in_deflate) {
   is_deflate_ = in_deflate;
   return *this;
 }
+http_body_base_t& http_body_base_t::set_keep_status(bool in_enable) {
+  is_keep_status_ = in_enable;
+  return *this;
+}
 http_body_base_t& http_body_base_t::set_cache_control(bool in_enable) {
   has_cache_control_ = in_enable;
   return *this;
@@ -86,11 +90,13 @@ boost::beast::http::status http_body_base_t::get_status() const { return status_
 const std::string& http_body_base_t::get_mine_type() const { return mine_type_; }
 bool http_body_base_t::has_cache_control() const { return has_cache_control_; }
 bool http_body_base_t::is_deflate() const { return is_deflate_; }
+bool http_body_base_t::is_keep_status() const { return is_keep_status_; }
 bool http_body_base_t::is_attachment() const { return is_attachment_; }
 const std::string& http_body_base_t::get_attachment_filename() const { return attachment_filename_; }
 const boost::beast::http::response_header<>& http_body_base_t::get_headers() const { return headers_; }
 
 boost::beast::http::status http_body_base_t::body_status(const detail::session_data& in_session_data) const {
+  if (is_keep_status_) return status_;
   return status_ == boost::beast::http::status::ok && in_session_data.method() == boost::beast::http::verb::post
              ? boost::beast::http::status::created
              : status_;

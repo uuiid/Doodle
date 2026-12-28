@@ -26,59 +26,7 @@
 namespace doodle::http {
 namespace {
 
-constexpr std::string_view k_mcp_allow_headers{
-    "Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Method, Mcp-Name"
-};
 constexpr std::size_t k_max_mcp_body_bytes{1024 * 1024};
-
-class mcp_http_body_t : public http_body_base_t {
- public:
-  mcp_http_body_t(
-      nlohmann::json in_body, boost::beast::http::status in_status = boost::beast::http::status::ok,
-      bool in_has_body = true
-  )
-      : http_body_base_t(in_status, "application/json; charset=utf-8"),
-        body_(std::move(in_body)),
-        has_body_(in_has_body) {}
-
-  void set_raw_header(std::string_view in_name, std::string_view in_value) {
-    headers_.set(in_name, in_value);
-  }
-
-  boost::beast::http::message_generator make_message(
-      const detail::session_data& in_session_data
-  ) const override {
-    if (!has_body_) {
-      boost::beast::http::response<boost::beast::http::empty_body> l_response{
-          get_status(), in_session_data.version_
-      };
-      for (const auto& l_field : headers_) l_response.insert(l_field.name_string(), l_field.value());
-      set_response_header(
-          l_response, "", in_session_data.access_control_allow_origin_, in_session_data.timeout_
-      );
-      l_response.set(boost::beast::http::field::access_control_allow_headers, k_mcp_allow_headers);
-      l_response.keep_alive(in_session_data.keep_alive_);
-      l_response.prepare_payload();
-      return l_response;
-    }
-    boost::beast::http::response<boost::beast::http::string_body> l_response{
-        get_status(), in_session_data.version_
-    };
-    for (const auto& l_field : headers_) l_response.insert(l_field.name_string(), l_field.value());
-    set_response_header(
-        l_response, get_mine_type(), in_session_data.access_control_allow_origin_, in_session_data.timeout_
-    );
-    l_response.set(boost::beast::http::field::access_control_allow_headers, k_mcp_allow_headers);
-    l_response.keep_alive(in_session_data.keep_alive_);
-    l_response.body() = body_.dump();
-    l_response.prepare_payload();
-    return l_response;
-  }
-
- private:
-  nlohmann::json body_{};
-  bool has_body_{true};
-};
 
 std::string host_only(std::string_view in_value) {
   auto l_value = in_value;
@@ -120,7 +68,15 @@ std::optional<std::uint64_t> parse_content_length(std::string_view in_value) {
 }
 
 http_body_ptr make_mcp_body(boost::beast::http::status in_status, nlohmann::json in_body) {
-  return std::make_unique<mcp_http_body_t>(std::move(in_body), in_status, true);
+  auto l_body = std::make_unique<http_body_json_t>(std::move(in_body), in_status);
+  l_body->set_keep_status();
+  return l_body;
+}
+
+http_body_ptr make_mcp_empty_body(boost::beast::http::status in_status) {
+  auto l_body = std::make_unique<http_body_empty_t>(in_status);
+  l_body->set_mine_type("");
+  return l_body;
 }
 
 }  // namespace
@@ -170,10 +126,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, post) {
     );
 
   if (person_.person_.uuid_id_.is_nil()) {
-    auto l_body = std::make_unique<mcp_http_body_t>(
-        mcp::make_mcp_error(nullptr, -32001, "Unauthorized"), boost::beast::http::status::unauthorized, true
+    auto l_body = make_mcp_body(
+        boost::beast::http::status::unauthorized, mcp::make_mcp_error(nullptr, -32001, "Unauthorized")
     );
-    l_body->set_raw_header("WWW-Authenticate", "Bearer");
+    l_body->set_header(boost::beast::http::field::www_authenticate, "Bearer");
     co_return l_body;
   }
 
@@ -197,37 +153,34 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, post) {
   l_headers.method_           = std::string{in_handle->req_header_["Mcp-Method"]};
   l_headers.name_             = std::string{in_handle->req_header_["Mcp-Name"]};
   auto l_response = mcp::handle_mcp_request(l_request, l_headers, person_);
-  co_return std::make_unique<mcp_http_body_t>(
-      std::move(l_response.body_), l_response.status_, l_response.has_body_
-  );
+  if (!l_response.has_body_) co_return make_mcp_empty_body(l_response.status_);
+  co_return make_mcp_body(l_response.status_, std::move(l_response.body_));
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, options) {
   const std::string l_origin{in_handle->req_header_[boost::beast::http::field::origin]};
   if (!l_origin.empty() && is_origin_allowed(in_handle, l_origin))
     in_handle->set_access_control_allow_origin(l_origin);
-  auto l_body = std::make_unique<mcp_http_body_t>(
-      nlohmann::json{}, boost::beast::http::status::no_content, false
-  );
-  l_body->set_raw_header("Allow", "POST, OPTIONS");
+  auto l_body = make_mcp_empty_body(boost::beast::http::status::no_content);
+  l_body->set_header(boost::beast::http::field::allow, "POST, OPTIONS");
   co_return l_body;
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, get) {
-  auto l_body = std::make_unique<mcp_http_body_t>(
-      mcp::make_mcp_error(nullptr, -32600, "Method not allowed"), boost::beast::http::status::method_not_allowed,
-      true
+  auto l_body = make_mcp_body(
+      boost::beast::http::status::method_not_allowed,
+      mcp::make_mcp_error(nullptr, -32600, "Method not allowed")
   );
-  l_body->set_raw_header("Allow", "POST, OPTIONS");
+  l_body->set_header(boost::beast::http::field::allow, "POST, OPTIONS");
   co_return l_body;
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, delete_) {
-  auto l_body = std::make_unique<mcp_http_body_t>(
-      mcp::make_mcp_error(nullptr, -32600, "Method not allowed"), boost::beast::http::status::method_not_allowed,
-      true
+  auto l_body = make_mcp_body(
+      boost::beast::http::status::method_not_allowed,
+      mcp::make_mcp_error(nullptr, -32600, "Method not allowed")
   );
-  l_body->set_raw_header("Allow", "POST, OPTIONS");
+  l_body->set_header(boost::beast::http::field::allow, "POST, OPTIONS");
   co_return l_body;
 }
 

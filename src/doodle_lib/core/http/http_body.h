@@ -38,6 +38,7 @@ struct DOODLELIB_API http_body_base_t {
   std::string mine_type_{"application/json; charset=utf-8"};
   bool has_cache_control_{false};
   bool is_deflate_{false};
+  bool is_keep_status_{false};
   bool is_attachment_{false};
   std::string attachment_filename_{};
 
@@ -77,6 +78,7 @@ struct DOODLELIB_API http_body_base_t {
   http_body_base_t& set_status(boost::beast::http::status in_status);
   http_body_base_t& set_mine_type(std::string_view in_mine_type);
   http_body_base_t& set_deflate(bool in_deflate = true);
+  http_body_base_t& set_keep_status(bool in_enable = true);
   http_body_base_t& set_cache_control(bool in_enable = true);
   http_body_base_t& set_attachment(std::string in_filename = {});
   http_body_base_t& set_header(boost::beast::http::field in_field, std::string in_value);
@@ -86,6 +88,7 @@ struct DOODLELIB_API http_body_base_t {
   [[nodiscard]] const std::string& get_mine_type() const;
   [[nodiscard]] bool has_cache_control() const;
   [[nodiscard]] bool is_deflate() const;
+  [[nodiscard]] bool is_keep_status() const;
   [[nodiscard]] bool is_attachment() const;
   [[nodiscard]] const std::string& get_attachment_filename() const;
   [[nodiscard]] const boost::beast::http::response_header<>& get_headers() const;
@@ -194,7 +197,7 @@ void http_body_base_t::set_response_header(
   in_res.set(boost::beast::http::field::access_control_allow_methods, "GET, POST, PUT, PATCH, DELETE, OPTIONS");
   in_res.set(
       boost::beast::http::field::access_control_allow_headers,
-      "Authorization, Origin, X-Requested-With, Content-Type, Accept"
+      "Authorization, Origin, X-Requested-With, Content-Type, Accept, MCP-Protocol-Version, Mcp-Method, Mcp-Name"
   );
   in_res.set(boost::beast::http::field::date, fmt::format("{:%a, %d %b %Y %T} GMT", l_time));
   in_res.set(boost::beast::http::field::vary, "Cookie");
