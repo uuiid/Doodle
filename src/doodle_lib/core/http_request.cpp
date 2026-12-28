@@ -4,6 +4,7 @@
 
 #include <boost/beast/core/file_base.hpp>
 #include <boost/beast/http/file_body.hpp>
+#include <boost/beast/version.hpp>
 
 namespace doodle::http {
 
@@ -27,6 +28,7 @@ boost::beast::http::request_header<> http_request_t::make_request_header(const s
   l_header.target(target_);
   l_header.version(11);
   if (l_header.find(field::host) == l_header.end()) l_header.set(field::host, in_host);
+  if (l_header.find(field::user_agent) == l_header.end()) l_header.set(field::user_agent, BOOST_BEAST_VERSION_STRING);
   return l_header;
 }
 
