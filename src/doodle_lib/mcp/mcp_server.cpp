@@ -139,7 +139,9 @@ mcp_response_t tool_error(const json& in_id, const std::string& in_message) {
   return complete(in_id, std::move(l_result));
 }
 
-mcp_response_t call_tool(const mcp_request_t& in_request, const tool_registry& in_registry, const mcp_user_t& in_user) {
+boost::asio::awaitable<mcp_response_t> call_tool(
+    const mcp_request_t& in_request, const tool_registry& in_registry, const mcp_user_t& in_user
+) {
   const auto& l_name = in_request.tool_name();
   const auto* l_tool = in_registry.find(l_name);
   default_logger_raw()->info("MCP 工具调用 user={} tool={}", in_user.person_.email_, l_name);
@@ -149,21 +151,21 @@ mcp_response_t call_tool(const mcp_request_t& in_request, const tool_registry& i
   const auto l_empty_args = json::object();
   const auto& l_args = in_request.params_.contains("arguments") ? in_request.params_.at("arguments") : l_empty_args;
   try {
-    auto l_structured = l_tool->call(in_user, l_args);
+    auto l_structured = co_await l_tool->call(in_user, l_args);
     json l_result = json::object();
     l_result["content"] = json::array({json{{"type", "text"}, {"text", l_structured.dump()}}});
     l_result["structuredContent"] = std::move(l_structured);
-    return complete(in_request.id_, std::move(l_result));
+    co_return complete(in_request.id_, std::move(l_result));
   } catch (const doodle_error& in_error) {
-    return tool_error(in_request.id_, in_error.what());
+    co_return tool_error(in_request.id_, in_error.what());
   } catch (const orm::sqlite_orm_exception& in_error) {
     default_logger_raw()->error("MCP 工具 {} 数据库查询失败 {}", l_name, in_error.what());
-    if (in_error.code_status_() == status::not_found) return tool_error(in_request.id_, "未找到对应记录");
-    if (in_error.code_status_() == status::bad_request) return tool_error(in_request.id_, "查询参数不合法");
-    return tool_error(in_request.id_, "查询失败");
+    if (in_error.code_status_() == status::not_found) co_return tool_error(in_request.id_, "未找到对应记录");
+    if (in_error.code_status_() == status::bad_request) co_return tool_error(in_request.id_, "查询参数不合法");
+    co_return tool_error(in_request.id_, "查询失败");
   } catch (const json::exception& in_error) {
     default_logger_raw()->error("MCP 工具 {} 参数解析失败 {}", l_name, in_error.what());
-    return tool_error(in_request.id_, "参数格式错误");
+    co_return tool_error(in_request.id_, "参数格式错误");
   }
 }
 
@@ -179,7 +181,7 @@ nlohmann::json make_mcp_error(
   return l_response;
 }
 
-mcp_response_t handle_mcp_request(
+boost::asio::awaitable<mcp_response_t> handle_mcp_request(
     const nlohmann::json& in_body, const mcp_request_headers_t& in_headers, const mcp_user_t& in_person,
     const tool_registry& in_registry
 ) {
@@ -188,18 +190,22 @@ mcp_response_t handle_mcp_request(
   try {
     const auto l_request = parse_request(in_body, l_id);
     validate_request_headers(l_request, in_headers);
-    if (l_request.is_notification()) return {status::accepted, nullptr, false};
-    if (l_request.method_ == "server/discover") return server_discover(l_request);
-    if (l_request.method_ == "tools/list") return list_tools(l_request, in_registry);
-    if (l_request.method_ == "tools/call") return call_tool(l_request, in_registry, in_person);
+    if (l_request.is_notification()) co_return mcp_response_t{status::accepted, nullptr, false};
+    if (l_request.method_ == "server/discover") co_return server_discover(l_request);
+    if (l_request.method_ == "tools/list") co_return list_tools(l_request, in_registry);
+    if (l_request.method_ == "tools/call") co_return co_await call_tool(l_request, in_registry, in_person);
     throw_exception(protocol_error{
         mcp_error_code::method_not_found, fmt::format("Method not found: {}", l_request.method_), status::not_found
     });
   } catch (const protocol_error& in_error) {
-    return {in_error.code_status_(), make_mcp_error(l_id, in_error.code_, in_error.what(), in_error.data_)};
+    co_return mcp_response_t{
+        in_error.code_status_(), make_mcp_error(l_id, in_error.code_, in_error.what(), in_error.data_)
+    };
   } catch (const std::exception& in_error) {
     default_logger_raw()->error("MCP 请求处理异常: {}", in_error.what());
-    return {status::internal_server_error, make_mcp_error(l_id, mcp_error_code::internal_error, "Internal error")};
+    co_return mcp_response_t{
+        status::internal_server_error, make_mcp_error(l_id, mcp_error_code::internal_error, "Internal error")
+    };
   }
 }
 

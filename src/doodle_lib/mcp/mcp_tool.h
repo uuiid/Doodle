@@ -5,6 +5,8 @@
 #include <doodle_lib/mcp/mcp_types.h>
 #include <doodle_lib/mcp/tool_schema.h>
 
+#include <boost/asio/awaitable.hpp>
+
 #include <nlohmann/json.hpp>
 
 #include <string>
@@ -40,7 +42,9 @@ class mcp_tool {
 
   const mcp_tool_meta_t& meta() const { return meta_; }
 
-  virtual nlohmann::json call(const mcp_user_t& in_user, const nlohmann::json& in_json) const = 0;
+  virtual boost::asio::awaitable<nlohmann::json> call(
+      const mcp_user_t& in_user, const nlohmann::json& in_json
+  ) const = 0;
 
  private:
   const mcp_tool_meta_t meta_;
@@ -77,25 +81,35 @@ class mcp_tool_template : public mcp_tool {
   using parser_t = mcp_tool_args_parser<T, typename mcp_tool_signature_traits<decltype(&T::call_impl)>::args_tuple>;
 
  protected:
-  mcp_tool_template(std::string in_name, std::string in_title, std::string in_description)
+  mcp_tool_template(
+      std::string in_name, std::string in_title, std::string in_description, mcp_tool_annotations_t in_annotations = {}
+  )
       : mcp_tool(mcp_tool_meta_t{
             .name_         = std::move(in_name),
             .title_        = std::move(in_title),
             .description_  = std::move(in_description),
             .input_schema_ = parser_t<Self>::input_schema(),
+            .annotations_  = in_annotations,
         }) {}
 
  public:
-  nlohmann::json call(const mcp_user_t& in_user, const nlohmann::json& in_json) const final {
-    using l_traits = mcp_tool_signature_traits<decltype(&Self::call_impl)>;
-    static_assert(std::is_same_v<typename l_traits::return_type, nlohmann::json>, "call_impl must return nlohmann::json");
-    validate_argument_keys(in_json, meta().input_schema_);
-    return std::apply(
-        [this, &in_user](auto&&... in_args) {
-          return static_cast<const Self*>(this)->call_impl(in_user, std::forward<decltype(in_args)>(in_args)...);
-        },
-        parser_t<Self>::parse(in_json)
+  boost::asio::awaitable<nlohmann::json> call(const mcp_user_t& in_user, const nlohmann::json& in_json) const final {
+    using l_return_type = typename mcp_tool_signature_traits<decltype(&Self::call_impl)>::return_type;
+    static_assert(
+        std::is_same_v<l_return_type, nlohmann::json> ||
+            std::is_same_v<l_return_type, boost::asio::awaitable<nlohmann::json>>,
+        "call_impl must return nlohmann::json or boost::asio::awaitable<nlohmann::json>"
     );
+    validate_argument_keys(in_json, meta().input_schema_);
+    const auto l_args = parser_t<Self>::parse(in_json);
+    const auto l_call = [this, &in_user](const auto&... in_args) {
+      return static_cast<const Self*>(this)->call_impl(in_user, in_args...);
+    };
+    if constexpr (std::is_same_v<l_return_type, nlohmann::json>) {
+      co_return std::apply(l_call, l_args);
+    } else {
+      co_return co_await std::apply(l_call, l_args);
+    }
   }
 };
 

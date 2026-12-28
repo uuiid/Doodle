@@ -151,7 +151,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, post) {
         )
     );
   }
-  auto l_response = mcp::handle_mcp_request(l_request, l_headers, person_, *l_registry);
+  auto l_response = co_await mcp::handle_mcp_request(l_request, l_headers, person_, *l_registry);
   if (!l_response.has_body_) co_return make_mcp_empty_body(l_response.status_);
   co_return make_mcp_body(l_response.status_, std::move(l_response.body_));
 }
