@@ -20,6 +20,8 @@ void* viewport_title_node::creator() { return new viewport_title_node{}; }
 
 bool viewport_title_node::isBounded() const { return false; }
 
+bool viewport_title_node::excludeAsLocator() const { return false; }
+
 MStatus viewport_title_node::initialize() {
   MStatus l_status{};
   {

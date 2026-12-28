@@ -21,6 +21,7 @@ class viewport_title_node : public MPxLocatorNode {
   static MStatus initialize();
 
   bool isBounded() const override;
+  bool excludeAsLocator() const override;
 
   static MObject file_name_override;
   static MObject producer;
