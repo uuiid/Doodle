@@ -11,6 +11,8 @@ $ErrorActionPreference = "Stop"
 $l_build_dir = [System.IO.Path]::GetFullPath($BuildDir)
 $l_api_dir = [System.IO.Path]::GetFullPath($ApiDir)
 $l_install_dir = Join-Path $l_build_dir "install"
+$l_plug_dir = Join-Path $l_build_dir "master/Ninja_RelWithDebInfo/plug"
+$l_maya_dir = Join-Path $l_plug_dir "maya"
 $l_db_file = Join-Path $l_build_dir $DbName
 $l_destination = Join-Path $ShareRoot $TimeStamp
 
@@ -26,6 +28,7 @@ function Copy-ToTarget {
 
 $l_missing = @()
 if (-not (Test-Path -LiteralPath $l_install_dir -PathType Container)) { $l_missing += $l_install_dir }
+if (-not (Test-Path -LiteralPath $l_maya_dir -PathType Container)) { $l_missing += $l_maya_dir }
 if (-not (Test-Path -LiteralPath $l_db_file -PathType Leaf)) { $l_missing += $l_db_file }
 if (-not (Test-Path -LiteralPath $l_api_dir -PathType Container)) { $l_missing += $l_api_dir }
 if ($l_missing.Count -gt 0) {
@@ -38,7 +41,15 @@ if (-not (Test-Path -LiteralPath $l_destination -PathType Container)) {
   New-Item -ItemType Directory -Path $l_destination -Force | Out-Null
 }
 
-Copy-ToTarget -Source $l_install_dir -Destination $l_destination -Recurse
+$l_install_target = Join-Path $l_destination "install"
+New-Item -ItemType Directory -Path $l_install_target -Force | Out-Null
+foreach ($l_item in Get-ChildItem -LiteralPath $l_install_dir -Force) {
+  if ($l_item.Name -in @("maya", "plug")) { continue }
+  Copy-ToTarget -Source $l_item.FullName -Destination $l_install_target -Recurse
+}
+foreach ($l_item in Get-ChildItem -LiteralPath $l_plug_dir -Force) {
+  Copy-ToTarget -Source $l_item.FullName -Destination $l_install_target -Recurse
+}
 
 $l_db_target = Join-Path $l_destination $DbName
 Copy-ToTarget -Source $l_db_file -Destination $l_db_target
