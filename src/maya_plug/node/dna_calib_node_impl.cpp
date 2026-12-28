@@ -1,7 +1,14 @@
 #include "dna_calib_node_impl.h"
 
+#include <maya_plug/data/maya_display.h>
+
+#include <filesystem>
 #include <maya/MAngle.h>
+#include <maya/MFileIO.h>
+#include <maya/MFileObject.h>
 #include <maya/MFnDependencyNode.h>
+#include <maya/MFnReference.h>
+#include <maya/MItDependencyNodes.h>
 #include <pma/ScopedPtr.h>
 #include <riglogic/RigLogic.h>
 
@@ -10,6 +17,20 @@
 #endif
 namespace doodle::maya_plug {
 
+namespace {
+FSys::path owning_scene_path(const MFnDependencyNode& in_node) {
+  if (!in_node.isFromReferencedFile()) return FSys::path{MFileIO::currentFile().asWChar()};
+
+  const auto l_node = in_node.object();
+  for (MItDependencyNodes l_it{MFn::kReference}; !l_it.isDone(); l_it.next()) {
+    MStatus l_status{};
+    MFnReference l_ref{l_it.thisNode(), &l_status};
+    if (l_status && l_ref.containsNodeExactly(l_node)) return FSys::path{l_ref.fileName(true, true, false).asWChar()};
+  }
+  return {};
+}
+}
+
 MStatus dna_calib_node::impl_t::open_dna_file() {
   MFnDependencyNode l_fn_dep{self_->thisMObject()};
   MStatus l_status{};
@@ -17,12 +38,44 @@ MStatus dna_calib_node::impl_t::open_dna_file() {
   DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
   MString l_file_path_ms{};
   DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_file_path_plug.getValue(l_file_path_ms));
-  file_path_ = conv::to_s(l_file_path_ms);
+  MFileObject l_dna_file{};
+  l_dna_file.setResolveMethod(MFileObject::kStrict);
+  FSys::path l_path{};
+  if (l_file_path_ms.length() != 0 && l_dna_file.setRawFullName(l_file_path_ms)) {
+    l_path = l_dna_file.resolvedFullName().asWChar();
+  }
+  std::error_code l_ec{};
+  if (!l_path.is_absolute() || !FSys::is_regular_file(l_path, l_ec)) {
+    auto l_scene = owning_scene_path(l_fn_dep);
+    if (!l_scene.is_absolute()) {
+      display_error("节点 {} 找不到 DNA 文件 {}，无法确定所属场景路径", l_fn_dep.name(), l_file_path_ms);
+      return MS::kFailure;
+    }
 
-  if (file_path_.empty() || !FSys::exists(file_path_))
-    return display_error("dna文件不存在: {}", file_path_.generic_string()), MS::kFailure;
+    auto l_name = FSys::path{l_dna_file.expandedFullName().asWChar()}.filename();
+    if (l_name.empty()) l_name = FSys::path{l_file_path_ms.asWChar()}.filename();
+    const auto l_sibling = l_scene.parent_path() / l_name;
+    const auto l_rig_dna = l_scene.replace_extension(".dna");
+    if (!l_name.empty() && FSys::is_regular_file(l_sibling, l_ec)) {
+      l_path = l_sibling;
+    } else if (FSys::is_regular_file(l_rig_dna, l_ec)) {
+      l_path = l_rig_dna;
+    } else {
+      display_error(
+          "节点 {} 找不到 DNA 文件 {}，已检查 {} 和 {}", l_fn_dep.name(), l_file_path_ms,
+          conv::to_ms(l_sibling.generic_wstring()), conv::to_ms(l_rig_dna.generic_wstring())
+      );
+      return MS::kFailure;
+    }
+    display_warning(
+        "节点 {} 的 DNA 路径 {} 无效，改用 {}", l_fn_dep.name(), l_file_path_ms, conv::to_ms(l_path.generic_wstring())
+    );
+  }
+
+  file_path_ = l_path;
+  const auto l_resolved_path = conv::to_ms(file_path_.generic_wstring());
   dna_file_stream_ = dnac::makeScoped<dnac::FileStream>(
-      file_path_.generic_string().data(), dnac::FileStream::AccessMode::ReadWrite, dnac::FileStream::OpenMode::Binary
+      l_resolved_path.asUTF8(), dnac::FileStream::AccessMode::Read, dnac::FileStream::OpenMode::Binary
   );
   binary_stream_reader_ = dnac::makeScoped<dnac::BinaryStreamReader>(dna_file_stream_.get());
   binary_stream_reader_->read();
