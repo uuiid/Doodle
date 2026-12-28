@@ -2,6 +2,7 @@
 
 #include <doodle_core/metadata/department.h>
 #include <doodle_core/metadata/entity_type.h>
+#include <doodle_core/metadata/project.h>
 #include <doodle_core/metadata/project_status.h>
 #include <doodle_core/metadata/task_status.h>
 #include <doodle_core/metadata/task_type.h>
@@ -12,6 +13,9 @@
 #include "query_common.h"
 #include <algorithm>
 #include <array>
+#include <charconv>
+#include <cstdint>
+#include <limits>
 #include <set>
 #include <string>
 
@@ -19,6 +23,102 @@ namespace doodle::mcp {
 namespace {
 
 using json = nlohmann::json;
+
+struct create_project_arg {
+  static constexpr std::int32_t k_default_fps = 24;
+  static constexpr auto k_default_resolution = "1920x1080";
+  std::string name_{};
+  std::string code_{};
+  std::string description_{};
+  std::int32_t fps_{k_default_fps};
+  std::string resolution_{k_default_resolution};
+  std::string production_type_{};
+
+  static json input_schema() {
+    json l_properties = json::object();
+    l_properties["name"] = {{"type", "string"}, {"minLength", 1}, {"pattern", "\\S"}, {"description", "项目名称"}};
+    l_properties["code"] = {{"type", "string"}, {"description", "项目编号"}};
+    l_properties["description"] = {{"type", "string"}, {"description", "项目描述"}};
+    l_properties["fps"] = {
+        {"type", "integer"}, {"minimum", 1}, {"maximum", std::numeric_limits<std::int32_t>::max()},
+        {"default", k_default_fps}, {"description", "每秒帧数"}
+    };
+    l_properties["resolution"] = {
+        {"type", "string"}, {"pattern", "^[1-9][0-9]*x[1-9][0-9]*$"}, {"default", k_default_resolution},
+        {"description", "分辨率，格式为宽x高，例如 1920x1080"}
+    };
+    l_properties["production_type"] = {{"type", "string"}, {"description", "制作类型"}};
+    return make_input_schema(std::move(l_properties), {"name"});
+  }
+
+  friend void from_json(const json& in_json, create_project_arg& io_arg) {
+    io_arg.name_ = require_string(in_json, "name");
+    DOODLE_CHICK(io_arg.name_.find_first_not_of(" \t\r\n\f\v") != std::string::npos, "项目名称不能全为空白");
+    if (in_json.contains("code")) in_json.at("code").get_to(io_arg.code_);
+    if (in_json.contains("description")) in_json.at("description").get_to(io_arg.description_);
+    if (in_json.contains("production_type")) in_json.at("production_type").get_to(io_arg.production_type_);
+    if (in_json.contains("fps")) {
+      const auto& l_fps = in_json.at("fps");
+      DOODLE_CHICK(
+          l_fps.is_number_integer() && l_fps > 0 && l_fps <= std::numeric_limits<std::int32_t>::max(),
+          "fps 必须是正整数且在 32 位有符号整数范围内"
+      );
+      l_fps.get_to(io_arg.fps_);
+    }
+    if (in_json.contains("resolution")) {
+      io_arg.resolution_ = require_string(in_json, "resolution");
+      const auto* l_begin = io_arg.resolution_.data();
+      const auto* l_end   = l_begin + io_arg.resolution_.size();
+      std::int32_t l_width{}, l_height{};
+      const auto [l_sep, l_width_error] = std::from_chars(l_begin, l_end, l_width);
+      DOODLE_CHICK(
+          l_width_error == std::errc{} && l_width > 0 && *l_begin != '0' && l_sep != l_end && *l_sep == 'x',
+          "resolution 格式应为宽x高，例如 1920x1080"
+      );
+      const auto [l_pos, l_height_error] = std::from_chars(l_sep + 1, l_end, l_height);
+      DOODLE_CHICK(
+          l_height_error == std::errc{} && l_height > 0 && l_sep[1] != '0' && l_pos == l_end,
+          "resolution 格式应为宽x高，例如 1920x1080"
+      );
+    }
+  }
+};
+
+class create_project_tool final : public mcp_tool_template<create_project_tool> {
+ public:
+  create_project_tool()
+      : mcp_tool_template(
+            "create_project", "创建项目",
+            "创建 Open 状态的项目，返回新项目的 id 和基本信息。仅管理员、制片和项目经理可用，重复调用会重复创建。",
+            {.read_only_hint_ = false, .destructive_hint_ = false, .idempotent_hint_ = false}
+        ) {}
+
+  boost::asio::awaitable<json> call_impl(const mcp_user_t& in_user, const create_project_arg& in_arg) const;
+};
+
+boost::asio::awaitable<json> create_project_tool::call_impl(
+    const mcp_user_t& in_user, const create_project_arg& in_arg
+) const {
+  in_user.check_manager();
+  auto l_sql = get_sqlite_database();
+  project l_project{};
+  l_project.name_              = in_arg.name_;
+  l_project.code_              = in_arg.code_;
+  l_project.description_       = in_arg.description_;
+  l_project.fps_               = in_arg.fps_;
+  l_project.resolution_        = in_arg.resolution_;
+  l_project.production_type_   = in_arg.production_type_;
+  l_project.project_status_id_ = l_sql.get_project_status_open();
+  orm::sql_modify_statement_vector_t l_sqls{};
+  l_sqls.emplace_back(orm::insert(l_sql).into<project>().values(l_project));
+  co_await l_sql.run_sql(std::move(l_sqls));
+  co_return json{
+      {"id", l_project.uuid_id_}, {"name", l_project.name_}, {"code", l_project.code_},
+      {"description", l_project.description_}, {"fps", l_project.fps_}, {"resolution", l_project.resolution_},
+      {"production_type", l_project.production_type_}, {"status", "Open"},
+      {"project_status_id", l_project.project_status_id_}
+  };
+}
 
 struct list_projects_arg {
   static constexpr pagination_option k_page{};
@@ -274,6 +374,7 @@ json get_project_options_tool::call_impl(const mcp_user_t& in_user, const get_pr
 }
 
 void register_project_tools(tool_registry& io_registry) {
+  io_registry.add<create_project_tool>();
   io_registry.add<list_projects_tool>();
   io_registry.add<get_project_options_tool>();
 }

@@ -121,8 +121,8 @@ mcp_response_t server_discover(const mcp_request_t& in_request) {
   l_result["supportedVersions"] = json::array({std::string{k_protocol_version}});
   l_result["capabilities"]      = {{"tools", {{"listChanged", false}}}};
   l_result["instructions"] =
-      "Doodle 只读数据查询服务。所有工具只返回当前用户有权限查看的数据，参数中的 UUID 可从项目、任务、实体"
-      "等查询结果获得。";
+      "Doodle 提供权限范围内的数据查询和项目创建。参数中的 UUID 可从项目、任务、实体等查询结果获得。"
+      "create_project 会写入数据库，重复调用会重复创建。";
   return complete(in_request.id_, std::move(l_result));
 }
 
@@ -159,8 +159,9 @@ boost::asio::awaitable<mcp_response_t> call_tool(
   } catch (const doodle_error& in_error) {
     co_return tool_error(in_request.id_, in_error.what());
   } catch (const orm::sqlite_orm_exception& in_error) {
-    default_logger_raw()->error("MCP 工具 {} 数据库查询失败 {}", l_name, in_error.what());
+    default_logger_raw()->error("MCP 工具 {} 数据库操作失败 {}", l_name, in_error.what());
     if (in_error.code_status_() == status::not_found) co_return tool_error(in_request.id_, "未找到对应记录");
+    if (!l_tool->meta().annotations_.read_only_hint_) co_return tool_error(in_request.id_, "数据库写入失败");
     if (in_error.code_status_() == status::bad_request) co_return tool_error(in_request.id_, "查询参数不合法");
     co_return tool_error(in_request.id_, "查询失败");
   } catch (const json::exception& in_error) {

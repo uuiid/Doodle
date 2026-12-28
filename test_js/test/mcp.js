@@ -89,7 +89,7 @@ const review = randomUUID();
 const preview = randomUUID();
 const projectArgs = { project_id: project };
 const tools = [
-  'list_projects', 'get_project_options', 'get_current_user', 'search_person', 'search_project',
+  'create_project', 'list_projects', 'get_project_options', 'get_current_user', 'search_person', 'search_project',
   'list_tasks', 'list_my_tasks', 'list_overdue_tasks', 'get_project_task_summary', 'get_task_detail',
   'list_task_comments', 'list_recent_comments', 'list_entities', 'get_entity_detail',
 ];
@@ -210,6 +210,97 @@ const sdk = test.extend({
   client: async ({ baseURL }, use) => withClient(baseURL, token, use),
 });
 
+const creation = test.extend({
+  projectData: async ({ request }, use) => {
+    const code = randomUUID();
+    const name = `MCP 星河 ${code}`;
+    const filter = `name='${name}' OR code='${code}'`;
+    try {
+      await use({ name, code, filter });
+    } finally {
+      await sql(request, `DELETE FROM project WHERE ${filter}`);
+    }
+  },
+  asRole: async ({ request, baseURL }, use) => {
+    const id = randomUUID();
+    try {
+      await use(async (role, run) => {
+        await sql(request, `INSERT INTO person(uuid,first_name,email,active,role,password)
+          VALUES(${blob(id)},'MCP','${email(id)}',1,'${role}','${passwordHash}')`);
+        await withClient(baseURL, await login(request, id), run);
+      });
+    } finally {
+      await sql(request, `DELETE FROM person WHERE uuid=${blob(id)}`);
+    }
+  },
+});
+
+test.describe('MCP create_project', () => {
+  creation('管理员只传名称即可创建，返回默认值并能从列表读回', async ({ asRole, projectData }) => {
+    await asRole('admin', async client => {
+      const { name } = projectData;
+      const created = await call(client, 'create_project', { name });
+      const defaults = { name, code: '', description: '', fps: 24, resolution: '1920x1080', production_type: '', status: 'Open' };
+      expect(created).to.include(defaults);
+      expect(created.id).to.match(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i);
+      const page = await call(client, 'list_projects', { query: name });
+      expect(page.items).to.have.length(1);
+      expect(page.items[0]).to.include({ ...defaults, id: created.id });
+    });
+  });
+
+  for (const role of ['manager', 'producer']) {
+    creation(`${role} 可创建项目，保存指定字段和 Open 状态，不自动加入团队`, async ({ request, asRole, projectData }) => {
+      const { name, code } = projectData;
+      await asRole(role, async client => {
+        const args = { name, code, description: '创建测试', fps: 25, resolution: '3840x2160', production_type: 'short' };
+        const created = await call(client, 'create_project', args);
+        expect(created).to.include({ ...args, status: 'Open' });
+        const rows = await sql(request, `
+          SELECT lower(hex(p.uuid)) AS project_uuid, p.name, p.code, p.description, p.fps, p.resolution, p.production_type,
+                 lower(hex(s.uuid)) AS status_uuid, s.name AS status
+          FROM project p JOIN project_status s ON p.project_status_id=s.uuid WHERE p.code='${code}'`);
+        expect(rows).to.have.length(1);
+        expect({ ...rows[0], fps: Number(rows[0].fps) }).to.deep.equal({
+          ...args, project_uuid: created.id.replaceAll('-', ''), status_uuid: created.project_status_id.replaceAll('-', ''), status: 'Open',
+        });
+        expect((await call(client, 'list_projects', { query: code })).items).to.deep.equal([]);
+      });
+    });
+  }
+
+  for (const role of ['user', 'outsource', 'supervisor']) {
+    creation(`${role} 无权创建且不写入项目`, async ({ request, asRole, projectData }) => {
+      const { name, code, filter } = projectData;
+      await asRole(role, async client => {
+        const result = await client.callTool({ name: 'create_project', arguments: { name, code } });
+        expect(result.isError).to.equal(true);
+        expect(result.content[0].text).to.include('权限不足');
+        expect(result).not.to.have.property('structuredContent');
+        expect(await sql(request, `SELECT 1 FROM project WHERE ${filter}`)).to.deep.equal([]);
+      });
+    });
+  }
+
+  creation('拒绝缺失或非法参数、覆盖项目状态和未知字段，不产生写入', async ({ request, asRole, projectData }) => {
+    const { name, code, filter } = projectData;
+    await asRole('manager', async client => {
+      for (const args of [
+        {}, { name: '' }, { name: ' \t' }, { name: 123 }, { name, description: null }, { name, production_type: 1 },
+        { name, fps: 0 }, { name, fps: 23.5 }, { name, fps: 2147483648 }, { name, fps: '24' },
+        { name, resolution: '0x720' }, { name, resolution: '1280x' }, { name, resolution: '1280x720px' },
+        { name, resolution: '1280x2147483648' }, { name, project_status_id: randomUUID() }, { name, id: randomUUID() },
+      ]) {
+        const result = await client.callTool({ name: 'create_project', arguments: { code, ...args } });
+        expect(result.isError, JSON.stringify(args)).to.equal(true);
+        expect(result.content[0].text).not.to.be.empty;
+        expect(result).not.to.have.property('structuredContent');
+      }
+      expect(await sql(request, `SELECT 1 FROM project WHERE ${filter}`)).to.deep.equal([]);
+    });
+  });
+});
+
 test.describe('Doodle MCP', () => {
   test.beforeAll(async ({ request }) => {
     await seed(request);
@@ -273,7 +364,7 @@ test.describe('Doodle MCP', () => {
     expect(large.body.result.resultType).to.equal('complete');
   });
 
-  test('原始工具清单：只读、名称有序且分页 Schema 完整', async ({ request }) => {
+  test('原始工具清单：读写标记、名称有序且分页 Schema 完整', async ({ request }) => {
     const res = await post(request, message('tools/list'));
     expect(res.status, res.text).to.equal(200);
     const entries = res.body.result.tools;
@@ -281,7 +372,7 @@ test.describe('Doodle MCP', () => {
     expect(names).to.include.members(tools);
     expect(names).to.deep.equal([...new Set(names)].sort());
     for (const t of entries) {
-      expect(t.annotations.readOnlyHint, t.name).to.equal(true);
+      expect(t.annotations.readOnlyHint, t.name).to.equal(t.name !== 'create_project');
       expect(t.inputSchema).to.include({ type: 'object', additionalProperties: false });
       const props = t.inputSchema.properties;
       if (props.limit) {
@@ -304,6 +395,14 @@ test.describe('Doodle MCP', () => {
   sdk('官方 SDK listTools 校验返回结构', async ({ client }) => {
     const list = await client.listTools();
     expect(list.tools.map(t => t.name)).to.include.members(tools);
+    const create = list.tools.find(t => t.name === 'create_project');
+    expect(create.annotations).to.include({
+      readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false,
+    });
+    expect(create.inputSchema.required).to.deep.equal(['name']);
+    expect(create.inputSchema.properties).to.have.keys('name', 'code', 'description', 'fps', 'resolution', 'production_type');
+    expect(create.inputSchema.properties.fps).to.include({ type: 'integer', minimum: 1, default: 24 });
+    expect(create.inputSchema.properties.resolution.default).to.equal('1920x1080');
   });
 
   sdk('项目查询、按需选项及成员搜索', async ({ client }) => {

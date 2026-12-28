@@ -69,7 +69,7 @@ npx playwright show-report             # 打开上次的 HTML 报告
 | --- | --- |
 | `config.js` | 共享配置：URL / JWT / authHeader / 常量 / `filePart` 等工具 |
 | `helpers.js` | `readJson` / `readBuffer` / `expectError` / `waitFor` / `pngSignatureHex` |
-| `mcp.js` | `/api/ai/mcp`：官方 TypeScript SDK v2 连接、工具发现和 14 个只读工具；HTTP 错误、认证、分页及数据权限 |
+| `mcp.js` | `/api/ai/mcp`：官方 TypeScript SDK v2 连接、工具发现、14 个只读工具及 `create_project`；HTTP 错误、认证、分页及数据权限 |
 | `seedance2.js` | seedance2 子项目 / 剧集 / 实体 / 类别 / 任务（含 transfer_station、apipy_image 两个后端） |
 | `ai_gateway.js` | OpenAI Responses 推理网关 `/ai-gateway/v1/responses`：JWT/实体头校验、参数校验，以及 seedance2 后端 `deepseek-v4-1-flash-1214-261214`、kmt_image 后端 `gpt-6.3-astra` 的非流式/流式推理（真实调用上游并计费；其余后端未接入） |
 | `canvas.js` | seedance2 无限画布：画布 / 节点 / 连线 / 可见人员、鉴权、枚举与默认值 |
@@ -90,6 +90,8 @@ npx playwright show-report             # 打开上次的 HTML 报告
 | `casting.js` | `PUT /api/data/projects/{project_id}/entities/{entity_id}/casting`：重复提交同一批资产时 `entity_link` 不累积、标签/次数原地更新、后一个镜头接管资产时序列级 link 不被删掉重建、清空、404/500 与鉴权 |
 
 ### MCP（`mcp.js`）
+
+`create_project` 用例覆盖工具读写标记和参数 Schema、默认值、项目字段落库和 Open 状态、创建者可见性、角色权限及非法参数不写入。仅检查创建工具可用 `npm run test:mcp -- -g create_project`。
 
 使用 Node.js 20+，在 `test_js` 执行 `npm install`，将 `DOODLE_BASE_URL` 指向本地测试版服务（`--local` 和独立可写 `--dbPath`），再运行 `npm run test:mcp`。不要指向生产服务。无需真实用户 Cookie 或模型 API Key。
 

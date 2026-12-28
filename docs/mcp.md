@@ -1,8 +1,8 @@
-# Doodle MCP 只读查询接口
+# Doodle MCP 接口
 
 ## 概述
 
-Doodle 服务端在 `/api/ai/mcp` 提供 MCP 2026-07-28 Streamable HTTP 只读查询端点。实现为无状态：只支持 `POST`，统一返回 `application/json`，不实现 `initialize`、`Mcp-Session-Id`、SSE 流和更早协议版本。
+Doodle 服务端在 `/api/ai/mcp` 提供 MCP 2026-07-28 Streamable HTTP 端点，支持数据查询和创建项目。实现为无状态：只支持 `POST`，统一返回 `application/json`，不实现 `initialize`、`Mcp-Session-Id`、SSE 流和更早协议版本。
 
 生产服务和测试服务都在启动时创建同一套工具注册表。生产程序的 `--local` 模式不注册 MCP。IIS 现有 `web.config` 的 `^api/(.*)` 规则会把外部请求 `/api/ai/mcp` 转发到后端 `http://localhost:50025/api/ai/mcp`，不需要新增规则。
 
@@ -37,6 +37,18 @@ Doodle 服务端在 `/api/ai/mcp` 提供 MCP 2026-07-28 Streamable HTTP 只读�
 - `tools/call`
 
 `server/discover` 和 `tools/list` 的完整结果包含 `ttlMs: 0` 和 `cacheScope: "private"`，不跨用户共享缓存，客户端可立即重新获取。
+
+## 创建项目
+
+`create_project` 仅允许 `admin`、`producer`、`manager` 调用。`name` 必填且不能全为空白；可选字符串 `code`、`description`、`production_type` 默认为空，正整数 `fps` 默认 24，`resolution` 默认 `1920x1080`，宽高均为正整数。项目 UUID 和 `Open` 状态由服务端设置，不接受额外字段。
+
+```json
+{"name":"create_project","arguments":{"name":"星河","code":"XH","fps":25,"resolution":"3840x2160"}}
+```
+
+成功后 `structuredContent` 返回 `id`、`name`、`code`、`description`、`fps`、`resolution`、`production_type`、`status` 和 `project_status_id`。与 HTTP 创建接口一致，不自动添加项目成员。非管理员需要加入项目后才能通过 `list_projects` 查到它。
+
+这是非幂等的新增操作，重复请求可能创建同名项目。若响应丢失，先核实是否已创建，不要自动重试。
 
 ## 只读工具
 

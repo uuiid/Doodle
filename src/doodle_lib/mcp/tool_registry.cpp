@@ -6,7 +6,7 @@ namespace doodle::mcp {
 
 std::shared_ptr<tool_registry> create_tool_registry() {
   auto l_registry = std::make_shared<tool_registry>();
-  register_query_tools(*l_registry);
+  register_tools(*l_registry);
   return l_registry;
 }
 
