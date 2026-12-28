@@ -198,7 +198,9 @@ boost::asio::awaitable<bool> session_data::parse_body() {
     case boost::beast::http::verb::put:
     case boost::beast::http::verb::delete_:
     case boost::beast::http::verb::patch:
-      content_type_ = get_content_type(req_header_[boost::beast::http::field::content_type]);
+      content_type_ = callback_->use_raw_request_body()
+                          ? content_type::text_plain
+                          : get_content_type(req_header_[boost::beast::http::field::content_type]);
       switch (content_type_) {
         case content_type::text_plain:
         case content_type::application_json: {
@@ -210,11 +212,11 @@ boost::asio::awaitable<bool> session_data::parse_body() {
               [this](auto&& in_ptr) { return boost::beast::http::async_read(*stream_, buffer_, *in_ptr); },
               request_parser_
           );
-          const auto& l_str = std::get<string_request_parser_ptr>(request_parser_)->get().body();
+          auto& l_str = std::get<string_request_parser_ptr>(request_parser_)->get().body();
           if (content_type_ == content_type::application_json)
             body_ = l_str.empty() ? nlohmann::json{} : nlohmann::json::parse(l_str);
           else
-            body_ = l_str;
+            body_ = std::move(l_str);
           break;
         }
         case content_type::multipart_form_data:
@@ -273,7 +275,9 @@ FSys::path session_data::get_file() const {
   return {};
 }
 
-std::string session_data::get_string() const {
+std::string session_data::get_string() const { return raw_body(); }
+
+const std::string& session_data::raw_body() const {
   if (std::holds_alternative<std::string>(body_)) return std::get<std::string>(body_);
   throw_exception(http_request_error{boost::beast::http::status::bad_request, "body 不是字符串"});
 }

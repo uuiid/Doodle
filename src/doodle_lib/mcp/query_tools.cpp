@@ -200,6 +200,38 @@ struct list_entities_arg_t {
   }
 };
 
+auto authorized_entity_ids(const sqlite_database& in_sql, const mcp_user_t& in_user) {
+  using namespace orm;
+  DOODLE_CHICK_HTTP(!in_user.person_.studio_id_.is_nil(), forbidden, "未关联外包工作室");
+  return select(in_sql)
+      .columns(&outsource_studio_authorization::entity_id_)
+      .from<outsource_studio_authorization>()
+      .where(c(&outsource_studio_authorization::studio_id_) == in_user.person_.studio_id_);
+}
+
+auto visible_entity_filter(const sqlite_database& in_sql, const mcp_user_t& in_user) {
+  using namespace orm;
+  dynamic_column_operations l_filter{};
+  if (in_user.is_outsourcer())
+    l_filter.add_condition(c(&entity::uuid_id_).in(authorized_entity_ids(in_sql, in_user)));
+  return l_filter;
+}
+
+task load_visible_task(const sqlite_database& in_sql, const mcp_user_t& in_user, const uuid& in_task_id) {
+  using namespace orm;
+  auto l_where = visible_entity_filter(in_sql, in_user);
+  l_where.add_condition(c(&task::uuid_id_) == in_task_id);
+  l_where.add_condition(c(&entity::project_id_) == c(&task::project_id_));
+  auto l_task = select(in_sql)
+                    .columns(object<task>())
+                    .from<task>()
+                    .join<entity>(&task::entity_id_, &entity::uuid_id_)
+                    .where(l_where)()
+                    .to_single();
+  in_user.check_task_action_access(l_task);
+  return l_task;
+}
+
 json list_projects_impl(mcp_user_t& in_user) {
   auto l_sql = get_sqlite_database();
   using namespace orm;
@@ -213,6 +245,13 @@ json list_projects_impl(mcp_user_t& in_user) {
                     .from<project_person_link>()
                     .where(c(&project_person_link::person_id_) == in_user.person_.uuid_id_))
     );
+  }
+  if (in_user.is_outsourcer()) {
+    const auto l_projects = select(l_sql)
+                                .columns(&entity::project_id_)
+                                .from<entity>()
+                                .where(visible_entity_filter(l_sql, in_user));
+    l_where.add_condition(c(&project::uuid_id_).in(l_projects));
   }
 
   json l_items = json::array();
@@ -241,6 +280,7 @@ json list_projects_impl(mcp_user_t& in_user) {
 
 json get_project_options_impl(mcp_user_t& in_user, const get_project_options_arg_t& in_arg) {
   const auto l_project_id = in_arg.project_id_;
+  in_user.check_not_outsourcer();
   in_user.check_in_project(l_project_id);
   auto l_sql = get_sqlite_database();
   using namespace orm;
@@ -389,8 +429,9 @@ json list_tasks_impl(mcp_user_t& in_user, const list_tasks_arg_t& in_arg) {
   using namespace orm;
   l_sql.get_by_uuid<project>(l_project_id);
 
-  auto l_where = dynamic_column_operations{};
+  auto l_where = visible_entity_filter(l_sql, in_user);
   l_where.add_condition(c(&task::project_id_) == l_project_id);
+  l_where.add_condition(c(&entity::project_id_) == l_project_id);
   if (l_status_id) l_where.add_condition(c(&task::task_status_id_) == *l_status_id);
   if (l_task_type_id) l_where.add_condition(c(&task::task_type_id_) == *l_task_type_id);
   if (l_entity_id) l_where.add_condition(c(&task::entity_id_) == *l_entity_id);
@@ -488,8 +529,7 @@ json get_task_detail_impl(mcp_user_t& in_user, const get_task_detail_arg_t& in_a
   const auto l_task_id = in_arg.task_id_;
   auto l_sql           = get_sqlite_database();
   using namespace orm;
-  auto l_task = l_sql.get_by_uuid<task>(l_task_id);
-  in_user.check_task_action_access(l_task);
+  const auto l_task = load_visible_task(l_sql, in_user, l_task_id);
   const auto l_status = l_sql.get_by_uuid<task_status>(l_task.task_status_id_);
   const auto l_type   = l_sql.get_by_uuid<task_type>(l_task.task_type_id_);
   const auto l_entity = l_sql.get_by_uuid<entity>(l_task.entity_id_);
@@ -564,8 +604,7 @@ json list_task_comments_impl(mcp_user_t& in_user, const list_task_comments_arg_t
   const auto l_offset  = in_arg.offset_;
   auto l_sql           = get_sqlite_database();
   using namespace orm;
-  auto l_task = l_sql.get_by_uuid<task>(l_task_id);
-  in_user.check_task_action_access(l_task);
+  load_visible_task(l_sql, in_user, l_task_id);
 
   auto l_comments = select(l_sql)
                         .columns(object<comment>())
@@ -610,7 +649,7 @@ json list_task_comments_impl(mcp_user_t& in_user, const list_task_comments_arg_t
              )
              .from<preview_file>()
              .join<comment_preview_link>(&preview_file::uuid_id_, &comment_preview_link::preview_file_id_)
-             .where(c(&comment_preview_link::comment_id_).in(l_comment_ids))()) {
+             .where(c(&comment_preview_link::comment_id_).in(l_comment_ids) && c(&preview_file::task_id_) == l_task_id)()) {
       l_previews[l_comment_id].push_back(
           json{{"id", l_preview_id},
                {"revision", l_revision},
@@ -663,19 +702,11 @@ json list_entities_impl(mcp_user_t& in_user, const list_entities_arg_t& in_arg) 
   using namespace orm;
   l_sql.get_by_uuid<project>(l_project_id);
 
-  auto l_where = dynamic_column_operations{};
+  auto l_where = visible_entity_filter(l_sql, in_user);
   l_where.add_condition(c(&entity::project_id_) == l_project_id);
   if (l_entity_type_id) l_where.add_condition(c(&entity::entity_type_id_) == *l_entity_type_id);
   if (l_source_id) l_where.add_condition(c(&entity::source_id_) == *l_source_id);
   if (l_parent_id) l_where.add_condition(c(&entity::parent_id_) == *l_parent_id);
-  if (in_user.is_outsourcer())
-    l_where.add_condition(
-        c(&entity::uuid_id_)
-            .in(select(l_sql)
-                    .columns(&outsource_studio_authorization::entity_id_)
-                    .from<outsource_studio_authorization>()
-                    .where(c(&outsource_studio_authorization::studio_id_) == in_user.person_.studio_id_))
-    );
 
   std::vector<std::pair<uuid, json>> l_rows{};
   for (auto&& [l_entity, l_type_name, l_type_short_name] :
@@ -741,8 +772,7 @@ json pagination_properties(std::size_t in_default_limit, std::size_t in_max_limi
 }
 
 void add_pagination_properties(json& io_properties, std::size_t in_default_limit, std::size_t in_max_limit) {
-  for (auto& [l_key, l_value] : pagination_properties(in_default_limit, in_max_limit).items())
-    io_properties[l_key] = std::move(l_value);
+  io_properties.update(pagination_properties(in_default_limit, in_max_limit));
 }
 
 json make_input_schema(json in_properties, std::vector<std::string> in_required = {}) {

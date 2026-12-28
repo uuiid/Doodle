@@ -2,186 +2,160 @@
 
 #include <doodle_core/exception/exception.h>
 
-#include <doodle_lib/core/global_function.h>
 #include <doodle_lib/core/http/http_body.h>
 #include <doodle_lib/core/http/http_session_data.h>
-#include <doodle_lib/http_method/http_jwt_fun.h>
 #include <doodle_lib/http_method/kitsu.h>
 #include <doodle_lib/mcp/mcp_server.h>
-#include <doodle_lib/mcp/mcp_types.h>
 
-#include <boost/algorithm/string/case_conv.hpp>
+#include <boost/algorithm/string/predicate.hpp>
+#include <boost/algorithm/string/trim.hpp>
 #include <boost/url.hpp>
 
-#include <jwt-cpp/traits/nlohmann-json/traits.h>
-
-#include <algorithm>
-#include <charconv>
-#include <cstdint>
-#include <nlohmann/json.hpp>
-#include <optional>
 #include <string>
 #include <string_view>
 
 namespace doodle::http {
 namespace {
 
-constexpr std::size_t k_max_mcp_body_bytes{1024 * 1024};
+using boost::beast::http::field;
+using boost::beast::http::status;
+using boost::beast::http::verb;
+using mcp::mcp_error_code;
 
-std::string host_only(std::string_view in_value) {
-  auto l_value = in_value;
-  if (const auto l_scheme = l_value.find("://"); l_scheme != std::string_view::npos)
-    l_value.remove_prefix(l_scheme + 3);
-  if (const auto l_slash = l_value.find('/'); l_slash != std::string_view::npos) l_value = l_value.substr(0, l_slash);
-  if (!l_value.empty() && l_value.front() == '[') {
-    const auto l_end = l_value.find(']');
-    return l_end == std::string_view::npos ? std::string{} : std::string{l_value.substr(0, l_end + 1)};
-  }
-  if (const auto l_colon = l_value.rfind(':'); l_colon != std::string_view::npos)
-    l_value = l_value.substr(0, l_colon);
-  return boost::algorithm::to_lower_copy(std::string{l_value});
-}
+constexpr auto k_methods = "POST, OPTIONS";
 
-bool is_origin_allowed(const session_data_ptr& in_handle, std::string_view in_origin) {
-  auto l_origin = boost::urls::parse_uri(in_origin);
-  if (!l_origin) return false;
+bool is_origin_allowed(std::string_view in_origin) {
+  const auto l_origin = boost::urls::parse_uri(in_origin);
+  if (!l_origin || !l_origin->has_authority() || l_origin->has_userinfo() || !l_origin->encoded_path().empty() ||
+      l_origin->has_query() || l_origin->has_fragment())
+    return false;
   if (l_origin->scheme() != "http" && l_origin->scheme() != "https") return false;
-  const std::string l_origin_host = boost::algorithm::to_lower_copy(std::string{l_origin->host()});
-  if (l_origin_host.empty()) return false;
-  if (l_origin_host == "localhost" || l_origin_host == "127.0.0.1" || l_origin_host == "::1" ||
-      l_origin_host == "[::1]")
-    return true;
-  const std::string l_request_host{
-      in_handle->req_header_[boost::beast::http::field::host]
-  };
-  if (!l_request_host.empty() && host_only(l_request_host) == l_origin_host) return true;
-  const std::string l_config_host = host_only(g_kitsu_ctx().domain_name_);
-  return !l_config_host.empty() && l_config_host == l_origin_host;
+  const auto l_host = l_origin->encoded_host();
+  if (boost::iequals(l_host, "localhost") || l_host == "127.0.0.1" || l_host == "[::1]") return true;
+  const auto& l_ctx = g_kitsu_ctx();
+  return !l_ctx.domain_name_.empty() && boost::iequals(l_origin->scheme(), l_ctx.domain_protocol_) &&
+         boost::iequals(l_origin->encoded_authority(), l_ctx.domain_name_);
 }
 
-std::optional<std::uint64_t> parse_content_length(std::string_view in_value) {
-  if (in_value.empty()) return std::nullopt;
-  std::uint64_t l_value{};
-  const auto [l_ptr, l_ec] = std::from_chars(in_value.data(), in_value.data() + in_value.size(), l_value);
-  if (l_ec != std::errc{} || l_ptr != in_value.data() + in_value.size()) return std::nullopt;
-  return l_value;
+http_body_ptr with_mcp_headers(http_body_ptr in_body) {
+  in_body->set_header(field::access_control_allow_methods, k_methods);
+  in_body->set_header(
+      field::access_control_allow_headers, "Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Method, Mcp-Name"
+  );
+  in_body->set_header(field::vary, "Origin");
+  in_body->set_header(field::cache_control, "no-store");
+  return in_body;
 }
 
-http_body_ptr make_mcp_body(boost::beast::http::status in_status, nlohmann::json in_body) {
+http_body_ptr make_mcp_body(status in_status, nlohmann::json in_body) {
   auto l_body = std::make_unique<http_body_json_t>(std::move(in_body), in_status);
   l_body->set_keep_status();
-  return l_body;
+  return with_mcp_headers(std::move(l_body));
 }
 
-http_body_ptr make_mcp_empty_body(boost::beast::http::status in_status) {
+http_body_ptr make_mcp_empty_body(status in_status) {
   auto l_body = std::make_unique<http_body_empty_t>(in_status);
   l_body->set_mine_type("");
-  return l_body;
+  return with_mcp_headers(std::move(l_body));
 }
 
-}  // namespace
+http_body_ptr header_error(status in_status) {
+  if (in_status == status::unauthorized) {
+    auto l_body = make_mcp_body(in_status, mcp::make_mcp_error(nullptr, mcp_error_code::unauthorized, "Unauthorized"));
+    l_body->set_header(field::www_authenticate, "Bearer");
+    return l_body;
+  }
+  if (in_status == status::forbidden)
+    return make_mcp_body(in_status, mcp::make_mcp_error(nullptr, mcp_error_code::invalid_request, "Origin not allowed"));
+  if (in_status == status::unsupported_media_type)
+    return make_mcp_body(
+        in_status, mcp::make_mcp_error(nullptr, mcp_error_code::invalid_request, "Content-Type must be application/json")
+    );
+  if (in_status == status::method_not_allowed) {
+    auto l_body = make_mcp_body(
+        in_status, mcp::make_mcp_error(nullptr, mcp_error_code::invalid_request, "Method not allowed")
+    );
+    l_body->set_header(field::allow, k_methods);
+    return l_body;
+  }
+  return make_mcp_body(
+      status::internal_server_error, mcp::make_mcp_error(nullptr, mcp_error_code::internal_error, "Internal error")
+  );
+}
+
+}
 
 void mcp_endpoint::parse_header(const session_data_ptr& in_handle) {
-  if (in_handle->method() != boost::beast::http::verb::post) return;
-  const std::string l_auth{in_handle->req_header_[boost::beast::http::field::authorization]};
-  if (!l_auth.starts_with("Bearer ")) return;
-  const std::string l_jwt = l_auth.substr(7);
-  if (l_jwt.empty()) return;
+  const auto& l_headers = in_handle->req_header_;
+  in_handle->set_access_control_allow_origin("");
   try {
-    auto& l_ctx       = g_kitsu_ctx();
-    auto l_verifier   = jwt::verify().allow_algorithm(jwt::algorithm::hs256{l_ctx.secret_});
-    auto l_decoded    = jwt::decode(l_jwt);
-    l_verifier.verify(l_decoded);
-    load_person(from_uuid_str(l_decoded.get_subject()));
-  } catch (const std::exception&) {
-    person_ = base_type::http_jwt_t{};
+    if (const auto l_origin = l_headers.find(field::origin); l_origin != l_headers.end()) {
+      if (l_headers.count(field::origin) != 1 || !is_origin_allowed(l_origin->value())) {
+        header_status_ = status::forbidden;
+        return;
+      }
+      in_handle->set_access_control_allow_origin(std::string{l_origin->value()});
+    }
+    if (in_handle->method() != verb::post) return;
+    const auto l_type = l_headers[field::content_type];
+    const auto l_mime = boost::trim_copy(std::string{l_type.substr(0, l_type.find(';'))});
+    if (l_headers.count(field::content_type) != 1 || !boost::iequals(l_mime, "application/json")) {
+      header_status_ = status::unsupported_media_type;
+      return;
+    }
+    const auto l_auth = l_headers[field::authorization];
+    if (l_headers.count(field::authorization) != 1 || !l_auth.starts_with("Bearer ") || l_auth.size() == 7) {
+      header_status_ = status::unauthorized;
+      return;
+    }
+    load_access_token(std::string{l_auth.substr(7)});
+  } catch (const http_request_error& in_error) {
+    if (in_error.code_status_() == status::unauthorized) {
+      header_status_ = status::unauthorized;
+      return;
+    }
+    in_handle->logger_->error("MCP 请求认证异常: {}", in_error.what());
+    header_status_ = status::internal_server_error;
+  } catch (const std::exception& in_error) {
+    in_handle->logger_->error("MCP 请求认证异常: {}", in_error.what());
+    header_status_ = status::internal_server_error;
   }
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, post) {
-  const std::string l_origin{in_handle->req_header_[boost::beast::http::field::origin]};
-  if (!l_origin.empty()) {
-    if (!is_origin_allowed(in_handle, l_origin)) {
-      in_handle->set_access_control_allow_origin("");
-      co_return make_mcp_body(
-          boost::beast::http::status::forbidden,
-          mcp::make_mcp_error(nullptr, -32600, "Origin not allowed")
-      );
-    }
-    in_handle->set_access_control_allow_origin(l_origin);
-  }
-
-  const std::string l_content_type{in_handle->req_header_[boost::beast::http::field::content_type]};
-  if (!boost::algorithm::to_lower_copy(l_content_type).starts_with("application/json"))
+  if (header_status_ != status::ok) co_return header_error(header_status_);
+  auto l_request = nlohmann::json::parse(in_handle->raw_body(), nullptr, false);
+  if (l_request.is_discarded())
     co_return make_mcp_body(
-        boost::beast::http::status::unsupported_media_type,
-        mcp::make_mcp_error(nullptr, -32600, "Content-Type must be application/json")
+        status::bad_request, mcp::make_mcp_error(nullptr, mcp_error_code::parse_error, "Parse error")
     );
 
-  if (auto l_length = parse_content_length(in_handle->req_header_[boost::beast::http::field::content_length]);
-      l_length && *l_length > k_max_mcp_body_bytes)
-    co_return make_mcp_body(
-        boost::beast::http::status::payload_too_large,
-        mcp::make_mcp_error(nullptr, -32600, "Request body too large")
-    );
-
-  if (person_.person_.uuid_id_.is_nil()) {
-    auto l_body = make_mcp_body(
-        boost::beast::http::status::unauthorized, mcp::make_mcp_error(nullptr, -32001, "Unauthorized")
-    );
-    l_body->set_header(boost::beast::http::field::www_authenticate, "Bearer");
-    co_return l_body;
-  }
-
-  nlohmann::json l_request{};
-  try {
-    l_request = in_handle->get_json();
-  } catch (const std::exception&) {
-    co_return make_mcp_body(
-        boost::beast::http::status::bad_request,
-        mcp::make_mcp_error(nullptr, -32700, "Parse error")
-    );
-  }
-  if (l_request.dump().size() > k_max_mcp_body_bytes)
-    co_return make_mcp_body(
-        boost::beast::http::status::payload_too_large,
-        mcp::make_mcp_error(nullptr, -32600, "Request body too large")
-    );
-
+  const auto l_header = [&in_handle](std::string_view in_name) {
+    const auto& l_fields = in_handle->req_header_;
+    return l_fields.count(in_name) == 1 ? std::string{l_fields[in_name]} : std::string{};
+  };
   mcp::mcp_request_headers_t l_headers{};
-  l_headers.protocol_version_ = std::string{in_handle->req_header_["MCP-Protocol-Version"]};
-  l_headers.method_           = std::string{in_handle->req_header_["Mcp-Method"]};
-  l_headers.name_             = std::string{in_handle->req_header_["Mcp-Name"]};
+  l_headers.protocol_version_ = l_header("MCP-Protocol-Version");
+  l_headers.method_           = l_header("Mcp-Method");
+  l_headers.name_             = l_header("Mcp-Name");
   auto l_response = mcp::handle_mcp_request(l_request, l_headers, person_);
   if (!l_response.has_body_) co_return make_mcp_empty_body(l_response.status_);
   co_return make_mcp_body(l_response.status_, std::move(l_response.body_));
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, options) {
-  const std::string l_origin{in_handle->req_header_[boost::beast::http::field::origin]};
-  if (!l_origin.empty() && is_origin_allowed(in_handle, l_origin))
-    in_handle->set_access_control_allow_origin(l_origin);
-  auto l_body = make_mcp_empty_body(boost::beast::http::status::no_content);
-  l_body->set_header(boost::beast::http::field::allow, "POST, OPTIONS");
+  if (header_status_ != status::ok) co_return header_error(header_status_);
+  auto l_body = make_mcp_empty_body(status::no_content);
+  l_body->set_header(field::allow, k_methods);
   co_return l_body;
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, get) {
-  auto l_body = make_mcp_body(
-      boost::beast::http::status::method_not_allowed,
-      mcp::make_mcp_error(nullptr, -32600, "Method not allowed")
-  );
-  l_body->set_header(boost::beast::http::field::allow, "POST, OPTIONS");
-  co_return l_body;
+  co_return header_error(header_status_ == status::ok ? status::method_not_allowed : header_status_);
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(mcp_endpoint, delete_) {
-  auto l_body = make_mcp_body(
-      boost::beast::http::status::method_not_allowed,
-      mcp::make_mcp_error(nullptr, -32600, "Method not allowed")
-  );
-  l_body->set_header(boost::beast::http::field::allow, "POST, OPTIONS");
-  co_return l_body;
+  co_return header_error(header_status_ == status::ok ? status::method_not_allowed : header_status_);
 }
 
-}  // namespace doodle::http
+}

@@ -5,7 +5,7 @@
 namespace doodle::mcp {
 
 nlohmann::json make_mcp_error(
-    const nlohmann::json& in_id, std::int32_t in_code, std::string in_message, nlohmann::json in_data = nullptr
+    const nlohmann::json& in_id, mcp_error_code in_code, std::string in_message, nlohmann::json in_data = nullptr
 );
 
 nlohmann::json make_mcp_response(const nlohmann::json& in_id, nlohmann::json in_result);

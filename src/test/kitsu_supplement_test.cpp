@@ -12,6 +12,7 @@
 #include <doodle_lib/exe_warp/maya_exe.h>
 #include <doodle_lib/exe_warp/ue_exe.h>
 #include <doodle_lib/http_client/ai_client_factory.h>
+#include <doodle_lib/mcp/tool_registry.h>
 #include <doodle_lib/sqlite_orm/sqlite_database.h>
 
 #include <boost/dll.hpp>
@@ -67,6 +68,7 @@ bool kitsu_supplement_test_main::init() {
 
   cv::setNumThreads(::GetActiveProcessorCount(0));
 
+  l_set.mcp_tool_registry_ = mcp::create_tool_registry();
   auto l_route_ptr = http::create_test_route();
 
   if (arg_["selftest"]) return true;

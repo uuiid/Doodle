@@ -192,15 +192,18 @@ void http_body_base_t::set_response_header(
   auto l_time = chrono::floor<chrono::seconds>(chrono::system_clock::now());
   in_res.set(boost::beast::http::field::server, BOOST_BEAST_VERSION_STRING);
   if (!in_mine_type.empty()) in_res.set(boost::beast::http::field::content_type, in_mine_type);
-  in_res.set(boost::beast::http::field::access_control_allow_origin, in_access_control_allow_origin);
+  if (!in_access_control_allow_origin.empty())
+    in_res.set(boost::beast::http::field::access_control_allow_origin, in_access_control_allow_origin);
   in_res.set(boost::beast::http::field::access_control_allow_credentials, "true");
-  in_res.set(boost::beast::http::field::access_control_allow_methods, "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-  in_res.set(
-      boost::beast::http::field::access_control_allow_headers,
-      "Authorization, Origin, X-Requested-With, Content-Type, Accept, MCP-Protocol-Version, Mcp-Method, Mcp-Name"
-  );
+  if (in_res.find(boost::beast::http::field::access_control_allow_methods) == in_res.end())
+    in_res.set(boost::beast::http::field::access_control_allow_methods, "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  if (in_res.find(boost::beast::http::field::access_control_allow_headers) == in_res.end())
+    in_res.set(
+        boost::beast::http::field::access_control_allow_headers,
+        "Authorization, Origin, X-Requested-With, Content-Type, Accept"
+    );
   in_res.set(boost::beast::http::field::date, fmt::format("{:%a, %d %b %Y %T} GMT", l_time));
-  in_res.set(boost::beast::http::field::vary, "Cookie");
+  if (in_res.find(boost::beast::http::field::vary) == in_res.end()) in_res.set(boost::beast::http::field::vary, "Cookie");
   if (in_timeout != doodle_config::g_timeout)
     in_res.set(
         boost::beast::http::field::keep_alive,

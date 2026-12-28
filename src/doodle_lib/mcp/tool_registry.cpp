@@ -1,6 +1,14 @@
 #include "tool_registry.h"
 
+#include <doodle_lib/mcp/query_tools.h>
+
 namespace doodle::mcp {
+
+std::shared_ptr<tool_registry> create_tool_registry() {
+  auto l_registry = std::make_shared<tool_registry>();
+  register_query_tools(*l_registry);
+  return l_registry;
+}
 
 mcp_tool* tool_registry::find(std::string_view in_name) const {
   auto l_it = tools_.find(std::string{in_name});

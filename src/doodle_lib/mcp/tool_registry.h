@@ -30,4 +30,6 @@ class tool_registry {
   std::map<std::string, std::shared_ptr<mcp_tool>> tools_{};
 };
 
+DOODLELIB_API std::shared_ptr<tool_registry> create_tool_registry();
+
 }  // namespace doodle::mcp

@@ -102,20 +102,25 @@ void http_jwt_fun::parse_header(const session_data_ptr& in_handle) {
   )
     l_jwt = (*l_it2)->value;
   if (l_jwt.empty()) throw_exception(http_request_error{boost::beast::http::status::unauthorized, "请先登录"});
-  // std::string l_l_jwt_str{l_jwt};
+  load_access_token(std::string{l_jwt});
+}
 
-  auto& l_ctx       = g_kitsu_ctx();
-
-  auto verifier     = jwt::verify().allow_algorithm(jwt::algorithm::hs256{l_ctx.secret_});
-  auto l_jwt_decode = jwt::decode(l_jwt);
+void http_jwt_fun::load_access_token(const std::string& in_token) {
+  auto l_verifier = jwt::verify().allow_algorithm(jwt::algorithm::hs256{g_kitsu_ctx().secret_});
+  uuid l_uuid{};
   try {
-    verifier.verify(l_jwt_decode);
-  } catch (const std::system_error& e) {
-    throw_exception(
-        http_request_error{boost::beast::http::status::unauthorized, fmt::format("cookie 验证错误 {}", e.what())}
-    );
+    const auto l_decoded = jwt::decode(in_token);
+    l_verifier.verify(l_decoded);
+    l_uuid = from_uuid_str(l_decoded.get_subject());
+  } catch (const std::system_error& in_error) {
+    throw_exception(http_request_error{boost::beast::http::status::unauthorized, "cookie 验证错误 {}", in_error.what()});
+  } catch (const std::runtime_error&) {
+    throw_exception(http_request_error{boost::beast::http::status::unauthorized, "登录令牌验证失败"});
+  } catch (const std::logic_error&) {
+    throw_exception(http_request_error{boost::beast::http::status::unauthorized, "登录令牌格式错误"});
+  } catch (const std::bad_cast&) {
+    throw_exception(http_request_error{boost::beast::http::status::unauthorized, "登录令牌字段类型错误"});
   }
-  auto l_uuid = from_uuid_str(l_jwt_decode.get_subject());
   load_person(l_uuid);
 }
 

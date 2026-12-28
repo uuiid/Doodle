@@ -11,13 +11,15 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 
 namespace doodle::mcp {
 namespace {
+
+using boost::beast::http::status;
 
 std::string mcp_server_version() {
   const auto& l_version = doodle::version::build_info::get().version_str;
@@ -31,7 +33,7 @@ void attach_server_info(nlohmann::json& in_result) {
 }
 
 mcp_response_t make_error_response(
-    boost::beast::http::status in_status, const nlohmann::json& in_id, std::int32_t in_code, std::string in_message,
+    status in_status, const nlohmann::json& in_id, mcp_error_code in_code, std::string in_message,
     nlohmann::json in_data = nullptr
 ) {
   return mcp_response_t{
@@ -50,33 +52,27 @@ mcp_response_t make_tool_error_response(const nlohmann::json& in_id, std::string
   return mcp_response_t{boost::beast::http::status::ok, make_mcp_response(in_id, std::move(l_result)), true};
 }
 
-std::optional<std::string> decode_mcp_header_value(std::string_view in_value) {
-  constexpr std::string_view l_prefix{"=?base64?"};
-  constexpr std::string_view l_suffix{"?="};
-  const bool l_has_prefix = in_value.starts_with(l_prefix);
-  const bool l_has_suffix = in_value.ends_with(l_suffix);
-  if (!l_has_prefix && !l_has_suffix) return std::string{in_value};
-  if (!l_has_prefix || !l_has_suffix || in_value.size() < l_prefix.size() + l_suffix.size()) return std::nullopt;
-  const std::string l_payload{
-      in_value.substr(l_prefix.size(), in_value.size() - l_prefix.size() - l_suffix.size())
-  };
-  auto l_decoded = base64_decode(l_payload);
-  if (l_decoded.empty() && !l_payload.empty()) return std::nullopt;
-  return l_decoded;
+bool matches_mcp_name(const std::string& in_header, const std::string& in_name) {
+  if (in_header.empty()) return false;
+  if (in_header.starts_with("=?base64?") && in_header.ends_with("?="))
+    return in_header == fmt::format("=?base64?{}?=", base64_encode(in_name));
+  return in_header == in_name && std::ranges::all_of(in_header, [](unsigned char in_char) {
+    return (in_char >= 0x20 && in_char <= 0x7e) || in_char == '\t';
+  });
 }
 
 }  // namespace
 
 nlohmann::json make_mcp_error(
-    const nlohmann::json& in_id, std::int32_t in_code, std::string in_message, nlohmann::json in_data
+    const nlohmann::json& in_id, mcp_error_code in_code, std::string in_message, nlohmann::json in_data
 ) {
   nlohmann::json l_error = nlohmann::json::object();
-  l_error["code"]        = in_code;
+  l_error["code"]        = static_cast<std::int32_t>(in_code);
   l_error["message"]     = std::move(in_message);
   if (!in_data.is_null()) l_error["data"] = std::move(in_data);
   nlohmann::json l_response = nlohmann::json::object();
   l_response["jsonrpc"]     = "2.0";
-  l_response["id"]          = in_id;
+  if (in_id.is_string() || in_id.is_number_integer()) l_response["id"] = in_id;
   l_response["error"]       = std::move(l_error);
   return l_response;
 }
@@ -91,82 +87,47 @@ nlohmann::json make_mcp_response(const nlohmann::json& in_id, nlohmann::json in_
 
 mcp_response_t handle_mcp_request(
     const nlohmann::json& in_body, const mcp_request_headers_t& in_headers, mcp_user_t& in_person
-) {
-  const nlohmann::json l_null_id = nullptr;
+) try {
   if (!in_body.is_object())
     return make_error_response(
-        boost::beast::http::status::bad_request, l_null_id, -32600, "Request must be a JSON object"
+        status::bad_request, nullptr, mcp_error_code::invalid_request, "Request must be a JSON object"
     );
 
   const bool l_is_notification = !in_body.contains("id");
-  const nlohmann::json l_id    = l_is_notification ? l_null_id : in_body.at("id");
-  if (!l_is_notification && !(l_id.is_string() || l_id.is_number() || l_id.is_null()))
-    return make_error_response(boost::beast::http::status::bad_request, l_null_id, -32600, "Invalid JSON-RPC id");
+  const nlohmann::json l_no_id = nullptr;
+  const auto& l_id = l_is_notification ? l_no_id : in_body.at("id");
+  if (!l_is_notification && !l_id.is_string() && !l_id.is_number_integer())
+    return make_error_response(status::bad_request, nullptr, mcp_error_code::invalid_request, "Invalid JSON-RPC id");
 
-  if (!in_body.contains("jsonrpc") || !in_body.at("jsonrpc").is_string() ||
-      in_body.at("jsonrpc").get<std::string>() != "2.0")
-    return make_error_response(
-        boost::beast::http::status::bad_request, l_id, -32600, "Invalid JSON-RPC version"
-    );
+  if (!in_body.contains("jsonrpc") || in_body.at("jsonrpc") != "2.0" || in_body.contains("result") ||
+      in_body.contains("error"))
+    return make_error_response(status::bad_request, l_id, mcp_error_code::invalid_request, "Invalid JSON-RPC request");
 
   if (!in_body.contains("method") || !in_body.at("method").is_string() ||
-      in_body.at("method").get<std::string>().empty())
-    return make_error_response(boost::beast::http::status::bad_request, l_id, -32600, "Invalid JSON-RPC method");
+      in_body.at("method").get_ref<const std::string&>().empty())
+    return make_error_response(status::bad_request, l_id, mcp_error_code::invalid_request, "Invalid JSON-RPC method");
 
-  const std::string l_method = in_body.at("method").get<std::string>();
-  nlohmann::json l_params    = nlohmann::json::object();
-  if (in_body.contains("params")) {
-    if (!in_body.at("params").is_object())
-      return make_error_response(
-          boost::beast::http::status::bad_request, l_id, -32600, "params must be a JSON object"
-      );
-    l_params = in_body.at("params");
-  }
-
-  if (in_headers.protocol_version_.empty())
-    return make_error_response(
-        boost::beast::http::status::bad_request, l_id, -32020, "Missing MCP-Protocol-Version header"
-    );
-  if (in_headers.protocol_version_ != k_protocol_version)
-    return make_error_response(
-        boost::beast::http::status::bad_request, l_id, -32022, "Unsupported protocol version",
-        nlohmann::json{
-            {"supported", nlohmann::json::array({std::string{k_protocol_version}})},
-            {"requested", in_headers.protocol_version_},
-        }
-    );
-
-  if (in_headers.method_.empty() || in_headers.method_ != l_method)
-    return make_error_response(
-        boost::beast::http::status::bad_request, l_id, -32020,
-        fmt::format("Header mismatch: Mcp-Method '{}' does not match body method '{}'", in_headers.method_, l_method)
-    );
-
+  const auto& l_method = in_body.at("method").get_ref<const std::string&>();
+  if (!in_body.contains("params") || !in_body.at("params").is_object())
+    return make_error_response(status::bad_request, l_id, mcp_error_code::invalid_params, "params must be an object");
+  const auto& l_params = in_body.at("params");
   if (!l_params.contains("_meta") || !l_params.at("_meta").is_object())
     return make_error_response(
-        boost::beast::http::status::bad_request, l_id, -32600,
+        status::bad_request, l_id, mcp_error_code::invalid_params,
         "Missing required _meta fields in params"
     );
   const auto& l_meta = l_params.at("_meta");
   if (!l_meta.contains("io.modelcontextprotocol/protocolVersion") ||
-      !l_meta.at("io.modelcontextprotocol/protocolVersion").is_string())
+      !l_meta.at("io.modelcontextprotocol/protocolVersion").is_string() ||
+      l_meta.at("io.modelcontextprotocol/protocolVersion") == "")
     return make_error_response(
-        boost::beast::http::status::bad_request, l_id, -32600,
+        status::bad_request, l_id, mcp_error_code::invalid_params,
         "Missing required _meta.io.modelcontextprotocol/protocolVersion"
-    );
-  const std::string l_meta_version = l_meta.at("io.modelcontextprotocol/protocolVersion").get<std::string>();
-  if (l_meta_version != in_headers.protocol_version_)
-    return make_error_response(
-        boost::beast::http::status::bad_request, l_id, -32020,
-        fmt::format(
-            "Header mismatch: MCP-Protocol-Version '{}' does not match _meta '{}'", in_headers.protocol_version_,
-            l_meta_version
-        )
     );
   if (!l_meta.contains("io.modelcontextprotocol/clientCapabilities") ||
       !l_meta.at("io.modelcontextprotocol/clientCapabilities").is_object())
     return make_error_response(
-        boost::beast::http::status::bad_request, l_id, -32600,
+        status::bad_request, l_id, mcp_error_code::invalid_params,
         "Missing required _meta.io.modelcontextprotocol/clientCapabilities"
     );
 
@@ -175,26 +136,35 @@ mcp_response_t handle_mcp_request(
     if (!l_params.contains("name") || !l_params.at("name").is_string() ||
         l_params.at("name").get<std::string>().empty())
       return make_error_response(
-          boost::beast::http::status::bad_request, l_id, -32602, "Invalid params: missing tool name"
+          status::bad_request, l_id, mcp_error_code::invalid_params, "Invalid params: missing tool name"
       );
-    l_tool_name                 = l_params.at("name").get<std::string>();
-    auto l_decoded_header_name = decode_mcp_header_value(in_headers.name_);
-    if (!l_decoded_header_name)
+    l_tool_name = l_params.at("name").get<std::string>();
+    if (l_params.contains("arguments") && !l_params.at("arguments").is_object())
       return make_error_response(
-          boost::beast::http::status::bad_request, l_id, -32020, "Header mismatch: invalid Mcp-Name encoding"
-      );
-    if (in_headers.name_.empty())
-      return make_error_response(
-          boost::beast::http::status::bad_request, l_id, -32020, "Missing Mcp-Name header"
-      );
-    if (*l_decoded_header_name != l_tool_name)
-      return make_error_response(
-          boost::beast::http::status::bad_request, l_id, -32020,
-          fmt::format(
-              "Header mismatch: Mcp-Name '{}' does not match body value '{}'", *l_decoded_header_name, l_tool_name
-          )
+          status::bad_request, l_id, mcp_error_code::invalid_params, "arguments must be a JSON object"
       );
   }
+
+  if (in_headers.protocol_version_ != l_meta.at("io.modelcontextprotocol/protocolVersion").get_ref<const std::string&>())
+    return make_error_response(
+        status::bad_request, l_id, mcp_error_code::header_mismatch, "Missing or mismatched MCP-Protocol-Version"
+    );
+  if (in_headers.method_ != l_method)
+    return make_error_response(
+        status::bad_request, l_id, mcp_error_code::header_mismatch, "Missing or mismatched Mcp-Method"
+    );
+  if (l_method == "tools/call" && !matches_mcp_name(in_headers.name_, l_tool_name))
+    return make_error_response(
+        status::bad_request, l_id, mcp_error_code::header_mismatch, "Missing or mismatched Mcp-Name"
+    );
+  if (in_headers.protocol_version_ != k_protocol_version)
+    return make_error_response(
+        status::bad_request, l_id, mcp_error_code::unsupported_protocol_version, "Unsupported protocol version",
+        nlohmann::json{
+            {"supported", nlohmann::json::array({std::string{k_protocol_version}})},
+            {"requested", in_headers.protocol_version_},
+        }
+    );
 
   if (l_is_notification) return mcp_response_t{boost::beast::http::status::accepted, nlohmann::json{}, false};
 
@@ -216,7 +186,7 @@ mcp_response_t handle_mcp_request(
     const auto& l_registry = core_set::get_set().mcp_tool_registry_;
     if (!l_registry)
       return make_error_response(
-          boost::beast::http::status::internal_server_error, l_id, -32603, "MCP 工具注册表未初始化"
+          status::internal_server_error, l_id, mcp_error_code::internal_error, "MCP 工具注册表未初始化"
       );
     nlohmann::json l_result = nlohmann::json::object();
     l_result["resultType"]  = "complete";
@@ -231,28 +201,17 @@ mcp_response_t handle_mcp_request(
     const auto& l_registry = core_set::get_set().mcp_tool_registry_;
     if (!l_registry)
       return make_error_response(
-          boost::beast::http::status::internal_server_error, l_id, -32603, "MCP 工具注册表未初始化"
+          status::internal_server_error, l_id, mcp_error_code::internal_error, "MCP 工具注册表未初始化"
       );
     auto* l_tool           = l_registry->find(l_tool_name);
     default_logger_raw()->info("MCP 工具调用 user={} tool={}", in_person.person_.email_, l_tool_name);
     if (l_tool == nullptr)
-      return mcp_response_t{
-          boost::beast::http::status::ok,
-          make_mcp_error(l_id, -32602, fmt::format("Unknown tool: {}", l_tool_name)), true
-      };
+      return make_error_response(
+          status::bad_request, l_id, mcp_error_code::invalid_params, fmt::format("Unknown tool: {}", l_tool_name)
+      );
 
-    nlohmann::json l_args = nlohmann::json::object();
-    if (l_params.contains("arguments")) {
-      const auto& l_raw_args = l_params.at("arguments");
-      if (l_raw_args.is_object())
-        l_args = l_raw_args;
-      else if (!l_raw_args.is_null())
-        return mcp_response_t{
-            boost::beast::http::status::ok,
-            make_mcp_error(l_id, -32602, "arguments must be a JSON object"), true
-        };
-    }
-
+    const auto l_empty_args = nlohmann::json::object();
+    const auto& l_args = l_params.contains("arguments") ? l_params.at("arguments") : l_empty_args;
     try {
       nlohmann::json l_structured = l_tool->call(in_person, l_args);
       nlohmann::json l_result     = nlohmann::json::object();
@@ -282,14 +241,18 @@ mcp_response_t handle_mcp_request(
           log_loc(), spdlog::level::err, "MCP 工具 {} 参数解析失败 {}", l_tool_name, e.what()
       );
       return make_tool_error_response(l_id, "参数格式错误");
-    } catch (const std::exception& e) {
-      default_logger_raw()->log(log_loc(), spdlog::level::err, "MCP 工具 {} 执行失败 {}", l_tool_name, e.what());
-      return make_tool_error_response(l_id, "查询失败");
     }
   }
 
   return make_error_response(
-      boost::beast::http::status::not_found, l_id, -32601, fmt::format("Method not found: {}", l_method)
+      status::not_found, l_id, mcp_error_code::method_not_found, fmt::format("Method not found: {}", l_method)
+  );
+} catch (const std::exception& in_error) {
+  default_logger_raw()->error("MCP 请求处理异常: {}", in_error.what());
+  const auto l_id = in_body.find("id");
+  return make_error_response(
+      status::internal_server_error, l_id == in_body.end() ? nlohmann::json(nullptr) : *l_id,
+      mcp_error_code::internal_error, "Internal error"
   );
 }
 

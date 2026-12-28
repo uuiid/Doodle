@@ -77,6 +77,7 @@ class DOODLELIB_API http_jwt_fun : public http_function {
 
  protected:
   http_jwt_t person_{};
+  void load_access_token(const std::string& in_token);
 
   /// 按 uuid 加载人员(含部门链接与冻结检查), 会话鉴权与签名 URL 鉴权共用。
   /// 未注册或已冻结会抛 401。

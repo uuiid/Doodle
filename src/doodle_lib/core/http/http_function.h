@@ -264,6 +264,7 @@ class DOODLELIB_API http_function {
  public:
   virtual ~http_function();
   [[nodiscard]] virtual bool has_websocket() const;
+  [[nodiscard]] virtual bool use_raw_request_body() const { return false; }
   boost::asio::awaitable<http_body_ptr> callback(session_data_ptr in_handle);
 
   virtual boost::asio::awaitable<http_body_ptr> other_callback(session_data_ptr in_handle);
