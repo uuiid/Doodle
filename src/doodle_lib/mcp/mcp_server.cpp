@@ -233,7 +233,7 @@ mcp_response_t handle_mcp_request(
       return make_error_response(
           boost::beast::http::status::internal_server_error, l_id, -32603, "MCP 工具注册表未初始化"
       );
-    const auto* l_tool     = l_registry->find(l_tool_name);
+    auto* l_tool           = l_registry->find(l_tool_name);
     default_logger_raw()->info("MCP 工具调用 user={} tool={}", in_person.person_.email_, l_tool_name);
     if (l_tool == nullptr)
       return mcp_response_t{
@@ -254,7 +254,7 @@ mcp_response_t handle_mcp_request(
     }
 
     try {
-      nlohmann::json l_structured = l_tool->handler_(in_person, l_args);
+      nlohmann::json l_structured = l_tool->call(in_person, l_args);
       nlohmann::json l_result     = nlohmann::json::object();
       l_result["resultType"]      = "complete";
       l_result["content"]         = nlohmann::json::array(

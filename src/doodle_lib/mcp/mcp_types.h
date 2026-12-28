@@ -29,28 +29,6 @@ struct mcp_tool_annotations_t {
   }
 };
 
-using mcp_tool_handler_t = std::function<nlohmann::json(mcp_user_t&, const nlohmann::json&)>;
-
-struct mcp_tool_definition_t {
-  std::string name_{};
-  std::string title_{};
-  std::string description_{};
-  nlohmann::json input_schema_{nlohmann::json::object()};
-  nlohmann::json output_schema_{};
-  mcp_tool_annotations_t annotations_{};
-  mcp_tool_handler_t handler_{};
-
-  friend void to_json(nlohmann::json& in_json, const mcp_tool_definition_t& in_tool) {
-    in_json = nlohmann::json::object();
-    in_json["name"] = in_tool.name_;
-    if (!in_tool.title_.empty()) in_json["title"] = in_tool.title_;
-    if (!in_tool.description_.empty()) in_json["description"] = in_tool.description_;
-    in_json["inputSchema"] = in_tool.input_schema_;
-    if (!in_tool.output_schema_.is_null()) in_json["outputSchema"] = in_tool.output_schema_;
-    in_json["annotations"] = in_tool.annotations_;
-  }
-};
-
 struct mcp_request_headers_t {
   std::string protocol_version_{};
   std::string method_{};

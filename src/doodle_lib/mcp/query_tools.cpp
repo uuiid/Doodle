@@ -103,9 +103,104 @@ std::size_t pagination_value(
   return static_cast<std::size_t>(l_value);
 }
 
-json list_projects_impl(mcp_user_t& in_user, const json& in_args) {
-  require_args_object(in_args);
-  check_allowed_keys(in_args, {});
+struct get_project_options_arg_t {
+  uuid project_id_{};
+
+  friend void from_json(const json& in_json, get_project_options_arg_t& out_arg) {
+    require_args_object(in_json);
+    check_allowed_keys(in_json, {"project_id"});
+    out_arg.project_id_ = require_uuid(in_json, "project_id");
+  }
+};
+
+struct search_project_arg_t {
+  uuid project_id_{};
+  std::string query_{};
+  std::size_t limit_{10};
+  std::size_t offset_{0};
+
+  friend void from_json(const json& in_json, search_project_arg_t& out_arg) {
+    require_args_object(in_json);
+    check_allowed_keys(in_json, {"project_id", "query", "limit", "offset"});
+    out_arg.project_id_ = require_uuid(in_json, "project_id");
+    out_arg.query_      = require_string(in_json, "query");
+    out_arg.limit_      = pagination_value(in_json, "limit", 10, 1, 50);
+    out_arg.offset_     = pagination_value(in_json, "offset", 0, 0, 1'000'000);
+  }
+};
+
+struct list_tasks_arg_t {
+  uuid project_id_{};
+  std::optional<uuid> status_id_{};
+  std::optional<uuid> assignee_id_{};
+  std::optional<uuid> department_id_{};
+  std::optional<uuid> task_type_id_{};
+  std::optional<uuid> entity_id_{};
+  std::size_t limit_{20};
+  std::size_t offset_{0};
+
+  friend void from_json(const json& in_json, list_tasks_arg_t& out_arg) {
+    require_args_object(in_json);
+    check_allowed_keys(
+        in_json,
+        {"project_id", "status_id", "assignee_id", "department_id", "task_type_id", "entity_id", "limit", "offset"}
+    );
+    out_arg.project_id_     = require_uuid(in_json, "project_id");
+    out_arg.status_id_     = optional_uuid(in_json, "status_id");
+    out_arg.assignee_id_   = optional_uuid(in_json, "assignee_id");
+    out_arg.department_id_ = optional_uuid(in_json, "department_id");
+    out_arg.task_type_id_  = optional_uuid(in_json, "task_type_id");
+    out_arg.entity_id_     = optional_uuid(in_json, "entity_id");
+    out_arg.limit_         = pagination_value(in_json, "limit", 20, 1, 100);
+    out_arg.offset_        = pagination_value(in_json, "offset", 0, 0, 1'000'000);
+  }
+};
+
+struct get_task_detail_arg_t {
+  uuid task_id_{};
+
+  friend void from_json(const json& in_json, get_task_detail_arg_t& out_arg) {
+    require_args_object(in_json);
+    check_allowed_keys(in_json, {"task_id"});
+    out_arg.task_id_ = require_uuid(in_json, "task_id");
+  }
+};
+
+struct list_task_comments_arg_t {
+  uuid task_id_{};
+  std::size_t limit_{20};
+  std::size_t offset_{0};
+
+  friend void from_json(const json& in_json, list_task_comments_arg_t& out_arg) {
+    require_args_object(in_json);
+    check_allowed_keys(in_json, {"task_id", "limit", "offset"});
+    out_arg.task_id_ = require_uuid(in_json, "task_id");
+    out_arg.limit_   = pagination_value(in_json, "limit", 20, 1, 100);
+    out_arg.offset_  = pagination_value(in_json, "offset", 0, 0, 1'000'000);
+  }
+};
+
+struct list_entities_arg_t {
+  uuid project_id_{};
+  std::optional<uuid> entity_type_id_{};
+  std::optional<uuid> source_id_{};
+  std::optional<uuid> parent_id_{};
+  std::size_t limit_{20};
+  std::size_t offset_{0};
+
+  friend void from_json(const json& in_json, list_entities_arg_t& out_arg) {
+    require_args_object(in_json);
+    check_allowed_keys(in_json, {"project_id", "entity_type_id", "source_id", "parent_id", "limit", "offset"});
+    out_arg.project_id_     = require_uuid(in_json, "project_id");
+    out_arg.entity_type_id_ = optional_uuid(in_json, "entity_type_id");
+    out_arg.source_id_      = optional_uuid(in_json, "source_id");
+    out_arg.parent_id_      = optional_uuid(in_json, "parent_id");
+    out_arg.limit_          = pagination_value(in_json, "limit", 20, 1, 100);
+    out_arg.offset_         = pagination_value(in_json, "offset", 0, 0, 1'000'000);
+  }
+};
+
+json list_projects_impl(mcp_user_t& in_user) {
   auto l_sql = get_sqlite_database();
   using namespace orm;
 
@@ -144,10 +239,8 @@ json list_projects_impl(mcp_user_t& in_user, const json& in_args) {
   return json{{"items", std::move(l_items)}};
 }
 
-json get_project_options_impl(mcp_user_t& in_user, const json& in_args) {
-  require_args_object(in_args);
-  check_allowed_keys(in_args, {"project_id"});
-  const auto l_project_id = require_uuid(in_args, "project_id");
+json get_project_options_impl(mcp_user_t& in_user, const get_project_options_arg_t& in_arg) {
+  const auto l_project_id = in_arg.project_id_;
   in_user.check_in_project(l_project_id);
   auto l_sql = get_sqlite_database();
   using namespace orm;
@@ -236,13 +329,11 @@ json get_project_options_impl(mcp_user_t& in_user, const json& in_args) {
   };
 }
 
-json search_project_impl(mcp_user_t& in_user, const json& in_args) {
-  require_args_object(in_args);
-  check_allowed_keys(in_args, {"project_id", "query", "limit", "offset"});
-  const auto l_project_id = require_uuid(in_args, "project_id");
-  const auto l_query      = require_string(in_args, "query");
-  const auto l_limit      = pagination_value(in_args, "limit", 10, 1, 50);
-  const auto l_offset     = pagination_value(in_args, "offset", 0, 0, 1'000'000);
+json search_project_impl(mcp_user_t& in_user, const search_project_arg_t& in_arg) {
+  const auto l_project_id = in_arg.project_id_;
+  const auto l_query      = in_arg.query_;
+  const auto l_limit      = in_arg.limit_;
+  const auto l_offset     = in_arg.offset_;
   in_user.check_not_outsourcer();
   in_user.check_in_project(l_project_id);
   auto l_sql = get_sqlite_database();
@@ -284,20 +375,15 @@ json search_project_impl(mcp_user_t& in_user, const json& in_args) {
   };
 }
 
-json list_tasks_impl(mcp_user_t& in_user, const json& in_args) {
-  require_args_object(in_args);
-  check_allowed_keys(
-      in_args,
-      {"project_id", "status_id", "assignee_id", "department_id", "task_type_id", "entity_id", "limit", "offset"}
-  );
-  const auto l_project_id    = require_uuid(in_args, "project_id");
-  const auto l_status_id     = optional_uuid(in_args, "status_id");
-  const auto l_assignee_id   = optional_uuid(in_args, "assignee_id");
-  const auto l_department_id = optional_uuid(in_args, "department_id");
-  const auto l_task_type_id  = optional_uuid(in_args, "task_type_id");
-  const auto l_entity_id     = optional_uuid(in_args, "entity_id");
-  const auto l_limit         = pagination_value(in_args, "limit", 20, 1, 100);
-  const auto l_offset        = pagination_value(in_args, "offset", 0, 0, 1'000'000);
+json list_tasks_impl(mcp_user_t& in_user, const list_tasks_arg_t& in_arg) {
+  const auto l_project_id    = in_arg.project_id_;
+  const auto l_status_id     = in_arg.status_id_;
+  const auto l_assignee_id   = in_arg.assignee_id_;
+  const auto l_department_id = in_arg.department_id_;
+  const auto l_task_type_id  = in_arg.task_type_id_;
+  const auto l_entity_id     = in_arg.entity_id_;
+  const auto l_limit         = in_arg.limit_;
+  const auto l_offset        = in_arg.offset_;
   in_user.check_in_project(l_project_id);
   auto l_sql = get_sqlite_database();
   using namespace orm;
@@ -398,10 +484,8 @@ json list_tasks_impl(mcp_user_t& in_user, const json& in_args) {
   };
 }
 
-json get_task_detail_impl(mcp_user_t& in_user, const json& in_args) {
-  require_args_object(in_args);
-  check_allowed_keys(in_args, {"task_id"});
-  const auto l_task_id = require_uuid(in_args, "task_id");
+json get_task_detail_impl(mcp_user_t& in_user, const get_task_detail_arg_t& in_arg) {
+  const auto l_task_id = in_arg.task_id_;
   auto l_sql           = get_sqlite_database();
   using namespace orm;
   auto l_task = l_sql.get_by_uuid<task>(l_task_id);
@@ -474,12 +558,10 @@ json get_task_detail_impl(mcp_user_t& in_user, const json& in_args) {
   };
 }
 
-json list_task_comments_impl(mcp_user_t& in_user, const json& in_args) {
-  require_args_object(in_args);
-  check_allowed_keys(in_args, {"task_id", "limit", "offset"});
-  const auto l_task_id = require_uuid(in_args, "task_id");
-  const auto l_limit   = pagination_value(in_args, "limit", 20, 1, 100);
-  const auto l_offset  = pagination_value(in_args, "offset", 0, 0, 1'000'000);
+json list_task_comments_impl(mcp_user_t& in_user, const list_task_comments_arg_t& in_arg) {
+  const auto l_task_id = in_arg.task_id_;
+  const auto l_limit   = in_arg.limit_;
+  const auto l_offset  = in_arg.offset_;
   auto l_sql           = get_sqlite_database();
   using namespace orm;
   auto l_task = l_sql.get_by_uuid<task>(l_task_id);
@@ -569,15 +651,13 @@ json list_task_comments_impl(mcp_user_t& in_user, const json& in_args) {
   };
 }
 
-json list_entities_impl(mcp_user_t& in_user, const json& in_args) {
-  require_args_object(in_args);
-  check_allowed_keys(in_args, {"project_id", "entity_type_id", "source_id", "parent_id", "limit", "offset"});
-  const auto l_project_id      = require_uuid(in_args, "project_id");
-  const auto l_entity_type_id  = optional_uuid(in_args, "entity_type_id");
-  const auto l_source_id       = optional_uuid(in_args, "source_id");
-  const auto l_parent_id       = optional_uuid(in_args, "parent_id");
-  const auto l_limit           = pagination_value(in_args, "limit", 20, 1, 100);
-  const auto l_offset          = pagination_value(in_args, "offset", 0, 0, 1'000'000);
+json list_entities_impl(mcp_user_t& in_user, const list_entities_arg_t& in_arg) {
+  const auto l_project_id     = in_arg.project_id_;
+  const auto l_entity_type_id = in_arg.entity_type_id_;
+  const auto l_source_id      = in_arg.source_id_;
+  const auto l_parent_id      = in_arg.parent_id_;
+  const auto l_limit          = in_arg.limit_;
+  const auto l_offset         = in_arg.offset_;
   in_user.check_in_project(l_project_id);
   auto l_sql = get_sqlite_database();
   using namespace orm;
@@ -674,101 +754,168 @@ json make_input_schema(json in_properties, std::vector<std::string> in_required 
   return l_schema;
 }
 
+json get_project_options_input_schema() {
+  json l_properties          = json::object();
+  l_properties["project_id"] = uuid_property("项目 UUID，可从 list_projects 获取");
+  return make_input_schema(std::move(l_properties), {"project_id"});
+}
+
+json search_project_input_schema() {
+  json l_properties          = json::object();
+  l_properties["project_id"] = uuid_property("项目 UUID");
+  l_properties["query"]      = json{{"type", "string"}, {"description", "全文搜索关键词"}};
+  add_pagination_properties(l_properties, 10, 50);
+  return make_input_schema(std::move(l_properties), {"project_id", "query"});
+}
+
+json list_tasks_input_schema() {
+  json l_properties             = json::object();
+  l_properties["project_id"]    = uuid_property("项目 UUID");
+  l_properties["status_id"]     = uuid_property("可选，任务状态 UUID，可从 get_project_options 获取");
+  l_properties["assignee_id"]   = uuid_property("可选，负责人 UUID，可从 get_project_options 的 members 获取");
+  l_properties["department_id"] = uuid_property("可选，部门 UUID，按任务类型所属部门过滤");
+  l_properties["task_type_id"]  = uuid_property("可选，任务类型 UUID");
+  l_properties["entity_id"]     = uuid_property("可选，实体 UUID");
+  add_pagination_properties(l_properties, 20, 100);
+  return make_input_schema(std::move(l_properties), {"project_id"});
+}
+
+json get_task_detail_input_schema() {
+  json l_properties       = json::object();
+  l_properties["task_id"] = uuid_property("任务 UUID");
+  return make_input_schema(std::move(l_properties), {"task_id"});
+}
+
+json list_task_comments_input_schema() {
+  json l_properties       = json::object();
+  l_properties["task_id"] = uuid_property("任务 UUID");
+  add_pagination_properties(l_properties, 20, 100);
+  return make_input_schema(std::move(l_properties), {"task_id"});
+}
+
+json list_entities_input_schema() {
+  json l_properties              = json::object();
+  l_properties["project_id"]     = uuid_property("项目 UUID");
+  l_properties["entity_type_id"] = uuid_property("可选，实体类型 UUID，可从 get_project_options 的 asset_types 获取");
+  l_properties["source_id"]      = uuid_property("可选，来源 UUID（如镜头所属剧集）");
+  l_properties["parent_id"]      = uuid_property("可选，父级实体 UUID");
+  add_pagination_properties(l_properties, 20, 100);
+  return make_input_schema(std::move(l_properties), {"project_id"});
+}
+
+class list_projects_tool : public mcp_tool_template<list_projects_tool> {
+ public:
+  using base_type = mcp_tool_template<list_projects_tool>;
+  list_projects_tool()
+      : base_type(mcp_tool_meta_t{
+            .name_         = "list_projects",
+            .title_        = "列出项目",
+            .description_  = "列出当前登录用户可访问的 Doodle 项目摘要。",
+            .input_schema_ = make_input_schema(json::object()),
+        }) {}
+  json call_impl(mcp_user_t& in_user) { return list_projects_impl(in_user); }
+};
+
+class get_project_options_tool : public mcp_tool_template<get_project_options_tool> {
+ public:
+  using base_type = mcp_tool_template<get_project_options_tool>;
+  get_project_options_tool()
+      : base_type(mcp_tool_meta_t{
+            .name_         = "get_project_options",
+            .title_        = "获取项目筛选选项",
+            .description_  = "获取指定项目的任务状态、任务类型、资产类型和项目成员列表，用于构造其他查询工具的参数。",
+            .input_schema_ = get_project_options_input_schema(),
+        }) {}
+  json call_impl(mcp_user_t& in_user, const get_project_options_arg_t& in_arg) {
+    return get_project_options_impl(in_user, in_arg);
+  }
+};
+
+class search_project_tool : public mcp_tool_template<search_project_tool> {
+ public:
+  using base_type = mcp_tool_template<search_project_tool>;
+  search_project_tool()
+      : base_type(mcp_tool_meta_t{
+            .name_         = "search_project",
+            .title_        = "搜索项目实体",
+            .description_  = "在指定项目内按关键词搜索实体（资产、镜头等），返回命中的实体摘要。",
+            .input_schema_ = search_project_input_schema(),
+        }) {}
+  json call_impl(mcp_user_t& in_user, const search_project_arg_t& in_arg) {
+    return search_project_impl(in_user, in_arg);
+  }
+};
+
+class list_tasks_tool : public mcp_tool_template<list_tasks_tool> {
+ public:
+  using base_type = mcp_tool_template<list_tasks_tool>;
+  list_tasks_tool()
+      : base_type(mcp_tool_meta_t{
+            .name_         = "list_tasks",
+            .title_        = "列出项目任务",
+            .description_  = "按项目及可选条件过滤任务列表，返回紧凑的任务摘要和分页信息。",
+            .input_schema_ = list_tasks_input_schema(),
+        }) {}
+  json call_impl(mcp_user_t& in_user, const list_tasks_arg_t& in_arg) {
+    return list_tasks_impl(in_user, in_arg);
+  }
+};
+
+class get_task_detail_tool : public mcp_tool_template<get_task_detail_tool> {
+ public:
+  using base_type = mcp_tool_template<get_task_detail_tool>;
+  get_task_detail_tool()
+      : base_type(mcp_tool_meta_t{
+            .name_         = "get_task_detail",
+            .title_        = "获取任务详情",
+            .description_  = "获取指定任务的详情，包括状态、类型、所属实体、负责人、评论数和预览文件数。",
+            .input_schema_ = get_task_detail_input_schema(),
+        }) {}
+  json call_impl(mcp_user_t& in_user, const get_task_detail_arg_t& in_arg) {
+    return get_task_detail_impl(in_user, in_arg);
+  }
+};
+
+class list_task_comments_tool : public mcp_tool_template<list_task_comments_tool> {
+ public:
+  using base_type = mcp_tool_template<list_task_comments_tool>;
+  list_task_comments_tool()
+      : base_type(mcp_tool_meta_t{
+            .name_         = "list_task_comments",
+            .title_        = "列出任务评论",
+            .description_  = "按创建时间倒序列出指定任务的评论，包含作者和关联预览文件摘要。",
+            .input_schema_ = list_task_comments_input_schema(),
+        }) {}
+  json call_impl(mcp_user_t& in_user, const list_task_comments_arg_t& in_arg) {
+    return list_task_comments_impl(in_user, in_arg);
+  }
+};
+
+class list_entities_tool : public mcp_tool_template<list_entities_tool> {
+ public:
+  using base_type = mcp_tool_template<list_entities_tool>;
+  list_entities_tool()
+      : base_type(mcp_tool_meta_t{
+            .name_         = "list_entities",
+            .title_        = "列出项目实体",
+            .description_  = "列出指定项目中的镜头、资产、角色等实体摘要，可按实体类型、来源或父级过滤。",
+            .input_schema_ = list_entities_input_schema(),
+        }) {}
+  json call_impl(mcp_user_t& in_user, const list_entities_arg_t& in_arg) {
+    return list_entities_impl(in_user, in_arg);
+  }
+};
+
 }  // namespace
 
 void register_query_tools(tool_registry& io_registry) {
-  io_registry.add(mcp_tool_definition_t{
-      .name_        = "list_projects",
-      .title_       = "列出项目",
-      .description_ = "列出当前登录用户可访问的 Doodle 项目摘要。",
-      .input_schema_ = make_input_schema(json::object()),
-      .handler_      = list_projects_impl,
-  });
-
-  {
-    json l_properties = json::object();
-    l_properties["project_id"] = uuid_property("项目 UUID，可从 list_projects 获取");
-    io_registry.add(mcp_tool_definition_t{
-        .name_        = "get_project_options",
-        .title_       = "获取项目筛选选项",
-        .description_ = "获取指定项目的任务状态、任务类型、资产类型和项目成员列表，用于构造其他查询工具的参数。",
-        .input_schema_ = make_input_schema(std::move(l_properties), {"project_id"}),
-        .handler_      = get_project_options_impl,
-    });
-  }
-
-  {
-    json l_properties = json::object();
-    l_properties["project_id"] = uuid_property("项目 UUID");
-    l_properties["query"] = json{{"type", "string"}, {"description", "全文搜索关键词"}};
-    add_pagination_properties(l_properties, 10, 50);
-    io_registry.add(mcp_tool_definition_t{
-        .name_        = "search_project",
-        .title_       = "搜索项目实体",
-        .description_ = "在指定项目内按关键词搜索实体（资产、镜头等），返回命中的实体摘要。",
-        .input_schema_ = make_input_schema(std::move(l_properties), {"project_id", "query"}),
-        .handler_      = search_project_impl,
-    });
-  }
-
-  {
-    json l_properties = json::object();
-    l_properties["project_id"]    = uuid_property("项目 UUID");
-    l_properties["status_id"]     = uuid_property("可选，任务状态 UUID，可从 get_project_options 获取");
-    l_properties["assignee_id"]   = uuid_property("可选，负责人 UUID，可从 get_project_options 的 members 获取");
-    l_properties["department_id"] = uuid_property("可选，部门 UUID，按任务类型所属部门过滤");
-    l_properties["task_type_id"]  = uuid_property("可选，任务类型 UUID");
-    l_properties["entity_id"]     = uuid_property("可选，实体 UUID");
-    add_pagination_properties(l_properties, 20, 100);
-    io_registry.add(mcp_tool_definition_t{
-        .name_        = "list_tasks",
-        .title_       = "列出项目任务",
-        .description_ = "按项目及可选条件过滤任务列表，返回紧凑的任务摘要和分页信息。",
-        .input_schema_ = make_input_schema(std::move(l_properties), {"project_id"}),
-        .handler_      = list_tasks_impl,
-    });
-  }
-
-  {
-    json l_properties = json::object();
-    l_properties["task_id"] = uuid_property("任务 UUID");
-    io_registry.add(mcp_tool_definition_t{
-        .name_        = "get_task_detail",
-        .title_       = "获取任务详情",
-        .description_ = "获取指定任务的详情，包括状态、类型、所属实体、负责人、评论数和预览文件数。",
-        .input_schema_ = make_input_schema(std::move(l_properties), {"task_id"}),
-        .handler_      = get_task_detail_impl,
-    });
-  }
-
-  {
-    json l_properties = json::object();
-    l_properties["task_id"] = uuid_property("任务 UUID");
-    add_pagination_properties(l_properties, 20, 100);
-    io_registry.add(mcp_tool_definition_t{
-        .name_        = "list_task_comments",
-        .title_       = "列出任务评论",
-        .description_ = "按创建时间倒序列出指定任务的评论，包含作者和关联预览文件摘要。",
-        .input_schema_ = make_input_schema(std::move(l_properties), {"task_id"}),
-        .handler_      = list_task_comments_impl,
-    });
-  }
-
-  {
-    json l_properties = json::object();
-    l_properties["project_id"]     = uuid_property("项目 UUID");
-    l_properties["entity_type_id"] = uuid_property("可选，实体类型 UUID，可从 get_project_options 的 asset_types 获取");
-    l_properties["source_id"]      = uuid_property("可选，来源 UUID（如镜头所属剧集）");
-    l_properties["parent_id"]      = uuid_property("可选，父级实体 UUID");
-    add_pagination_properties(l_properties, 20, 100);
-    io_registry.add(mcp_tool_definition_t{
-        .name_        = "list_entities",
-        .title_       = "列出项目实体",
-        .description_ = "列出指定项目中的镜头、资产、角色等实体摘要，可按实体类型、来源或父级过滤。",
-        .input_schema_ = make_input_schema(std::move(l_properties), {"project_id"}),
-        .handler_      = list_entities_impl,
-    });
-  }
+  io_registry.add<list_projects_tool>();
+  io_registry.add<get_project_options_tool>();
+  io_registry.add<search_project_tool>();
+  io_registry.add<list_tasks_tool>();
+  io_registry.add<get_task_detail_tool>();
+  io_registry.add<list_task_comments_tool>();
+  io_registry.add<list_entities_tool>();
 }
 
 }  // namespace doodle::mcp

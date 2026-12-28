@@ -3,6 +3,7 @@ target_sources(
         PUBLIC
         mcp_types.h
         mcp_server.h
+        mcp_tool.h
         tool_registry.h
         query_tools.h
 
