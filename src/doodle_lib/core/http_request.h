@@ -53,7 +53,7 @@ struct DOODLELIB_API http_request_t {
   boost::beast::http::verb method_{boost::beast::http::verb::get};
   std::string target_{};
   http_body_variant_t body_{std::string{}};
-  boost::beast::http::request_header<boost::beast::http::fields> header_{};
+  boost::beast::http::request_header<> header_{};
   http_response_body_type response_body_type_{http_response_body_type::json};
   std::string response_file_extension_{};
   std::chrono::seconds timeout_{doodle_config::g_timeout};
@@ -61,6 +61,15 @@ struct DOODLELIB_API http_request_t {
 
   [[nodiscard]] std::string body_as_string() const;
   [[nodiscard]] bool has_body() const;
+  [[nodiscard]] boost::beast::http::request<boost::beast::http::string_body> make_string_request(
+      const std::string& in_host
+  ) const;
+  [[nodiscard]] boost::beast::http::request<boost::beast::http::file_body> make_file_request(
+      const std::string& in_host
+  ) const;
+
+ private:
+  [[nodiscard]] boost::beast::http::request_header<> make_request_header(const std::string& in_host) const;
 };
 
 struct DOODLELIB_API http_response_t {
