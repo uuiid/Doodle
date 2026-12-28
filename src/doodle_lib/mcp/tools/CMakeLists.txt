@@ -6,7 +6,9 @@ target_sources(
         query_common.h
         query_common.cpp
         project.cpp
+        person.cpp
         task.cpp
+        task_summary.cpp
         entity.cpp
         comment.cpp
 )

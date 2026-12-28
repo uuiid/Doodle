@@ -24,19 +24,36 @@ orm::dynamic_column_operations visible_entity_filter(const sqlite_database& in_s
   return l_filter;
 }
 
-task load_visible_task(const sqlite_database& in_sql, const mcp_user_t& in_user, const uuid& in_task_id) {
+orm::dynamic_column_operations visible_task_filter(
+    const sqlite_database& in_sql, const mcp_user_t& in_user, const std::optional<uuid>& in_project_id
+) {
   using namespace orm;
   auto l_where = visible_entity_filter(in_sql, in_user);
-  l_where.add_condition(c(&task::uuid_id_) == in_task_id);
   l_where.add_condition(c(&entity::project_id_) == c(&task::project_id_));
-  auto l_task = select(in_sql)
-                    .columns(object<task>())
-                    .from<task>()
-                    .join<entity>(&task::entity_id_, &entity::uuid_id_)
-                    .where(l_where)()
-                    .to_single();
-  in_user.check_task_action_access(l_task);
-  return l_task;
+  if (in_project_id) {
+    in_user.check_in_project(*in_project_id);
+    select(in_sql).columns(&project::id_).from<project>().where(c(&project::uuid_id_) == *in_project_id)().to_single();
+    l_where.add_condition(c(&task::project_id_) == *in_project_id);
+  } else if (!in_user.is_admin()) {
+    auto l_projects = select(in_sql)
+                          .columns(&project_person_link::project_id_)
+                          .from<project_person_link>()
+                          .where(c(&project_person_link::person_id_) == in_user.person_.uuid_id_);
+    l_where.add_condition(c(&task::project_id_).in(l_projects));
+  }
+  return l_where;
+}
+
+task load_visible_task(const sqlite_database& in_sql, const mcp_user_t& in_user, const uuid& in_task_id) {
+  using namespace orm;
+  auto l_where = visible_task_filter(in_sql, in_user, std::nullopt);
+  l_where.add_condition(c(&task::uuid_id_) == in_task_id);
+  return select(in_sql)
+      .columns(object<task>())
+      .from<task>()
+      .join<entity>(&task::entity_id_, &entity::uuid_id_)
+      .where(l_where)()
+      .to_single();
 }
 
 }

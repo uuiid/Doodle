@@ -40,17 +40,47 @@ Doodle 服务端在 `/api/ai/mcp` 提供 MCP 2026-07-28 Streamable HTTP 只读�
 
 | 工具 | 说明 | 参数 |
 |---|---|---|
-| `list_projects` | 当前用户可访问项目摘要 | 无 |
-| `get_project_options` | 项目任务状态、任务类型、资产类型、成员 | `project_id` |
-| `search_project` | 项目内全文搜索实体 | `project_id`、`query`、`limit`、`offset` |
-| `list_tasks` | 项目任务列表与筛选 | `project_id`，可选 `status_id`、`assignee_id`、`department_id`、`task_type_id`、`entity_id`、`limit`、`offset` |
+| `list_projects` | 分页列出可访问项目，按名称或编号搜索 | 可选 `query`、分页 |
+| `get_project_options` | 按需读取项目筛选选项 | `project_id`，可选 `include` |
+| `get_current_user` | 当前登录人的 `id`、`name`、`role`、`departments` | 无 |
+| `search_person` | 按姓名片段查询项目成员，返回 ID、姓名、角色和启用状态 | `project_id`、`query`，可选分页 |
+| `search_project` | 项目内全文搜索实体 | `project_id`、`query`，可选分页 |
+| `list_tasks` | 项目任务列表与筛选 | `project_id`，可选 `detail_level`、任务筛选、分页 |
+| `list_my_tasks` | 登录人负责的任务摘要，默认未完成 | 可选 `project_id`、`scope`、除 `assignee_id` 外的任务筛选、分页 |
+| `list_overdue_tasks` | 项目逾期未完成任务摘要，最早到期在前 | `project_id`，可选任务筛选、分页 |
+| `get_project_task_summary` | 按状态、部门或负责人统计可见任务 | `project_id`，可选 `group_by` |
 | `get_task_detail` | 任务详情、评论数、预览数、负责人 | `task_id` |
-| `list_task_comments` | 任务评论及关联预览摘要 | `task_id`、`limit`、`offset` |
-| `list_entities` | 项目实体（镜头、资产、角色等）列表 | `project_id`，可选 `entity_type_id`、`source_id`、`parent_id`、`limit`、`offset` |
+| `list_task_comments` | 任务评论及关联预览摘要，最新在前 | `task_id`，可选分页 |
+| `list_recent_comments` | 项目内最近的任务评论，附任务和实体信息，最新在前 | `project_id`，可选分页 |
+| `list_entities` | 项目实体（镜头、资产、角色等）列表 | `project_id`，可选 `entity_type_id`、`source_id`、`parent_id`、分页 |
+| `get_entity_detail` | 实体详情和关联任务摘要 | `entity_id`，可选分页（只影响 `tasks`） |
 
-管理员可查询全部项目，其他用户只能查询自己加入的项目。外包账号只列出工作室有直接实体授权的所属项目，实体、任务、任务详情和评论也限于这些授权实体；不开放项目全量筛选选项和全文搜索。
+管理员可查询全部项目，其他用户只能查询自己加入的项目。外包账号只列出工作室有直接实体授权的所属项目，实体、任务、统计和评论也限于这些授权实体；不开放项目筛选选项、成员搜索和全文搜索。
 
-`search_project` 默认 10 条、最多 50 条；`list_tasks`、`list_task_comments`、`list_entities` 默认 20 条、最多 100 条。上述工具的 `offset` 范围为 0 到 1,000,000。`list_projects` 和 `get_project_options` 不分页。
+### 分页与筛选
+
+- 分页参数为 `limit`、`offset`。`search_project` 默认 10 条、最多 50 条；其余分页工具默认 20 条、最多 100 条。`offset` 默认 0，最大 1,000,000。分页对象含 `items`、`limit`、`offset`、`has_more`，下一页使用 `offset + limit`。`list_projects` 不再默认返回全部项目；`get_entity_detail` 的分页对象在 `tasks` 中。
+- `get_project_options.include` 是不重复的字符串数组，可选 `task_statuses`、`task_types`、`asset_types`、`members`、`departments`。省略时返回原前四项，`[]` 只返回 `project_id`。部门来自项目任务类型的关联部门。
+- 任务筛选项均为 UUID：`status_id`、`assignee_id`、`department_id`、`task_type_id`、`entity_id`。多个条件同时生效。`list_my_tasks` 由登录身份限定负责人，省略 `project_id` 时跨可见项目查询。
+- `list_tasks.detail_level` 默认 `full`，保留原字段和 `assignees` UUID 数组。`summary` 仅返回 `id`、`name`、`project_id`、`entity_id`、`entity_name`、`task_type_name`、`task_status_name`、`priority`、`due_date` 及 `assignees: [{id, name}]`。个人任务、逾期任务、实体关联任务均使用摘要格式。
+- `list_my_tasks.scope` 可选 `open`（默认，未完成）、`done`、`all`、`today`、`overdue`。完成以任务状态的 `is_done` 为准。`today` 和 `overdue` 仅匹配有截止日期的未完成任务，按服务器本地自然日计算：今天零点之前为逾期，今天零点至明天零点（不含）为今天到期。
+- `get_project_task_summary.group_by` 可选 `status`（默认）、`department`、`assignee`。返回 `project_id`、`group_by`、`total`、`done`、`open` 和 `groups: [{id, name, total, done, open}]`，统计不受分页限制。未设部门或未分配负责人时分组 `id` 为 `null`。同一任务在每名负责人下最多计一次，分组之和可能高于去重后的项目总数。
+
+### 常用查询（`tools/call` 的 `params.name` 和 `params.arguments`）
+
+```json
+{"name":"list_my_tasks","arguments":{"scope":"today"}}
+```
+
+```json
+{"name":"get_project_options","arguments":{"project_id":"<项目 UUID>","include":["task_statuses","departments"]}}
+```
+
+```json
+{"name":"get_project_task_summary","arguments":{"project_id":"<项目 UUID>","group_by":"assignee"}}
+```
+
+发送时仍需补齐 `params._meta`、JSON-RPC 外层和请求头，`Mcp-Name` 与 `params.name` 一致。
 
 ## 示例
 
