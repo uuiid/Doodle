@@ -6,6 +6,8 @@
 #include <doodle_lib/mcp/tool_registry.h>
 
 #include "query_common.h"
+#include <array>
+#include <string>
 
 namespace doodle::mcp {
 namespace {
@@ -16,19 +18,49 @@ struct search_project_arg {
   static constexpr pagination_option k_page{10, 50};
   uuid project_id_{};
   std::string query_{};
+  std::string name_{};
+  std::string description_{};
+  std::string bian_hao_{};
+  std::string pin_yin_ming_cheng_{};
   page_arg page_{};
+
+  struct field_info {
+    const char* key_;
+    const char* description_;
+    std::string search_project_arg::* member_;
+  };
+
+  static constexpr std::array k_fields{
+      field_info{"query", "名称或描述包含的关键词", &search_project_arg::query_},
+      field_info{"name", "实体名称包含的关键词", &search_project_arg::name_},
+      field_info{"description", "实体描述包含的关键词", &search_project_arg::description_},
+      field_info{"bian_hao", "资产编号包含的关键词", &search_project_arg::bian_hao_},
+      field_info{"pin_yin_ming_cheng", "资产拼音名称包含的关键词", &search_project_arg::pin_yin_ming_cheng_}
+  };
 
   static json input_schema() {
     auto l_properties          = k_page.properties();
     l_properties["project_id"] = uuid_property("项目 UUID");
-    l_properties["query"]      = json{{"type", "string"}, {"description", "全文搜索关键词"}};
-    return make_input_schema(std::move(l_properties), {"project_id", "query"});
+    auto l_conditions = json::array();
+    for (const auto& l_field : k_fields) {
+      l_properties[l_field.key_] = {{"type", "string"}, {"minLength", 1}, {"description", l_field.description_}};
+      l_conditions.push_back(json{{"required", json::array({l_field.key_})}});
+    }
+    auto l_schema = make_input_schema(std::move(l_properties), {"project_id"});
+    l_schema["anyOf"] = std::move(l_conditions);
+    return l_schema;
   }
 
   friend void from_json(const json& in_json, search_project_arg& io_arg) {
     io_arg.project_id_ = require_uuid(in_json, "project_id");
-    io_arg.query_      = require_string(in_json, "query");
-    io_arg.page_       = k_page.parse(in_json);
+    bool l_has_filter{false};
+    for (const auto& l_field : k_fields) {
+      if (!in_json.contains(l_field.key_)) continue;
+      io_arg.*l_field.member_ = require_string(in_json, l_field.key_);
+      l_has_filter = true;
+    }
+    DOODLE_CHICK(l_has_filter, "至少需要一个搜索条件");
+    io_arg.page_ = k_page.parse(in_json);
   }
 };
 
@@ -36,7 +68,7 @@ class search_project_tool final : public mcp_tool_template<search_project_tool> 
  public:
   search_project_tool()
       : mcp_tool_template(
-            "search_project", "搜索项目实体", "在指定项目内按关键词搜索实体（资产、镜头等），返回命中的实体摘要。"
+            "search_project", "搜索项目实体", "至少提供一个搜索条件。query 匹配名称或描述，多个条件必须同时满足。"
         ) {}
 
   json call_impl(const mcp_user_t& in_user, const search_project_arg& in_arg) const;
@@ -48,34 +80,50 @@ json search_project_tool::call_impl(const mcp_user_t& in_user, const search_proj
   in_user.check_in_project(in_arg.project_id_);
   auto l_sql = get_sqlite_database();
   using namespace orm;
-  l_sql.get_by_uuid<project>(in_arg.project_id_);
+  DOODLE_CHICK_HTTP(l_sql.uuid_to_id<project>(in_arg.project_id_) != 0, not_found, "未找到对应记录");
 
-  auto l_rows = select(l_sql)
-                    .columns(object<entity_fts>())
-                    .from<entity_fts>()
-                    .where(
-                        c(any_column<entity_fts>()).match(in_arg.query_) &&
-                        c(&entity_fts::project_id_) == in_arg.project_id_
-                    )
-                    .order_by(rank())
-                    .order_by(&entity_fts::entity_id_)
-                    .offset(l_offset)
-                    .limit(l_limit + 1)()
-                    .to_vector<entity_fts>();
-  const bool l_has_more = l_rows.size() > l_limit;
-  if (l_has_more) l_rows.resize(l_limit);
+  dynamic_column_operations l_where{};
+  l_where.add_condition(c(&entity::project_id_) == in_arg.project_id_);
+  if (!in_arg.query_.empty()) {
+    const auto l_pattern = fmt::format("%{}%", in_arg.query_);
+    l_where.add_condition(c(&entity::name_).like(l_pattern) || c(&entity::description_).like(l_pattern));
+  }
+  const auto l_match = [&l_where](auto in_column, const std::string& in_value) {
+    if (!in_value.empty()) l_where.add_condition(c(in_column).like(fmt::format("%{}%", in_value)));
+  };
+  l_match(&entity::name_, in_arg.name_);
+  l_match(&entity::description_, in_arg.description_);
+  l_match(&entity_asset_extend::bian_hao_, in_arg.bian_hao_);
+  l_match(&entity_asset_extend::pin_yin_ming_cheng_, in_arg.pin_yin_ming_cheng_);
 
   json l_items = json::array();
-  for (const auto& l_row : l_rows) {
+  bool l_has_more{false};
+  for (const auto& [l_id, l_name, l_description, l_number, l_pinyin, l_type_id, l_parent_id] :
+       select(l_sql)
+           .columns(
+               &entity::uuid_id_, &entity::name_, &entity::description_, &entity_asset_extend::bian_hao_,
+               &entity_asset_extend::pin_yin_ming_cheng_, &entity::entity_type_id_, &entity::parent_id_
+           )
+           .from<entity>()
+           .left_outer_join<entity_asset_extend>(&entity_asset_extend::entity_id_, &entity::uuid_id_)
+           .where(l_where)
+           .order_by(&entity::name_)
+           .order_by(&entity::uuid_id_)
+           .offset(l_offset)
+           .limit(l_limit + 1)()) {
+    if (l_items.size() == l_limit) {
+      l_has_more = true;
+      break;
+    }
     l_items.push_back(
-        json{{"id", l_row.entity_id_},
-             {"name", l_row.name_},
-             {"description", truncate_text(l_row.description_, 500)},
-             {"bian_hao", l_row.bian_hao_},
-             {"pin_yin_ming_cheng", l_row.pin_yin_ming_cheng_},
-             {"project_id", l_row.project_id_},
-             {"entity_type_id", l_row.entity_type_id_},
-             {"parent_id", l_row.parent_id_}}
+        json{{"id", l_id},
+             {"name", l_name},
+             {"description", truncate_text(l_description, 500)},
+             {"bian_hao", l_number},
+             {"pin_yin_ming_cheng", l_pinyin},
+             {"project_id", in_arg.project_id_},
+             {"entity_type_id", l_type_id},
+             {"parent_id", l_parent_id}}
     );
   }
   return json{

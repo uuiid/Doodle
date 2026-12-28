@@ -14,12 +14,14 @@
     "test:casting": "playwright test casting.js",
     "test:face_capture": "playwright test face_capture.js",
     "test:ai_gateway": "playwright test ai_gateway.js",
+    "test:mcp": "playwright test mcp.js",
     "test:chunked_body": "playwright test chunked_body.js",
     "test:image_to_move": "playwright test image_to_move.js"
   },
   "author": "",
   "license": "ISC",
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
     "@playwright/test": "^1.64.0",
     "chai": "^5.2.0",
     "jwt-encode": "^1.0.1",

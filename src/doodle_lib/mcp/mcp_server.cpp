@@ -117,7 +117,7 @@ mcp_response_t complete(const json& in_id, json in_result) {
 }
 
 mcp_response_t server_discover(const mcp_request_t& in_request) {
-  json l_result = json::object();
+  json l_result = {{"ttlMs", 0}, {"cacheScope", "private"}};
   l_result["supportedVersions"] = json::array({std::string{k_protocol_version}});
   l_result["capabilities"]      = {{"tools", {{"listChanged", false}}}};
   l_result["instructions"] =
@@ -127,7 +127,7 @@ mcp_response_t server_discover(const mcp_request_t& in_request) {
 }
 
 mcp_response_t list_tools(const mcp_request_t& in_request, const tool_registry& in_registry) {
-  json l_result = json::object();
+  json l_result = {{"ttlMs", 0}, {"cacheScope", "private"}};
   l_result["tools"] = in_registry.list_tools_json();
   return complete(in_request.id_, std::move(l_result));
 }

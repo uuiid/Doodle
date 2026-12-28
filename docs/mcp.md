@@ -36,6 +36,8 @@ Doodle 服务端在 `/api/ai/mcp` 提供 MCP 2026-07-28 Streamable HTTP 只读�
 - `tools/list`
 - `tools/call`
 
+`server/discover` 和 `tools/list` 的完整结果包含 `ttlMs: 0` 和 `cacheScope: "private"`，不跨用户共享缓存，客户端可立即重新获取。
+
 ## 只读工具
 
 | 工具 | 说明 | 参数 |
@@ -44,7 +46,7 @@ Doodle 服务端在 `/api/ai/mcp` 提供 MCP 2026-07-28 Streamable HTTP 只读�
 | `get_project_options` | 按需读取项目筛选选项 | `project_id`，可选 `include` |
 | `get_current_user` | 当前登录人的 `id`、`name`、`role`、`departments` | 无 |
 | `search_person` | 按姓名片段查询项目成员，返回 ID、姓名、角色和启用状态 | `project_id`、`query`，可选分页 |
-| `search_project` | 项目内全文搜索实体 | `project_id`、`query`，可选分页 |
+| `search_project` | 按属性搜索项目实体 | `project_id` 必填；`query`、`name`、`description`、`bian_hao`、`pin_yin_ming_cheng` 至少一项，可选分页 |
 | `list_tasks` | 项目任务列表与筛选 | `project_id`，可选 `detail_level`、任务筛选、分页 |
 | `list_my_tasks` | 登录人负责的任务摘要，默认未完成 | 可选 `project_id`、`scope`、除 `assignee_id` 外的任务筛选、分页 |
 | `list_overdue_tasks` | 项目逾期未完成任务摘要，最早到期在前 | `project_id`，可选任务筛选、分页 |
@@ -55,10 +57,11 @@ Doodle 服务端在 `/api/ai/mcp` 提供 MCP 2026-07-28 Streamable HTTP 只读�
 | `list_entities` | 项目实体（镜头、资产、角色等）列表 | `project_id`，可选 `entity_type_id`、`source_id`、`parent_id`、分页 |
 | `get_entity_detail` | 实体详情和关联任务摘要 | `entity_id`，可选分页（只影响 `tasks`） |
 
-管理员可查询全部项目，其他用户只能查询自己加入的项目。外包账号只列出工作室有直接实体授权的所属项目，实体、任务、统计和评论也限于这些授权实体；不开放项目筛选选项、成员搜索和全文搜索。
+管理员可查询全部项目，其他用户只能查询自己加入的项目。外包账号只列出工作室有直接实体授权的所属项目，实体、任务、统计和评论也限于这些授权实体；不开放项目筛选选项、成员搜索和 `search_project`。
 
 ### 分页与筛选
 
+- `search_project` 使用独立的非空字符串条件进行 `LIKE` 模糊匹配。`query` 匹配名称或描述，不解析字段前缀；`name`、`description`、`bian_hao`、`pin_yin_ming_cheng` 分别限定名称、描述、资产编号、资产拼音名称。多个条件取交集，按名称、UUID 排序。
 - 分页参数为 `limit`、`offset`。`search_project` 默认 10 条、最多 50 条；其余分页工具默认 20 条、最多 100 条。`offset` 默认 0，最大 1,000,000。分页对象含 `items`、`limit`、`offset`、`has_more`，下一页使用 `offset + limit`。`list_projects` 不再默认返回全部项目；`get_entity_detail` 的分页对象在 `tasks` 中。
 - `get_project_options.include` 是不重复的字符串数组，可选 `task_statuses`、`task_types`、`asset_types`、`members`、`departments`。省略时返回原前四项，`[]` 只返回 `project_id`。部门来自项目任务类型的关联部门。
 - 任务筛选项均为 UUID：`status_id`、`assignee_id`、`department_id`、`task_type_id`、`entity_id`。多个条件同时生效。`list_my_tasks` 由登录身份限定负责人，省略 `project_id` 时跨可见项目查询。
@@ -67,6 +70,10 @@ Doodle 服务端在 `/api/ai/mcp` 提供 MCP 2026-07-28 Streamable HTTP 只读�
 - `get_project_task_summary.group_by` 可选 `status`（默认）、`department`、`assignee`。返回 `project_id`、`group_by`、`total`、`done`、`open` 和 `groups: [{id, name, total, done, open}]`，统计不受分页限制。未设部门或未分配负责人时分组 `id` 为 `null`。同一任务在每名负责人下最多计一次，分组之和可能高于去重后的项目总数。
 
 ### 常用查询（`tools/call` 的 `params.name` 和 `params.arguments`）
+
+```json
+{"name":"search_project","arguments":{"project_id":"<项目 UUID>","name":"机器人","bian_hao":"A01"}}
+```
 
 ```json
 {"name":"list_my_tasks","arguments":{"scope":"today"}}

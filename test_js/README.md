@@ -69,6 +69,7 @@ npx playwright show-report             # 打开上次的 HTML 报告
 | --- | --- |
 | `config.js` | 共享配置：URL / JWT / authHeader / 常量 / `filePart` 等工具 |
 | `helpers.js` | `readJson` / `readBuffer` / `expectError` / `waitFor` / `pngSignatureHex` |
+| `mcp.js` | `/api/ai/mcp`：官方 TypeScript SDK v2 连接、工具发现和 14 个只读工具；HTTP 错误、认证、分页及数据权限 |
 | `seedance2.js` | seedance2 子项目 / 剧集 / 实体 / 类别 / 任务（含 transfer_station、apipy_image 两个后端） |
 | `ai_gateway.js` | OpenAI Responses 推理网关 `/ai-gateway/v1/responses`：JWT/实体头校验、参数校验，以及 seedance2 后端 `deepseek-v4-1-flash-1214-261214`、kmt_image 后端 `gpt-6.3-astra` 的非流式/流式推理（真实调用上游并计费；其余后端未接入） |
 | `canvas.js` | seedance2 无限画布：画布 / 节点 / 连线 / 可见人员、鉴权、枚举与默认值 |
@@ -87,6 +88,12 @@ npx playwright show-report             # 打开上次的 HTML 报告
 | `column_name.js` | 列名生成规则（测试路由 `GET /api/doodle/test/column-name`）：storage 返回裸列名、各列子类按 `to_sql_ctx` 拼接 |
 | `chunked_body.js` | 分块传输响应（测试路由 `GET /api/doodle/test/chunked-body`）：`Transfer-Encoding: chunked`、无 `Content-Length`、逐段到达、连接复用与 HEAD |
 | `casting.js` | `PUT /api/data/projects/{project_id}/entities/{entity_id}/casting`：重复提交同一批资产时 `entity_link` 不累积、标签/次数原地更新、后一个镜头接管资产时序列级 link 不被删掉重建、清空、404/500 与鉴权 |
+
+### MCP（`mcp.js`）
+
+使用 Node.js 20+，在 `test_js` 执行 `npm install`，将 `DOODLE_BASE_URL` 指向本地测试版服务（`--local` 和独立可写 `--dbPath`），再运行 `npm run test:mcp`。不要指向生产服务。无需真实用户 Cookie 或模型 API Key。
+
+测试通过 `debug/sql` 创建随机 UUID 的测试账号和项目，走 `/api/auth/login` 获取 Bearer，结束后清理本组数据。业务请求使用 `@modelcontextprotocol/client` 的 `Client` 和 `StreamableHTTPClientTransport`，显式指定 `versionNegotiation.mode.pin = '2026-07-28'`，不回退到旧协议。使用 Playwright `request` 补充 SDK 不会发送的异常报文及 HTTP 响应头断言。工具清单的原始 HTTP 断言与 SDK `listTools()` 的协议校验分开执行。
 
 ### 镜头带任务列表（`shots_with_tasks.js`）
 
