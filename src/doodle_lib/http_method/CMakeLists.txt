@@ -27,4 +27,5 @@ add_subdirectory(other)
 add_subdirectory(seedance2)
 add_subdirectory(ai)
 add_subdirectory(ai_gateway)
+add_subdirectory(mcp)
  

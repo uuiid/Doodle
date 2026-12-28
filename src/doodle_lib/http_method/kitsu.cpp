@@ -22,6 +22,7 @@
 #include <doodle_lib/http_method/kitsu/kitsu_reg_url.h>
 #include <doodle_lib/http_method/local/face_capture.h>
 #include <doodle_lib/http_method/local/local.h>
+#include <doodle_lib/http_method/mcp/mcp_endpoint.h>
 #include <doodle_lib/http_method/model_library/model_library.h>
 #include <doodle_lib/http_method/other/other.h>
 #include <doodle_lib/http_method/seedance2/reg.h>
@@ -288,6 +289,7 @@ void reg_kitsu_urls(http_route& in_route) {
       .reg_c<data_production_specifications>()
       .reg_c<ue_plugins_version>()
       .reg_c<ue_plugins_version_instance>()
+      .reg_c<mcp_endpoint>()
 
       // clang-format on
       ;
