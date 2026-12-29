@@ -15,7 +15,6 @@
 #include "doodle_core/metadata/seedance2/subproject.h"
 #include "doodle_core/metadata/seedance2/task.h"
 #include <doodle_core/exception/exception.h>
-#include <doodle_core/metadata/ai_light/ai_light.h>
 #include <doodle_core/metadata/assets.h>
 #include <doodle_core/metadata/assets_file.h>
 #include <doodle_core/metadata/attachment_file.h>
@@ -115,8 +114,6 @@ void sqlite_storage::regs_all() {
       .add_column("completion_tokens", &seedance2::task::completion_tokens_)
       .add_column("ai_generate_entity_id", &seedance2::task::ai_generate_entity_id_)
       .add_column("subproject_id", &seedance2::task::subproject_id_)
-      .add_column("ai_light_session_id", &seedance2::task::ai_light_session_id_)
-
       .add_column("retry_count", &seedance2::task::retry_count_)
       .add_column("archived", &seedance2::task::archived_)
       .add_foreign_key(&seedance2::task::project_uuid_id_, &project::uuid_id_, foreign_key_action::set_null)
@@ -129,9 +126,6 @@ void sqlite_storage::regs_all() {
       .add_foreign_key(
           &seedance2::task::ai_generate_entity_id_, &seedance2::ai_generate_entity::uuid_id_,
           foreign_key_action::set_null
-      )
-      .add_foreign_key(
-          &seedance2::task::ai_light_session_id_, &ai_light::ai_light_session::uuid_id_, foreign_key_action::set_null
       )
       .add_index(
           create_index<seedance2::task>().on(&seedance2::task::status_, &seedance2::task::created_at_)
@@ -400,125 +394,6 @@ void sqlite_storage::regs_all() {
       .add_column("last_heartbeat_time", &computer::last_heartbeat_time_)
       .add_column("bot_uuid", &computer::bot_uuid_)
       .add_foreign_key(&computer::bot_uuid_, &person::uuid_id_, foreign_key_action::cascade);
-
-  // ---------------------------------------------------------------------------
-  // AI 灯光（docs/ue_ai_lighting_plan.md §10.2）
-  //
-  // 六张表的关系：
-  //   session 1─n reference（多张参考图，每张单独留统计）
-  //   session 1─n iteration 1─n candidate（每轮若干个候选，个数由前端决定）
-  //   preset 独立
-  //
-  // 有意不做的事（理由见 doodle_core/metadata/ai_light/session.h 顶部注释）：
-  //   * 不放 base_candidate_id（那会造成 iteration → candidate → iteration 的跨表循环）；
-  //   * 嵌套结构（rig / metrics / intent / targets / judgement …）一律以 nlohmann::json
-  //     落库 —— ORM 的列类型不覆盖嵌套结构体与 std::map，只有 nlohmann::json 可以。
-  // ---------------------------------------------------------------------------
-
-  reg_table<ai_light::ai_light_session>("ai_light_session")
-      .add_column("id", &ai_light::ai_light_session::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &ai_light::ai_light_session::uuid_id_, unique(), not_null())
-      .add_column("project_id", &ai_light::ai_light_session::project_id_, not_null())
-      .add_column("task_id", &ai_light::ai_light_session::task_id_, not_null())
-      .add_column("entity_id", &ai_light::ai_light_session::entity_id_, not_null())
-      .add_column("submitter", &ai_light::ai_light_session::submitter_)
-      .add_column("title", &ai_light::ai_light_session::title_)
-      .add_column("prompt_text", &ai_light::ai_light_session::prompt_text_)
-      // 这里就是会话表的完整列清单：ORM 的 select/insert 只看声明，所以清单之外的列
-      // （老库里可能因为历史原因多出来的那几列）是惰性的、不会被读写，
-      // user_version 也无需为「少了一列」而增加。
-      .add_column("created_at", &ai_light::ai_light_session::created_at_)
-      .add_column("updated_at", &ai_light::ai_light_session::updated_at_)
-      .add_foreign_key(&ai_light::ai_light_session::project_id_, &project::uuid_id_, foreign_key_action::cascade)
-      .add_foreign_key(&ai_light::ai_light_session::task_id_, &task::uuid_id_, foreign_key_action::cascade)
-      .add_foreign_key(&ai_light::ai_light_session::entity_id_, &entity::uuid_id_, foreign_key_action::cascade)
-      .add_foreign_key(&ai_light::ai_light_session::submitter_, &person::uuid_id_, foreign_key_action::set_null)
-      .add_index(&ai_light::ai_light_session::entity_id_);
-
-  reg_table<ai_light::ai_light_reference>("ai_light_reference")
-      .add_column("id", &ai_light::ai_light_reference::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &ai_light::ai_light_reference::uuid_id_, unique(), not_null())
-      .add_column("session_id", &ai_light::ai_light_reference::session_id_, not_null())
-      .add_column("stats", &ai_light::ai_light_reference::stats_)
-      .add_column("stats_confidence", &ai_light::ai_light_reference::stats_confidence_)
-      .add_column("is_outlier", &ai_light::ai_light_reference::is_outlier_)
-      .add_column("excluded_reason", &ai_light::ai_light_reference::excluded_reason_)
-      .add_column("created_at", &ai_light::ai_light_reference::created_at_)
-      .add_foreign_key(
-          &ai_light::ai_light_reference::session_id_, &ai_light::ai_light_session::uuid_id_, foreign_key_action::cascade
-      );
-
-  reg_table<ai_light::ai_light_iteration>("ai_light_iteration")
-      .add_column("id", &ai_light::ai_light_iteration::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &ai_light::ai_light_iteration::uuid_id_, unique(), not_null())
-      .add_column("session_id", &ai_light::ai_light_iteration::session_id_, not_null())
-      .add_column("iteration", &ai_light::ai_light_iteration::iteration_, not_null())
-      .add_column("state", &ai_light::ai_light_iteration::state_)
-      .add_column("server_task_info_id", &ai_light::ai_light_iteration::server_task_info_id_)
-      .add_column("dispatch_at", &ai_light::ai_light_iteration::dispatch_at_)
-      .add_column("render_at", &ai_light::ai_light_iteration::render_at_)
-      .add_column("judged_by", &ai_light::ai_light_iteration::judged_by_)
-      .add_column("judged_at", &ai_light::ai_light_iteration::judged_at_)
-      .add_column("feedback_text", &ai_light::ai_light_iteration::feedback_text_)
-      .add_column("failure_reason", &ai_light::ai_light_iteration::failure_reason_)
-      .add_column("rigs", &ai_light::ai_light_iteration::rigs_)
-      .add_column("created_at", &ai_light::ai_light_iteration::created_at_)
-      .add_column("updated_at", &ai_light::ai_light_iteration::updated_at_)
-      .add_foreign_key(
-          &ai_light::ai_light_iteration::session_id_, &ai_light::ai_light_session::uuid_id_, foreign_key_action::cascade
-      )
-      // 任务行被删时置空，轮次记录必须保留（它承载了人工判断的历史）
-      .add_foreign_key(
-          &ai_light::ai_light_iteration::server_task_info_id_, &server_task_info::uuid_id_, foreign_key_action::set_null
-      )
-      .add_foreign_key(&ai_light::ai_light_iteration::judged_by_, &person::uuid_id_, foreign_key_action::set_null)
-      // 按 state 过滤（前端「待办」列表捞 awaiting_judgement 的轮次）。
-      // 过期不是一个状态、不在库里改任何东西（过期改由 C++ 侧按 render_at 实时算）。
-      .add_index(&ai_light::ai_light_iteration::state_)
-      .add_unique_index(&ai_light::ai_light_iteration::session_id_, &ai_light::ai_light_iteration::iteration_);
-
-  reg_table<ai_light::ai_light_candidate>("ai_light_candidate")
-      .add_column("id", &ai_light::ai_light_candidate::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &ai_light::ai_light_candidate::uuid_id_, unique(), not_null())
-      .add_column("iteration_id", &ai_light::ai_light_candidate::iteration_id_, not_null())
-      .add_column("session_id", &ai_light::ai_light_candidate::session_id_, not_null())
-      // 产物路径**没有列**：由 session_id_ / iteration_id_ / uuid_id_ 现算（D44）。
-      .add_column("render_status", &ai_light::ai_light_candidate::render_status_)
-      .add_column("metrics", &ai_light::ai_light_candidate::metrics_)
-      .add_column("is_selected", &ai_light::ai_light_candidate::is_selected_)
-      .add_column("preview_file_id", &ai_light::ai_light_candidate::preview_file_id_)
-      .add_column("created_at", &ai_light::ai_light_candidate::created_at_)
-      .add_foreign_key(
-          &ai_light::ai_light_candidate::iteration_id_, &ai_light::ai_light_iteration::uuid_id_,
-          foreign_key_action::cascade
-      )
-      // session_id 是有意冗余：前端按会话拉候选是最热路径，少一次 join。
-      // 插入后永不修改，所以没有一致性风险。
-      .add_foreign_key(
-          &ai_light::ai_light_candidate::session_id_, &ai_light::ai_light_session::uuid_id_, foreign_key_action::cascade
-      )
-      // 定稿候选才注册 preview_file；中间候选走专用取图接口
-      .add_foreign_key(
-          &ai_light::ai_light_candidate::preview_file_id_, &preview_file::uuid_id_, foreign_key_action::set_null
-      )
-      .add_index(&ai_light::ai_light_candidate::session_id_);
-
-  reg_table<ai_light::ai_light_preset>("ai_light_preset")
-      .add_column("id", &ai_light::ai_light_preset::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &ai_light::ai_light_preset::uuid_id_, unique(), not_null())
-      .add_column("name", &ai_light::ai_light_preset::name_, not_null())
-      .add_column("tags", &ai_light::ai_light_preset::tags_)
-      .add_column("embedding", &ai_light::ai_light_preset::embedding_)
-      .add_column("embedding_dim", &ai_light::ai_light_preset::embedding_dim_)
-      .add_column("rig_fragment", &ai_light::ai_light_preset::rig_fragment_)
-      .add_column("applicable", &ai_light::ai_light_preset::applicable_)
-      .add_column("stats_target", &ai_light::ai_light_preset::stats_target_)
-      .add_column("enabled", &ai_light::ai_light_preset::enabled_)
-      .add_column("created_by", &ai_light::ai_light_preset::created_by_)
-      .add_column("created_at", &ai_light::ai_light_preset::created_at_)
-      .add_column("updated_at", &ai_light::ai_light_preset::updated_at_)
-      .add_foreign_key(&ai_light::ai_light_preset::created_by_, &person::uuid_id_, foreign_key_action::set_null)
-      .add_unique_index(&ai_light::ai_light_preset::name_);
 
   reg_table<assets_file_helper::link_parent_t>("assets_link_parent_t")
       .add_column("id", &assets_file_helper::link_parent_t::id_, primary_key())
@@ -1979,149 +1854,6 @@ entity_asset_extend_value sqlite_database::get_entity_shot_extend_by_task(const 
 
   DOODLE_CHICK(l_assets.size() == 1, "错误, 找个了 {} 个对应的地编资产", l_assets.size());
   return std::make_from_tuple<entity_asset_extend_value>(l_assets.front());
-}
-
-// ---------------------------------------------------------------------------
-// AI 灯光查询（docs/ue_ai_lighting_plan.md）
-//
-// 只读。会话/轮次的状态推进由轮次编排负责，不往这里塞业务写操作。
-// ---------------------------------------------------------------------------
-
-std::vector<ai_light::ai_light_session> sqlite_database::get_ai_light_sessions_by_entity(const uuid& in_entity_id) {
-  using namespace orm;
-  return select(get_session())
-      .columns(object<ai_light::ai_light_session>())
-      .from<ai_light::ai_light_session>()
-      .where(c(&ai_light::ai_light_session::entity_id_) == in_entity_id)
-      .order_by(&ai_light::ai_light_session::created_at_, false)()
-      .to_vector();
-}
-
-std::vector<ai_light::ai_light_session> sqlite_database::get_ai_light_sessions_by_project(const uuid& in_project_id) {
-  using namespace orm;
-  return select(get_session())
-      .columns(object<ai_light::ai_light_session>())
-      .from<ai_light::ai_light_session>()
-      .where(c(&ai_light::ai_light_session::project_id_) == in_project_id)
-      .order_by(&ai_light::ai_light_session::created_at_, false)()
-      .to_vector();
-}
-
-std::vector<ai_light::ai_light_reference> sqlite_database::get_ai_light_references(const uuid& in_session_id) {
-  using namespace orm;
-  // 按 created_at 升序 = 上传先后顺序。原先按 ordinal 排, 那个列已删除。
-  // 用 (created_at, uuid_id) 两个键: created_at 是秒级时间戳, 同一批上传里多张图可能落在
-  // 同一秒上, 只按它排会得到不稳定的顺序 (SQLite 不保证同值行的相对次序),
-  // 而调用方(前端展示、提示词里的逐图统计)都依赖这个顺序稳定。uuid_id 唯一, 足以破平。
-  return select(get_session())
-      .columns(object<ai_light::ai_light_reference>())
-      .from<ai_light::ai_light_reference>()
-      .where(c(&ai_light::ai_light_reference::session_id_) == in_session_id)
-      .order_by(&ai_light::ai_light_reference::created_at_)
-      .order_by(&ai_light::ai_light_reference::uuid_id_)()
-      .to_vector();
-}
-
-std::vector<ai_light::ai_light_iteration> sqlite_database::get_ai_light_iterations(const uuid& in_session_id) {
-  using namespace orm;
-  return select(get_session())
-      .columns(object<ai_light::ai_light_iteration>())
-      .from<ai_light::ai_light_iteration>()
-      .where(c(&ai_light::ai_light_iteration::session_id_) == in_session_id)
-      .order_by(&ai_light::ai_light_iteration::iteration_)()
-      .to_vector();
-}
-
-std::optional<ai_light::ai_light_iteration> sqlite_database::get_ai_light_iteration(
-    const uuid& in_session_id, std::int32_t in_iteration
-) {
-  using namespace orm;
-  return select(get_session())
-      .columns(object<ai_light::ai_light_iteration>())
-      .from<ai_light::ai_light_iteration>()
-      .where(
-          c(&ai_light::ai_light_iteration::session_id_) == in_session_id &&
-          c(&ai_light::ai_light_iteration::iteration_) == in_iteration
-      )
-      .limit(1)()
-      .to_optional();
-}
-
-std::optional<ai_light::ai_light_iteration> sqlite_database::get_ai_light_iteration_by_task(
-    const uuid& in_server_task_info_id
-) {
-  using namespace orm;
-  // 工作机报完渲染结果后靠这条反查回填候选
-  return select(get_session())
-      .columns(object<ai_light::ai_light_iteration>())
-      .from<ai_light::ai_light_iteration>()
-      .where(c(&ai_light::ai_light_iteration::server_task_info_id_) == in_server_task_info_id)
-      .limit(1)()
-      .to_optional();
-}
-
-std::vector<ai_light::ai_light_candidate> sqlite_database::get_ai_light_candidates(const uuid& in_iteration_id) {
-  using namespace orm;
-  return select(get_session())
-      .columns(object<ai_light::ai_light_candidate>())
-      .from<ai_light::ai_light_candidate>()
-      .where(c(&ai_light::ai_light_candidate::iteration_id_) == in_iteration_id)
-      .order_by(&ai_light::ai_light_candidate::created_at_)()
-      .to_vector();
-}
-
-std::vector<ai_light::ai_light_candidate> sqlite_database::get_ai_light_candidates_by_session(
-    const uuid& in_session_id
-) {
-  using namespace orm;
-  // session_id 是 ai_light_candidate 上的冗余列，正是为了这条查询免 join
-  return select(get_session())
-      .columns(object<ai_light::ai_light_candidate>())
-      .from<ai_light::ai_light_candidate>()
-      .where(c(&ai_light::ai_light_candidate::session_id_) == in_session_id)
-      .order_by(&ai_light::ai_light_candidate::created_at_)
-      .order_by(&ai_light::ai_light_candidate::uuid_id_)()
-      .to_vector();
-}
-
-std::optional<ai_light::ai_light_candidate> sqlite_database::get_ai_light_selected_candidate(
-    const uuid& in_session_id, std::int32_t in_iteration
-) {
-  using namespace orm;
-  // 本轮起点 = 上一轮被美术选中作为基准的候选。
-  // 刻意不存 base_candidate_id 列：那会造成 iteration → candidate → iteration 的跨表循环外键。
-  return select(get_session())
-      .columns(object<ai_light::ai_light_candidate>())
-      .from<ai_light::ai_light_candidate>()
-      .join<ai_light::ai_light_iteration>(
-          &ai_light::ai_light_candidate::iteration_id_, &ai_light::ai_light_iteration::uuid_id_
-      )
-      .where(
-          (c(&ai_light::ai_light_iteration::session_id_) == in_session_id) &&
-          (c(&ai_light::ai_light_iteration::iteration_) == in_iteration) &&
-          (c(&ai_light::ai_light_candidate::is_selected_) == true)
-      )
-      .limit(1)()
-      .to_optional();
-}
-
-std::vector<ai_light::ai_light_preset> sqlite_database::get_ai_light_presets(bool in_enabled_only) {
-  using namespace orm;
-  auto l_select = select(get_session()).columns(object<ai_light::ai_light_preset>()).from<ai_light::ai_light_preset>();
-  if (in_enabled_only) l_select.where(c(&ai_light::ai_light_preset::enabled_) == true);
-  // 全表取出后在内存里算余弦相似度：sqlite 没有向量索引，
-  // 而首批预设是几十条（美术整理的三点布光/伦勃朗/剪影/夜景霓虹 + 内置），全表扫描完全够用。
-  return l_select.order_by(&ai_light::ai_light_preset::name_)().to_vector();
-}
-
-std::optional<ai_light::ai_light_preset> sqlite_database::get_ai_light_preset(const uuid& in_preset_id) {
-  using namespace orm;
-  return select(get_session())
-      .columns(object<ai_light::ai_light_preset>())
-      .from<ai_light::ai_light_preset>()
-      .where(c(&ai_light::ai_light_preset::uuid_id_) == in_preset_id)
-      .limit(1)()
-      .to_optional();
 }
 
 }  // namespace doodle

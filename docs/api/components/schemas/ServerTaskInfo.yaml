@@ -73,33 +73,10 @@ properties:
       `auto_light`、`/api/doodle/task/{id}/inspect` 强制为 `check_maya`）；
       被强制改写的接口不再读取请求体里的 `type`。
 
-      **枚举值与 JSON 字符串的映射不完整**：C++ 枚举共有 12 项，但上表只登记了
-      9 项字符串映射。`unknown`（`-1`）、`create_rig_sk`、`project_sync`
-      **没有任何 JSON 字符串形式** —— 它们在 `to_json` 与 `from_json` 两个方向
-      都会抛 `out_of_range.410`：
-
-      | C++ 枚举值 | JSON 字符串 | 说明 |
-      | --- | --- | --- |
-      | `unknown`（`-1`） | ❌ 无 | 仅用于查询过滤，不可作为字段值传递 |
-      | `export_fbx`（`0`） | `export_fbx` | |
-      | `export_sim` | `export_sim` | |
-      | `auto_light` | `auto_light` | |
-      | `merge_video` | `merge_video` | |
-      | `connect_video` | `connect_video` | |
-      | `check_maya` | `check_maya` | |
-      | `replace_maya_ref` | `replace_maya_ref` | |
-      | `create_rig_sk` | ❌ 无 | 服务端内部使用；提交接口丢弃请求体的 `type` |
-      | `project_sync` | ❌ 无 | 服务端内部使用；提交接口丢弃请求体的 `type` |
-      | `depth_estimation` | `depth_estimation` | |
-      | `ai_light` | `ai_light` | |
-
-      因此：**响应体里的 `type` 只会出现上表 9 个已登记取值**。
-      涉及 `create_rig_sk` / `project_sync` 的接口
-      （`/api/doodle/task/{id}/generate_uesk_file`、
-      `/api/actions/project/{project_id}/sync`、
-      `/api/actions/local/task/{id}/update/movie*`、`.../update/ue`）
-      在**序列化响应时同样会抛异常**，无法返回 `server_task_info` 的 JSON。
+      JSON 字符串与 C++ 枚举同名。已退役的 AI 灯光任务在数据库升级后以 `unknown` 返回；
+      `auto_light` 仍表示普通自动灯光任务。
     enum:
+      - unknown
       - export_fbx
       - export_sim
       - auto_light
@@ -107,8 +84,9 @@ properties:
       - connect_video
       - check_maya
       - replace_maya_ref
+      - create_rig_sk
+      - project_sync
       - depth_estimation
-      - ai_light
   last_line_log:
     type: string
     description: 最后一行日志

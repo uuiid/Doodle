@@ -312,46 +312,6 @@ boost::asio::awaitable<void> kitsu_client::upload_asset_file_maya(uuid in_task_i
   );
 }
 
-boost::asio::awaitable<void> kitsu_client::begin_ai_light_candidate_sequence(uuid in_candidate_id) const {
-  boost::beast::http::request<boost::beast::http::empty_body> l_req{
-      boost::beast::http::verb::post,
-      fmt::format("/api/doodle/ai/light/candidate/{}/begin_sequence", in_candidate_id), 11
-  };
-  set_req_headers(l_req, {});
-
-  boost::beast::http::response<boost::beast::http::string_body> l_res{};
-  co_await http_client_ptr_->read_and_write(l_req, l_res, boost::asio::use_awaitable);
-  if (l_res.result() != boost::beast::http::status::no_content)
-    throw_exception(doodle_error{"kitsu begin ai light candidate sequence error {} {}", l_res.result(), l_res.body()});
-  co_return;
-}
-
-boost::asio::awaitable<void> kitsu_client::upload_ai_light_candidate_frame(
-    uuid in_candidate_id, FSys::path in_frame_path
-) const {
-  return upload_asset_file(
-      fmt::format("/api/doodle/ai/light/candidate/{}/upload_frame", in_candidate_id), in_frame_path,
-      base64_encode(in_frame_path.filename().generic_string())
-  );
-}
-
-boost::asio::awaitable<void> kitsu_client::finish_ai_light_candidate_sequence(
-    uuid in_candidate_id, std::int32_t in_frame_rate
-) const {
-  boost::beast::http::request<boost::beast::http::string_body> l_req{
-      boost::beast::http::verb::post,
-      fmt::format("/api/doodle/ai/light/candidate/{}/finish_sequence", in_candidate_id), 11
-  };
-  l_req.body() = nlohmann::json{{"frame_rate", in_frame_rate}}.dump();
-  set_req_headers(l_req, "application/json");
-
-  boost::beast::http::response<boost::beast::http::string_body> l_res{};
-  co_await http_client_ptr_->read_and_write(l_req, l_res, boost::asio::use_awaitable);
-  if (l_res.result() != boost::beast::http::status::no_content)
-    throw_exception(doodle_error{"kitsu finish ai light candidate sequence error {} {}", l_res.result(), l_res.body()});
-  co_return;
-}
-
 std::vector<kitsu_client::update_file_arg> kitsu_client::update_file_arg::list_all_project_files(
     const FSys::path& in_project_path, const std::vector<FSys::path>& in_extra_path
 ) {
@@ -731,71 +691,6 @@ void kitsu_client::put_job_log_sync(const uuid& in_job_id, const std::string& in
   if (l_res.result() != boost::beast::http::status::ok && l_res.result() != boost::beast::http::status::no_content &&
       l_res.result() != boost::beast::http::status::created)
     throw_exception(doodle_error{"kitsu put job info error {} {}", l_res.result(), l_res.body()});
-}
-
-boost::asio::awaitable<nlohmann::json> kitsu_client::post_ai_light_render_report(
-    uuid in_task_id, const nlohmann::json& in_report
-) const {
-  boost::beast::http::request<boost::beast::http::string_body> l_req{
-      boost::beast::http::verb::post, fmt::format("/api/doodle/ai/light/render_report/{}", in_task_id), 11
-  };
-  set_req_headers(l_req, "application/json");
-  l_req.body() = in_report.dump();
-  boost::beast::http::response<boost::beast::http::string_body> l_res{};
-  co_await http_client_ptr_->read_and_write(l_req, l_res, boost::asio::use_awaitable);
-  // 这条路由用 make_msg 返回 201（POST 惯例，见 docs/ue_ai_lighting_frontend.md 的坑 1）
-  if (l_res.result() != boost::beast::http::status::ok && l_res.result() != boost::beast::http::status::created)
-    throw_exception(doodle_error{"kitsu post ai light render report error {} {}", l_res.result(), l_res.body()});
-  // 回执只是给人看的（轮次 + 两条状态），解析失败不该让工作机把整轮判成失败
-  if (l_res.body().empty()) co_return nlohmann::json{};
-  co_return nlohmann::json::parse(l_res.body(), nullptr, false);
-}
-
-boost::asio::awaitable<nlohmann::json> kitsu_client::post_ai_light_render_report_local(
-    uuid in_session_id, std::int32_t in_iteration, const nlohmann::json& in_report
-) const {
-  boost::beast::http::request<boost::beast::http::string_body> l_req{
-      boost::beast::http::verb::post,
-      fmt::format("/api/doodle/ai/light/render_report_local/{}/{}", in_session_id, in_iteration), 11
-  };
-  set_req_headers(l_req, "application/json");
-  l_req.body() = in_report.dump();
-  boost::beast::http::response<boost::beast::http::string_body> l_res{};
-  co_await http_client_ptr_->read_and_write(l_req, l_res, boost::asio::use_awaitable);
-  if (l_res.result() != boost::beast::http::status::ok && l_res.result() != boost::beast::http::status::created)
-    throw_exception(
-        doodle_error{"kitsu post ai light render report local error {} {}", l_res.result(), l_res.body()}
-    );
-  if (l_res.body().empty()) co_return nlohmann::json{};
-  co_return nlohmann::json::parse(l_res.body(), nullptr, false);
-}
-
-boost::asio::awaitable<nlohmann::json> kitsu_client::post_ai_light_session_iterate(uuid in_session_id) const {
-  // 这条路由的请求体是**空的**（服务器不调 get_json()），带上一个空对象也无妨
-  boost::beast::http::request<boost::beast::http::empty_body> l_req{
-      boost::beast::http::verb::post, fmt::format("/api/doodle/ai/light/session/{}/iterate", in_session_id), 11
-  };
-  set_req_headers(l_req);
-  boost::beast::http::response<boost::beast::http::string_body> l_res{};
-  co_await http_client_ptr_->read_and_write(l_req, l_res, boost::asio::use_awaitable);
-  if (l_res.result() != boost::beast::http::status::ok && l_res.result() != boost::beast::http::status::created)
-    throw_exception(doodle_error{"kitsu post ai light iterate error {} {}", l_res.result(), l_res.body()});
-  if (l_res.body().empty()) co_return nlohmann::json{};
-  co_return nlohmann::json::parse(l_res.body(), nullptr, false);
-}
-
-boost::asio::awaitable<nlohmann::json> kitsu_client::get_ai_light_session_iteration(uuid in_session_id) const {
-  boost::beast::http::request<boost::beast::http::empty_body> l_req{
-      boost::beast::http::verb::get,
-      fmt::format("/api/doodle/ai/light/session/{}/iteration", in_session_id), 11
-  };
-  set_req_headers(l_req);
-  boost::beast::http::response<boost::beast::http::string_body> l_res{};
-  co_await http_client_ptr_->read_and_write(l_req, l_res, boost::asio::use_awaitable);
-  if (l_res.result() != boost::beast::http::status::ok)
-    throw_exception(doodle_error{"kitsu get ai light session iteration error {} {}", l_res.result(), l_res.body()});
-  if (l_res.body().empty()) co_return nlohmann::json{};
-  co_return nlohmann::json::parse(l_res.body(), nullptr, false);
 }
 
 boost::asio::awaitable<std::string> kitsu_client::login(const std::string& in_email, const std::string& in_password) {

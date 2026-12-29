@@ -1,6 +1,5 @@
 #pragma once
 #include "doodle_core/doodle_core_fwd.h"
-#include <doodle_core/metadata/ai_light/task_payload.h>
 #include <doodle_core/metadata/entity.h>
 #include <doodle_core/metadata/project.h>
 #include <doodle_core/metadata/task.h>
@@ -13,7 +12,6 @@
 #include <set>
 #include <string>
 #include <string_view>
-#include <doodle_core/metadata/ai_light/task_payload.h>
 #include <utility>
 #include <vector>
 
@@ -250,28 +248,11 @@ class DOODLELIB_API shot_render_light_path_set {
     const std::vector<std::string>& in_stems, std::string_view in_shot_file_name
 );
 
-struct DOODLELIB_API shot_render_light_sync_result {
-  FSys::path render_map_{};
-  FSys::path level_sequence_import_{};
-  FSys::path movie_pipeline_config_{};
-  FSys::path original_map_{};
-  std::int32_t begin_time_{};
-  std::int32_t end_time_{};
-
-  FSys::path project_dir_{};
-  FSys::path uproject_file_name_{};
-  FSys::path camera_file_path_{};
-
-  std::vector<::doodle::ai_light::ai_light_assembly_file_t> assembly_files_{};
-};
-
 class DOODLELIB_API shot_render_light_builder {
  public:
   explicit shot_render_light_builder(shot_render_light_input in_input);
 
   [[nodiscard]] import_and_render_ue_ns::run_ue_assembly_arg run();
-
-  [[nodiscard]] shot_render_light_sync_result run_sync_only();
 
  private:
   struct base_info {
@@ -283,8 +264,6 @@ class DOODLELIB_API shot_render_light_builder {
 
   [[nodiscard]] bool is_simulation_task() const;
   [[nodiscard]] shot_path_identifier make_identifier() const;
-  [[nodiscard]] shot_path_identifier make_sync_identifier() const;
-  [[nodiscard]] FSys::path find_shot_camera_file() const;
 
   [[nodiscard]] base_info fill_base();
   [[nodiscard]] scene_resolution resolve_scene_ue_path();
@@ -296,13 +275,11 @@ class DOODLELIB_API shot_render_light_builder {
   void build_paths(const scene_resolution& in_scene);
   void bind_asset_extends(const scene_resolution& in_scene);
   void check_files();
-  void build_assembly_files(const shot_render_light_path_set& in_paths, const scene_resolution& in_scene);
   void drop_abc_assets();
   void conv_asset_game_paths();
 
   [[nodiscard]] shot_render_light_input input_{};
   import_and_render_ue_ns::run_ue_assembly_arg ret_{};
-  std::vector<::doodle::ai_light::ai_light_assembly_file_t> assembly_files_{};
 };
 
 import_and_render_ue_ns::run_ue_assembly_arg shot_render_light(
@@ -310,8 +287,4 @@ import_and_render_ue_ns::run_ue_assembly_arg shot_render_light(
     simulation_abc_import in_abc_import = simulation_abc_import::with_abc
 );
 
-[[nodiscard]] DOODLELIB_API shot_render_light_sync_result shot_render_light_sync_only(
-    const uuid& in_project_id, const uuid& in_shot_id,
-    simulation_abc_import in_abc_import = simulation_abc_import::with_abc
-);
 }  // namespace doodle::http

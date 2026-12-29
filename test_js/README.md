@@ -35,10 +35,7 @@ npx playwright show-report             # 打开上次的 HTML 报告
 | 变量 | 默认值 | 作用 |
 | --- | --- | --- |
 | `DOODLE_BASE_URL` | `http://localhost:50025` | 被测服务端地址 |
-| `AI_LIGHT_ENTITY_ID` | 内置 uuid | AI 灯光用例所需的「有灯光任务的镜头」id |
 | `AI_GATEWAY_ENTITY_ID` | `019e8267-2505-70d6-8050-430e4565ad8e` | AI 推理网关用例的归属实体 id；需存在且 JWT 人员有项目权限、存在可用 AI 工作室密钥 |
-| `AI_LIGHT_FULL_FLOW` | 未设置 | 设为 `1` 才跑会调用 LLM、产生真实计费的完整链路 |
-| `AI_LIGHT_IMAGE_DIR` | `<仓库>/build/image` | AI 灯光参考图目录 |
 | `MULTIPART_TEST_FILE` | `E:/cache/down/sadsadasd.mp4` | multipart 上传用例的源文件 |
 | `MULTIPART_TASK_ID` | 内置 uuid | multipart 用例关联的任务 id |
 | `APIPY_REFERENCE_FILE` | `D:\\tets.png` | apipy_image 后端参考图源文件 |

@@ -35,17 +35,6 @@ export const WORKSPACE_ROOT = path.resolve(__dirname, '..', '..');
 
 export const BUILD_DIR = path.join(WORKSPACE_ROOT, 'build');
 
-export const IMAGE_DIR = process.env.AI_LIGHT_IMAGE_DIR || path.join(BUILD_DIR, 'image');
-
-export function listReferenceImages(dir = IMAGE_DIR) {
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir)
-    .filter((n) => /\.(png|jpg|jpeg|webp|tif|tiff|exr|bmp)$/i.test(n))
-    .map((n) => path.join(dir, n))
-    .sort();
-}
-
 export function filePart(filePath, name = path.basename(filePath)) {
   return {
     name,

@@ -99,19 +99,6 @@ struct kitsu_ctx_t {
   }
   FSys::path get_seedance2_waiting() { return root_ / "seedance2" / "animation" / "waiting.mp4"; }
 
-  FSys::path get_ai_light_candidate_thumbnail_file(const uuid& in_candidate_id) const {
-    return root_ / "sd2" / "thumbnails" / FSys::split_uuid_path(fmt::format("{}.png", in_candidate_id));
-  }
-  FSys::path get_ai_light_candidate_frames_dir(const uuid& in_candidate_id) const {
-    return root_ / "ai_light" / FSys::split_uuid_path(fmt::to_string(in_candidate_id)) / "MRQ";
-  }
-  FSys::path get_ai_light_candidate_movie_file(const uuid& in_candidate_id) const {
-    return root_ / "sd2" / "pictures" / FSys::split_uuid_path(fmt::format("{}.mp4", in_candidate_id));
-  }
-  FSys::path get_ai_light_backup_dir(const uuid& in_session_id, const std::string& in_time_str) const {
-    return root_ / "ai_light" / "backup" / in_time_str / fmt::to_string(in_session_id);
-  }
-
  private:
   FSys::path get_attachment_file_(const uuid& in_uuid) {
     return FSys::path{"files"} / "attachments" / FSys::split_uuid_path(fmt::to_string(in_uuid));

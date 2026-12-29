@@ -1,6 +1,5 @@
 #pragma once
 
-#include <doodle_core/metadata/ai_light/task_payload.h>
 #include <doodle_core/metadata/assets.h>
 #include <doodle_core/metadata/computer.h>
 #include <doodle_core/metadata/preview_file.h>
@@ -174,26 +173,8 @@ class DOODLELIB_API kitsu_client {
   // put /api/actions/jobs/{job_id}/log
   boost::asio::awaitable<void> put_job_log(uuid in_job_id, std::shared_ptr<std::string> in_log) const;
   void put_job_log_sync(const uuid& in_job_id, const std::string& in_log) const;
-  // post /api/doodle/ai/light/render_report/{task_id} —— 工作机回传一轮 AI 灯光渲染结果（§15.12）
-  boost::asio::awaitable<nlohmann::json> post_ai_light_render_report(uuid in_task_id, const nlohmann::json& in_report)
-      const;
-  // post /api/doodle/ai/light/render_report_local/{session_id}/{iteration} —— 引擎内原生路线回传（D54）。
-  // 这条路线没有 server_task_info 行，所以轮次在路径上；身份是发起人 JWT（不是工作机），
-  // 服务端因此会做项目权限检查（与工作机那条相反）。
-  boost::asio::awaitable<nlohmann::json> post_ai_light_render_report_local(
-      uuid in_session_id, std::int32_t in_iteration, const nlohmann::json& in_report
-  ) const;
-  // post /api/doodle/ai/light/session/{session_id}/iterate —— 推进会话。本机客户端用它拿 launch_plan（D55）：
-  // 服务端这条路线**不建队列任务**，直接把这一轮要渲染的东西放在响应的 launch_plan 键里返回。
-  boost::asio::awaitable<nlohmann::json> post_ai_light_session_iterate(uuid in_session_id) const;
   // post /api/auth/login —— 本机客户端用发起人身份登录，拿到 access_token 后由 set_req_headers 带上。
   boost::asio::awaitable<std::string> login(const std::string& in_email, const std::string& in_password);
-  // post /api/doodle/ai/light/candidate/{candidate_id}/begin_sequence —— 开始上传候选的帧序列。
-  boost::asio::awaitable<void> begin_ai_light_candidate_sequence(uuid in_candidate_id) const;
-  // post /api/doodle/ai/light/candidate/{candidate_id}/upload_frame —— 上传候选的一帧。
-  boost::asio::awaitable<void> upload_ai_light_candidate_frame(uuid in_candidate_id, FSys::path in_frame_path) const;
-  // post /api/doodle/ai/light/candidate/{candidate_id}/finish_sequence —— 结束候选的帧序列上传。
-  boost::asio::awaitable<void> finish_ai_light_candidate_sequence(uuid in_candidate_id, std::int32_t in_frame_rate) const;
   // post /api/doodle/stop-server
   void stop_server() const;
   // 获取下一个任务
@@ -208,10 +189,6 @@ class DOODLELIB_API kitsu_client {
   boost::asio::awaitable<FSys::path> download_depth_file(uuid in_depth_id) const;
   // 深度估计文件传输 — PUT /api/seedance2/depth/{depth_id}
   boost::asio::awaitable<void> upload_depth_file(uuid in_depth_id, FSys::path in_file_path) const;
-
-  // get /api/doodle/ai/light/session/{session_id}/iteration —— 获取会话当前轮次，
-  // 响应体是 ai_light_current_iteration_t（iteration / state / render_at / feedback_text / rigs）。
-  boost::asio::awaitable<nlohmann::json> get_ai_light_session_iteration(uuid in_session_id) const;
 
   // post /api/data/jobs/computer/{hardware_id}/task —— 工作机主动接取一个任务，没有任务时返回空 json
   boost::asio::awaitable<nlohmann::json> get_computer_task(

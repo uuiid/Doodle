@@ -66,8 +66,6 @@ struct DOODLE_CORE_API task {
   uuid ai_generate_entity_id_;
   uuid subproject_id_;
 
-  uuid ai_light_session_id_;
-
   std::int64_t retry_count_{0};
   bool archived_;
   friend void to_json(nlohmann::json& j, const task& p) {
@@ -92,7 +90,6 @@ struct DOODLE_CORE_API task {
     j["completion_tokens"]     = p.completion_tokens_;
     j["ai_generate_entity_id"] = p.ai_generate_entity_id_;
     j["subproject_id"]         = p.subproject_id_;
-    j["ai_light_session_id"]   = p.ai_light_session_id_;
     j["retry_count"]           = p.retry_count_;
   }
   friend void from_json(const nlohmann::json& j, task& p) {
@@ -106,7 +103,6 @@ struct DOODLE_CORE_API task {
 
     if (j.contains("archived")) j.at("archived").get_to(p.archived_);
     if (j.contains("model_name")) j.at("model_name").get_to(p.model_name_);
-    if (j.contains("ai_light_session_id")) j.at("ai_light_session_id").get_to(p.ai_light_session_id_);
   }
 };
 

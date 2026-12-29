@@ -34,8 +34,6 @@ enum class server_task_info_type : std::int32_t {
   project_sync,
   // 深度估计
   depth_estimation,
-  // AI 灯光：一次派发渲染一轮候选
-  ai_light,
 };
 
 DOODLE_JSON_SERIALIZE_ENUM_STRICT(
@@ -51,7 +49,6 @@ DOODLE_JSON_SERIALIZE_ENUM_STRICT(
                                {server_task_info_type::create_rig_sk, "create_rig_sk"},
                                {server_task_info_type::project_sync, "project_sync"},
                                {server_task_info_type::depth_estimation, "depth_estimation"},
-                               {server_task_info_type::ai_light, "ai_light"},
                            }
 );
 

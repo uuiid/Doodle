@@ -38,7 +38,6 @@ get:
           - create_rig_sk
           - project_sync
           - depth_estimation
-          - ai_light
       description: |
         按任务类型过滤。取值必须是 `server_task_info_type` 的枚举名
         （`http_method/local/task_info.cpp:275` 用 `magic_enum::enum_cast` 转成枚举，
