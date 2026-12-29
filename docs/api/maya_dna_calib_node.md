@@ -28,7 +28,7 @@
 
 ```
 控制器（ctrl*）
-    │  g_ctrl[0..51] + semantic[0..14]
+    │  g_ctrl[0..53] + semantic[0..14]
     ▼
 doodle_dna_calib_node      系数矩阵换算成 174 个 DNA GUI 值，再经 RigLogic 解算
     │  output_join_transforms / rotations / scales
@@ -86,11 +86,11 @@ cmds.setAttr(node + ".dna_file_path", r"D:/dna/Ch2000A/head_06.dna", type="strin
 | --- | --- | --- | --- | --- |
 | `dna_file_path` | `dna_p` | `string` | 输入 | DNA 文件路径，只读一次 |
 | `gui_control_list` | `gui_cl` | `double` 数组 | 输入 | DNA GUI 控制值，174 个 |
-| `g_ctrl` | `gct` | `double` 数组 | 输入 | 简单绑定控制器分量，**52** 个 |
+| `g_ctrl` | `gct` | `double` 数组 | 输入 | 简单绑定控制器分量，**54** 个 |
 | `semantic` | `sem` | `double` 数组 | 输入 | 音素通道，**15** 个 |
 | `use_face_map` | `ufm` | `bool` | 输入 | `true` 走映射模式，`false` 直读 `gui_control_list` |
 | `face_map_samples` | `fms` | 复合数组 | 输入 | 拟合样本，见第 12 节 |
-| `face_map_coef` | `fmc` | `double` 数组 | 输入 | 覆盖用的系数矩阵，23316 个（正向 11658 + 负向 11658）；空则用编译期默认值 |
+| `face_map_coef` | `fmc` | `double` 数组 | 输入 | 覆盖用的系数矩阵，24012 个（正向 12006 + 负向 12006）；空则用编译期默认值 |
 | `output_join_transforms` | `out_jt` | `double` 数组 | 输出 | 关节平移，7560 个 |
 | `output_join_rotations` | `out_jr` | `angle` 数组 | 输出 | 关节旋转，7560 个 |
 | `output_join_scales` | `out_js` | `double` 数组 | 输出 | 关节缩放，7560 个 |
@@ -132,9 +132,9 @@ values = cmds.doodle_dna_gui_value()     # 174 个值，下标与 gui_control_li
 
 > **接线前先核对目标场景里是否存在同名属性。** 通道表里的控制器名来自 G（简单绑定源）。目标场景（如 `Ch001F_rig_zsf_ma`）若缺少某个属性，该通道静默失效——不会报错，但对应表情不会动。已知缺失见 5.6。
 
-### 5.2 `g_ctrl` 通道对照表（52 个，索引 0–51）
+### 5.2 `g_ctrl` 通道对照表（54 个，索引 0–53）
 
-索引即数组下标，顺序固定。误差列为该通道用 DNA 基拟合时的相对误差（越小越好）；`—` 表示该通道在 G 中零位移、不可映射，系数全 0。
+索引即数组下标，顺序固定。误差列记录早期自动拟合结果，不代表当前绑定组校准后的误差。`—` 表示没有自动拟合数据。
 
 | 索引 | 控制器 | 属性 | 拟合误差 | 索引 | 控制器 | 属性 | 拟合误差 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -164,8 +164,20 @@ values = cmds.doodle_dna_gui_value()     # 174 个值，下标与 gui_control_li
 | 23 | `ctrlEye_L` | `translateX` | 0.228 | 49 | `ctrlNose_L` | `translateY` | 0.578 |
 | 24 | `ctrlEye_L` | `translateY` | 0.345 | 50 | `ctrlNose_R` | `translateX` | 0.946 |
 | 25 | `ctrlEye_R` | `blink` | 0.501 | 51 | `ctrlNose_R` | `translateY` | 0.564 |
+| 52 | `ctrlEye_L` | `wide` | — | 53 | `ctrlEye_R` | `wide` | — |
+
+**瞪大眼**：将左右控制器的 `wide` 属性分别接到 `g_ctrl[52]` 和 `g_ctrl[53]`，源属性范围设为 `0–10`。节点不自动创建控制器或接线。
+
+| 输入 | DNA GUI 目标 | 正向权重 | 负向权重 |
+| --- | --- | --- | --- |
+| `g_ctrl[52]` | `gui_control_list[10]`（`CTRL_L_eye_blink.ty`） | -0.1 | 0 |
+| `g_ctrl[53]` | `gui_control_list[11]`（`CTRL_R_eye_blink.ty`） | -0.1 | 0 |
+
+默认矩阵中，每个 `wide` 只影响同侧眼睛。单独输入 `0 / 5 / 10` 时，目标 GUI 值为 `0 / -0.5 / -1`。`blink` 的正向权重仍为 `+0.1`，两者与情绪等其他通道先相加，再截断到 `[-1, 1]`。例如同侧 `blink=5`、`wide=5` 且其他输入为零时，结果为 `0`。
 
 ### 5.3 `semantic` 通道对照表（15 个，索引 0–14）
+
+音素仍连接 `semantic[0..14]`，在正、负两套矩阵中均对应第 54–68 行（从 0 起算）。
 
 | 索引 | 控制器 | 属性 | 拟合误差 | 索引 | 控制器 | 属性 | 拟合误差 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -204,9 +216,9 @@ values = cmds.doodle_dna_gui_value()     # 174 个值，下标与 gui_control_li
 | `ctrlPhonemes_M.jaw` | 无该属性，且 G 中零位移 | 无影响 |
 | `ctrlPhonemes_M.lip` | 无该属性，且 G 中零位移 | 无影响 |
 
-接完线后建议统计实际连上的数量：67 个通道里，`Ch001F_rig_zsf_ma` 能连上 61 个。
+原场景曾接入 61 个通道。新增的两个 `wide` 需要单独接线；缺少某个通道时保留其下标，不要将后续输入前移。
 
-> 反过来，目标场景可能有本映射**不认识**的控制器（如旧的 `ctrlPhonemes_M.gk` / `lntd` / `schwa`）。它们不在 67 个通道内，接了也不会被驱动。
+> 反过来，目标场景可能有本映射**不认识**的控制器（如旧的 `ctrlPhonemes_M.gk` / `lntd` / `schwa`）。它们不在 69 个通道内，接了也不会被驱动。
 
 
 ---
@@ -486,7 +498,7 @@ cmds.loadPlugin("doodle_maya_2024.mll", quiet=True)
 dc = cmds.createNode("doodle_dna_calib_node", name="doodle_dna_calib1")
 cmds.setAttr(dc + ".dna_file_path", r"D:/dna/Ch2000A/head_06.dna", type="string")
 
-# 1) 控制器 → dna_calib_node（52 + 15 个输入，见 5.2–5.3 通道表）
+# 1) 控制器 → dna_calib_node（54 + 15 个输入，见 5.2–5.3 通道表）
 for i, (ctrl, attr) in enumerate(g_ctrl_sources):
     cmds.connectAttr("%s.%s" % (ctrl, attr), "%s.g_ctrl[%d]" % (dc, i), force=True)
 for i, (ctrl, attr) in enumerate(semantic_sources):
@@ -516,7 +528,7 @@ cmds.connectAttr("%s.output_join_transforms[0]" % dc, "someNode.someAttr")
 | 项目 | 说明 |
 | --- | --- |
 | 解算结果 | 与官方一致。中性姿态在四个网格（头 / 牙 / 左眼 / 右眼）上的顶点最大差为 `0.000000` |
-| 输入通道 | 官方 251 个 FACS 语义输入；本节点 174 个 DNA GUI 控制值，或 67 个控制器通道（52 + 15）经系数矩阵映射 |
+| 输入通道 | 官方 251 个 FACS 语义输入；本节点 174 个 DNA GUI 控制值，或 69 个控制器通道（54 + 15）经系数矩阵映射 |
 | FACS 面板 | 依赖官方节点，本节点不支持 |
 | 关节顺序 | 与 DNA 一致（870 个），需要按名字映射到场景的 840 个 `FACIAL_*` 关节 |
 
@@ -546,14 +558,14 @@ cmds.connectAttr("%s.output_join_transforms[0]" % dc, "someNode.someAttr")
 
 ## 12. 用样本修正映射矩阵
 
-系数矩阵默认编译在插件里。若某条通道的实际效果不满意，可以用「单通道样本」覆盖掉对应的那一列，不需要重新编译。
+系数矩阵默认编译在插件里。若某条通道的实际效果不满意，可以用「单通道样本」重算该通道对应方向的系数行，不需要重新编译。
 
 ### 12.1 原理
 
-控制器是**双向**的（如 `translateX` 可正可负），但 DNA 的 GUI 值只能是 `[0, 1]`。因此映射按方向拆成两套系数：
+两套矩阵各有 69 行、174 列。输入的符号决定使用哪套矩阵，权重本身可以是负值。例如 `wide` 输入为正，取正向矩阵中的 `-0.1`。
 
 ```
-gui[i] = clamp( Σ_c ( coef_pos[c][i] · max(ctrl[c], 0) + coef_neg[c][i] · max(-ctrl[c], 0) ), 0, 1 )
+gui[i] = clamp( Σ_c ( coef_pos[c][i] · max(ctrl[c], 0) + coef_neg[c][i] · max(-ctrl[c], 0) ), -1, 1 )
 ```
 
 - `ctrl ≥ 0` 走 `coef_pos`
@@ -572,7 +584,7 @@ gui[i] = clamp( Σ_c ( coef_pos[c][i] · max(ctrl[c], 0) + coef_neg[c][i] · max
 | `face_map_sample_value` | `fmsv` | `double` | 该通道的取值（**不能为 0**；正负决定写入哪一组系数） |
 | `face_map_sample_gui` | `fmsg` | `double` 数组 | 该通道单独取此值时的 174 个 GUI 值 |
 
-**样本语义是严格的单通道**：填入的 `gui` 必须是「只有这一条通道非零、其余全 0」时的结果。命令会按 `gui / |value|` 反解系数并校验落在 `[0, 1]` 内，越界直接报错。同一通道有多条样本时按最小二乘拟合，见 [maya_commands.md](maya_commands.md) 的「计算规则」。
+**样本语义是严格的单通道**：填入的 `gui` 必须是「只有这一条通道非零、其余全 0」时的结果。命令会按 `gui / |value|` 反解系数并校验落在 `[-1, 1]` 内，越界直接报错。同一通道有多条样本时按最小二乘拟合，见 [maya_commands.md](maya_commands.md) 的「计算规则」。
 
 ```python
 base = node + ".face_map_samples[0]"
@@ -599,10 +611,10 @@ cmds.doodle_face_map_fit()
 2. 逐条校验：值为 0 报错；`gui` 分量数 ≠ 174 报错；通道名不在表里报错
 3. 按 `value` 的符号把样本分到正、负两组
 4. 每组以对应的编译期默认矩阵为基础，按通道分组做最小二乘 `coef = Σ(gui·|value|) / Σ(value²)`
-5. 校验结果落在 `[0, 1]` 内，越界报错
-6. 写入 `face_map_coef[0..23315]`：`[0..11657]` 是正向，`[11658..23315]` 是负向
+5. 校验结果落在 `[-1, 1]` 内，越界报错
+6. 写入 `face_map_coef[0..24011]`：`[0..12005]` 是正向，`[12006..24011]` 是负向
 
-写入后节点立即改用覆盖矩阵，无需重开场景。`face_map_coef` 会存进 `.ma`。
+`face_map_coef` 随场景保存。旧版覆盖矩阵不迁移，元素数不足 24012 时使用默认权重。如需保留手工调整，请用原样本重新拟合。
 
 验证拟合结果可以读节点实际下发的值：
 
@@ -618,15 +630,15 @@ values = cmds.doodle_dna_gui_value()     # 174 个值
 清空 `face_map_coef`：
 
 ```python
-for i in range(23316):
+for i in range(24012):
     cmds.removeMultiInstance(node + ".face_map_coef[%d]" % i, b=True)
 ```
 
-元素数少于 23316 时节点自动退回编译期默认矩阵。
+元素数少于 24012 时节点自动退回编译期默认矩阵。
 
 ### 12.5 注意
 
-- 样本只覆盖**单列**，未给样本的通道完全不受影响
+- 每次拟合从默认矩阵开始，未提供样本的通道及方向采用默认权重
 - 正负两组互不影响：只给正向样本时，负向仍用编译期默认值
 - 恢复默认后样本属性仍在，可再次调用 `doodle_face_map_fit`
 - 原始矩阵与各通道的拟合误差见 5.2–5.3 的误差列，优先修正误差大的通道（如 `ctrlNose_L/R.translateX` 0.95、`ctrlEye_L/R.pupil` 0.85）

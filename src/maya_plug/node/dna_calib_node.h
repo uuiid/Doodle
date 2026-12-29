@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <maya_plug/data/face_map_data.h>
 #include <maya_plug/maya_plug_fwd.h>
 
 #include <maya/MPxNode.h>
@@ -27,9 +28,9 @@ class dna_calib_node : public MPxNode {
 
   const static constexpr std::string_view node_name{"doodle_dna_calib_node"};
 
-  using channel_value_array_t = std::array<double, 67>;
-  using gui_value_array_t     = std::array<double, 174>;
-  using coef_array_t          = std::array<double, 67 * 174>;
+  using channel_value_array_t = std::array<double, face_map::k_channel_count>;
+  using gui_value_array_t     = std::array<double, face_map::k_input_count>;
+  using coef_array_t          = std::array<double, face_map::k_channel_count * face_map::k_input_count>;
 
   // DNA文件路径
   static MObject dna_file_path;

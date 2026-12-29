@@ -138,11 +138,11 @@ cmds.doodle_face_map_fit()
 
 ### 用途
 
-`doodle_dna_calib_node` 把 52 + 15 个控制器通道换算成 174 个 DNA GUI 值，系数矩阵默认编译在插件里，改一次就要重编译。
+`doodle_dna_calib_node` 把 54 + 15 个控制器通道换算成 174 个 DNA GUI 值，系数矩阵默认编译在插件里，改一次就要重编译。
 
-本命令让绑定人员在不重新编译的前提下修正某几条通道：给出「这条通道单独取某个值时，期望的 174 个 GUI 值是什么」，命令反解出对应列并写进节点的 `face_map_coef` 属性。
+本命令让绑定人员在不重新编译的前提下修正某几条通道：给出「这条通道单独取某个值时，期望的 174 个 GUI 值是什么」，命令反解出对应方向的系数行并写进节点的 `face_map_coef` 属性。
 
-矩阵每列对应一条通道，因此**样本只影响它自己那一列**，其余通道完全不变。
+每套矩阵有 69 行、174 列。每次拟合以默认矩阵为基础，只有提供了样本的通道及方向会被重算。
 
 实现见 `src/maya_plug/command/face_map_fit_command.cpp`。
 
@@ -171,18 +171,18 @@ cmds.doodle_face_map_fit()
 
 ### 计算规则
 
-控制器是双向的（可取负值），而 DNA 的 GUI 值只能是 `[0, 1]`，所以映射按方向拆成两套系数：
+输入的正负决定使用哪套矩阵，两套矩阵都允许负权重。`ctrlEye_L.wide` 和 `ctrlEye_R.wide` 的默认正向权重都是 `-0.1`，负向权重为零。
 
 ```
-gui[i] = clamp( Σ_c ( coef_pos[c][i] · max(ctrl[c], 0) + coef_neg[c][i] · max(-ctrl[c], 0) ), 0, 1 )
+gui[i] = clamp( Σ_c ( coef_pos[c][i] · max(ctrl[c], 0) + coef_neg[c][i] · max(-ctrl[c], 0) ), -1, 1 )
 ```
 
-命令据此分两步：
+拟合步骤：
 
 1. 以编译期默认矩阵 `k_channel_coef_pos` / `k_channel_coef_neg` 为初始值
 2. 逐条样本定位通道在 `k_channel_names` 里的下标 `c`，并按 `value` 的符号分到正、负两组
 3. 每组内按 `c` 再分组，每个分量独立求解：`coef = Σ(gui_i · |value_i|) / Σ(value_i²)`
-4. 正向结果写入 `face_map_coef[0..11657]`，负向写入 `face_map_coef[11658..23315]`
+4. 正向结果写入 `face_map_coef[0..12005]`，负向写入 `face_map_coef[12006..24011]`
 
 第 3 步是**过原点的线性回归**：
 
@@ -192,7 +192,7 @@ gui[i] = clamp( Σ_c ( coef_pos[c][i] · max(ctrl[c], 0) + coef_neg[c][i] · max
 
 采样值的绝对值越大权重越高（`value²`），因为满量程样本更能代表该通道的期望表现。
 
-节点在 `compute` 时若发现 `face_map_coef` 的元素数 ≥ 23316，改用该覆盖矩阵；否则使用编译期默认值。
+节点在 `compute` 时若发现 `face_map_coef` 的元素数 ≥ 24012，改用该覆盖矩阵；否则使用编译期默认值。
 
 ### 返回值
 
@@ -217,7 +217,7 @@ gui[i] = clamp( Σ_c ( coef_pos[c][i] · max(ctrl[c], 0) + coef_neg[c][i] · max
 | 某个样本的 `value` 为 0 | 命令失败，消息 `样本 <通道> 的值为 0, 无法反解系数` |
 | 某个样本的 `gui` 元素数不等于 174 | 命令失败，消息 `样本 <通道> 的 gui 分量数为 N, 应为 174` |
 | 通道名不在映射表中 | 命令失败，消息 `样本通道 <通道> 不在映射表中` |
-| `gui[i] / \|value\|` 超出 `[0, 1]` | 命令失败，消息 `通道 <通道> 第 i 个分量拟合结果为 X, 超出 [0, 1]` |
+| 分组拟合得到的系数超出 `[-1, 1]`（容差 `1e-9`） | 命令失败，消息 `通道 <通道> 第 i 个分量拟合结果为 X, 超出 [-1, 1]` |
 
 **失败时不会写入任何系数**，`face_map_coef` 保持调用前的状态。
 
@@ -239,16 +239,16 @@ cmds.select(node)
 cmds.doodle_face_map_fit()
 ```
 
-`gui_values` 必须是长度 174 的序列，且每个值都在 `[0, 1]` 内。
+`gui_values` 必须是长度 174 的序列。例如拟合 `ctrlEye_L.wide` 时，可设 `value=10`、`gui_values[10]=-1`，其余分量为零，得到正向系数 `-0.1`。右眼使用 `ctrlEye_R.wide` 和 `gui_values[11]`。
 
 ### 备注
 
 - 多个样本可以一次写入（`face_map_samples[0]`、`[1]`、`[2]`…），命令一次处理全部
-- 同一条通道出现多次时，所有样本**一起参与最小二乘**，与样本顺序无关
+- 同一通道、同一方向出现多次时，该组样本**一起参与最小二乘**，与样本顺序无关
 - 正负两组互不影响：只给正向样本时，负向仍用编译期默认值
 - `ctrlCheek_L/R.translateY`、`ctrlNose_L/R.translateY` 在简单绑定里负方向没有形变，负向系数全 0
 - 结果写入 `face_map_coef` 后会存进 `.ma`，重开场景依然有效
-- 恢复默认：对 `face_map_coef[0..23315]` 逐个 `removeMultiInstance(..., b=True)`，元素数不足 23316 时节点自动退回编译期矩阵
+- 恢复默认：对 `face_map_coef[0..24011]` 逐个 `removeMultiInstance(..., b=True)`，元素数不足 24012 时节点自动退回编译期矩阵
 - 样本属性本身不会被命令清除，可反复调用 `doodle_face_map_fit` 重新拟合
 
 ### 相关文档
@@ -378,7 +378,7 @@ names = cmds.doodle_dna_gui_names()
 
 ### 用途
 
-节点的 `gui_control_list` 是 `double` 数组，只有值为 0..1，看不到每个下标代表哪个表情通道。本命令把 DNA 里的名称按同一顺序取出来，用于对账、写配置、排查某个索引该给什么值。
+节点的 `gui_control_list` 是 `double` 数组，只存数值，看不到每个下标代表哪个表情通道。本命令把 DNA 里的名称按同一顺序取出来，用于对账、写配置、排查某个索引该给什么值。
 
 名称来自 DNA 文件本身（`getGUIControlName(index)`），下标与 `gui_control_list` **一一对应**。
 
@@ -496,20 +496,20 @@ values = cmds.doodle_dna_gui_value()
 
 | `use_face_map` | 返回值 |
 | --- | --- |
-| `true`（映射模式，默认） | `g_ctrl`（52）+ `semantic`（15）经系数矩阵算出的 174 个 GUI 值 |
+| `true`（映射模式，默认） | `g_ctrl`（54）+ `semantic`（15）经系数矩阵算出的 174 个 GUI 值 |
 | `false`（直接模式） | 原样返回 `gui_control_list` 的值 |
 
 映射模式下的计算**与节点 `compute` 走的完全是同一份代码**：两者都调用 `dna_calib_node::calc_gui_values()`，因此命令返回的数值就是节点实际下发给 RigLogic 的数值，不存在“命令算一套、节点算另一套”的偏差。
 
 系数来源：
 
-- 节点上有 `face_map_coef`（元素数 ≥ 23316）时用它
+- 节点上有 `face_map_coef`（元素数 ≥ 24012）时用它
 - 否则用编译期默认的 `k_channel_coef_pos` / `k_channel_coef_neg`
 
 计算规则（与节点一致）：
 
 ```
-gui[i] = clamp( Σ_c ( coef_pos[c][i] · max(ctrl[c], 0) + coef_neg[c][i] · max(-ctrl[c], 0) ), 0, 1 )
+gui[i] = clamp( Σ_c ( coef_pos[c][i] · max(ctrl[c], 0) + coef_neg[c][i] · max(-ctrl[c], 0) ), -1, 1 )
 ```
 
 通道定义见 [maya_dna_calib_node.md](maya_dna_calib_node.md) 的 5.2–5.3。
@@ -518,10 +518,7 @@ gui[i] = clamp( Σ_c ( coef_pos[c][i] · max(ctrl[c], 0) + coef_neg[c][i] · max
 
 `MDoubleArray`，固定 **174** 项，下标与 `gui_control_list` 一一对应。
 
-```python
-# 映射模式下 g_ctrl[8] = 1.0 时
-[0.00226, 0.00346, 0.0, 0.0, 0.00317, 0.00509, 0.0, 0.00059, ...]
-```
+例如使用默认矩阵且只有 `g_ctrl[52] = 5` 时，返回的 `values[10]` 为 `-0.5`，其余分量为 `0`。
 
 未赋值/未连线的元素按 `0` 返回。
 
@@ -547,7 +544,7 @@ values = cmds.doodle_dna_gui_value()
 # 与通道名对照，找出哪些通道有值
 names = cmds.doodle_dna_gui_names()
 for i, (name, v) in enumerate(zip(names, values)):
-    if v > 1e-9:
+    if abs(v) > 1e-9:
         print("%3d  %-32s %.5f" % (i, name, v))
 ```
 
@@ -574,7 +571,7 @@ float $values[] = `doodle_dna_gui_value`;
 
 ### 备注
 
-- 返回值已是 `clamp(0, 1)` 之后的结果，与真正下发给 RigLogic 的数值相同
+- 映射模式下返回 `clamp(-1, 1)` 后的结果；直接模式原样返回输入值
 - 直接模式下若元素不存在于 `gui_control_list`，对应位置返回 `0`
 - 命令只读，不修改节点属性，也不会因为读取而创建数组元素
 - 与 `doodle_dna_gui_names` 配合使用：一个给值、一个给名称，下标对齐

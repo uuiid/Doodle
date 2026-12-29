@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from config import MAP_JSON, ROOT
+from config import CHANNEL_COUNT, INPUT_COUNT, MAP_JSON, PHONEMES, ROOT, SEM_OFFSET, WIDE_GUI
 
 DATA_DIR = ROOT / "src" / "maya_plug" / "data"
 HDR = DATA_DIR / "face_map_data.h"
@@ -60,6 +60,16 @@ def main():
     else:
         log("沿用既有通道顺序 %d 个" % len(order))
 
+    phonemes = ["ctrlPhonemes_M." + name for name in PHONEMES]
+    order = [name for name in order if name not in WIDE_GUI and name not in phonemes] + list(WIDE_GUI) + phonemes
+    if n_in != INPUT_COUNT or len(order) != CHANNEL_COUNT or len(set(order)) != CHANNEL_COUNT:
+        raise ValueError("控制器通道或 GUI 数量与映射定义不符")
+    for name, index in WIDE_GUI.items():
+        row = [0.0] * n_in
+        row[index] = -0.1
+        pos[name] = {"coef": row}
+        neg.pop(name, None)
+
     missing = [n for n in order if n not in pos and n not in neg]
     if missing:
         log("警告: 两个方向都没有系数的通道 %s" % missing)
@@ -69,7 +79,9 @@ def main():
         f.write("#include <array>\n#include <cstddef>\n#include <string_view>\n\n")
         f.write("namespace doodle::maya_plug::face_map {\n\n")
         f.write("constexpr std::size_t k_input_count{%d};\n" % n_in)
-        f.write("constexpr std::size_t k_channel_count{%d};\n\n" % len(order))
+        f.write("constexpr std::size_t k_g_ctrl_count{%d};\n" % SEM_OFFSET)
+        f.write("constexpr std::size_t k_semantic_count{%d};\n" % len(phonemes))
+        f.write("constexpr std::size_t k_channel_count{k_g_ctrl_count + k_semantic_count};\n\n")
         f.write("inline constexpr std::array<std::string_view, k_channel_count> k_channel_names{\n")
         for n in order:
             f.write('    "%s",\n' % n)
@@ -90,11 +102,11 @@ def main():
         f.write("static_assert(k_channel_names.size() == k_channel_count);\n\n")
         f.write("}  // namespace doodle::maya_plug::face_map\n")
 
-    ep = [pos[n]["rel_err"] for n in order if n in pos]
+    ep = [pos[n]["rel_err"] for n in order if n in pos and n not in WIDE_GUI]
     en = [neg[n]["rel_err"] for n in order if n in neg]
     log("写入 %s" % HDR)
     log("通道 %d, 输入 %d" % (len(order), n_in))
-    log("正向 %d 通道, 误差 平均 %.4f 最大 %.4f" % (len(ep), sum(ep) / len(ep), max(ep)))
+    log("正向拟合 %d 通道, 固定映射 %d 通道, 误差 平均 %.4f 最大 %.4f" % (len(ep), len(WIDE_GUI), sum(ep) / len(ep), max(ep)))
     log("负向 %d 通道, 误差 平均 %.4f 最大 %.4f" % (len(en), sum(en) / len(en), max(en)))
     log("文件 %.1f KB" % (HDR.stat().st_size / 1024))
 

@@ -88,7 +88,7 @@ def main():
 
     log("")
     log("%-3s %-30s %8s %8s %8s" % ("#", "通道", "+1 关节", "-1 关节", "网格位移"))
-    for idx in (0, 8, 16, 23, 35, 46, 47, 52, 60):
+    for idx in (0, 8, 16, 23, 35, 46, 47, 52, 53, SEM_OFFSET, SEM_OFFSET + 8):
         ok_a = drive(idx, 1.0)
         a = {i: cmds.getAttr("%s.output_join_transforms[%d]" % (node, i)) for i in out_idx}
         va = verts()

@@ -19,7 +19,7 @@ maya.standalone.initialize(name="python")
 import maya.api.OpenMaya as om2
 import maya.cmds as cmds
 
-from config import EMOTIONS, G_MESHES, G_ROOT, PHONEMES, POSITION_CTRLS, PROBE_VALUE, POS_AXES, SCENE_G, WORK
+from config import CHANNEL_COUNT, G_MESHES, G_ROOT, PROBE_VALUE, SCENE_G, WIDE_GUI, WORK
 
 SKIP = {
     "visibility", "displayOrder", "lodVisibility", "intermediateObject",
@@ -90,9 +90,11 @@ def main():
     log("网格 %s" % {k: len(v) // 3 for k, v in paths.items()})
 
     ctrls = collect_controls(G_ROOT)
-    log("控制器属性 %d 个" % len(ctrls))
-    if len(ctrls) != 67:
-        log("警告: 期望 67 个通道, 实际 %d" % len(ctrls))
+    sampled = [(p, kn, a) for p, kn, a in ctrls if kn + "." + a not in WIDE_GUI]
+    expected = CHANNEL_COUNT - len(WIDE_GUI)
+    log("采样控制器属性 %d 个" % len(sampled))
+    if len(sampled) != expected:
+        log("警告: 期望 %d 个采样通道, 实际 %d" % (expected, len(sampled)))
 
     def reset():
         for p, _, a in ctrls:
@@ -108,7 +110,7 @@ def main():
     cols = []
     cols_neg = []
     meta = []
-    for i, (p, kn, a) in enumerate(ctrls):
+    for i, (p, kn, a) in enumerate(sampled):
         reset()
         cmds.setAttr("%s.%s" % (p, a), PROBE_VALUE)
         cols.append(snap())
@@ -117,7 +119,7 @@ def main():
         cols_neg.append(snap())
         meta.append({"ctrl": kn, "attr": a, "path": p})
         if (i + 1) % 10 == 0:
-            log("%d/%d %.0fs" % (i + 1, len(ctrls), time.time() - t0))
+            log("%d/%d %.0fs" % (i + 1, len(sampled), time.time() - t0))
 
     reset()
     back = snap()

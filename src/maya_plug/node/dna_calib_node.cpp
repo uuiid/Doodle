@@ -238,7 +238,7 @@ dna_calib_node::gui_value_array_t dna_calib_node::calc_gui_values(
 }
 
 MStatus dna_calib_node::apply_ctrl_mapping(MDataBlock& in_data_block) {
-  constexpr auto l_sem_offset    = 52;
+  constexpr auto l_sem_offset    = face_map::k_g_ctrl_count;
   constexpr auto l_channel_count = face_map::k_channel_count;
   constexpr auto l_input_count   = face_map::k_input_count;
 
@@ -262,7 +262,7 @@ MStatus dna_calib_node::apply_ctrl_mapping(MDataBlock& in_data_block) {
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
     const double l_value = l_sh.inputValue(&l_status).asDouble();
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-    if (l_idx < l_channel_count - l_sem_offset) l_channel[l_sem_offset + l_idx] = l_value;
+    if (l_idx < face_map::k_semantic_count) l_channel[l_sem_offset + l_idx] = l_value;
   }
 
   coef_array_t l_coef_pos{};

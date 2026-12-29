@@ -73,15 +73,14 @@ MStatus dna_gui_value_comm::doIt(const MArgList& in_args) {
   MPlug l_switch_plug = l_fn.findPlug(dna_calib_node::use_face_map, false, &l_status);
   DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
   if (l_switch_plug.asBool()) {
-    const auto l_g = read_double_array<52>(l_fn, dna_calib_node::g_ctrl, l_status);
+    const auto l_g = read_double_array<face_map::k_g_ctrl_count>(l_fn, dna_calib_node::g_ctrl, l_status);
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
-    const auto l_s = read_double_array<15>(l_fn, dna_calib_node::semantic, l_status);
+    const auto l_s = read_double_array<face_map::k_semantic_count>(l_fn, dna_calib_node::semantic, l_status);
     DOODLE_CHECK_MSTATUS_AND_RETURN_IT(l_status);
 
     dna_calib_node::channel_value_array_t l_channel{};
-    constexpr std::size_t l_sem_offset = 52;
     std::copy(l_g.begin(), l_g.end(), l_channel.begin());
-    std::copy(l_s.begin(), l_s.end(), l_channel.begin() + l_sem_offset);
+    std::copy(l_s.begin(), l_s.end(), l_channel.begin() + face_map::k_g_ctrl_count);
 
     dna_calib_node::coef_array_t l_coef_pos{};
     dna_calib_node::coef_array_t l_coef_neg{};

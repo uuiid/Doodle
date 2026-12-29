@@ -55,8 +55,9 @@ RIDGE = 1e-6
 
 MESH_KEYS = ["head", "eyeL", "eyeR"]
 
-SEM_OFFSET = 52
-CHANNEL_COUNT = 67
+WIDE_GUI = {"ctrlEye_L.wide": 10, "ctrlEye_R.wide": 11}
+SEM_OFFSET = 52 + len(WIDE_GUI)
+CHANNEL_COUNT = SEM_OFFSET + len(PHONEMES)
 
 
 def inner_lip_mask(points, n_head):
