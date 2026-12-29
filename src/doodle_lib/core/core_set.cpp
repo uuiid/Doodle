@@ -100,6 +100,7 @@ void to_json(nlohmann::json& j, const core_set& p) {
   j["ue4_version"]    = p.ue4_version;
   j["user_name"]      = p.user_name;
   j["maya_version"]   = p.maya_version;
+  j["server_ip"]      = p.server_ip;
 
   j["user_work_root"] = p.user_work_root_;
 
@@ -120,6 +121,7 @@ void from_json(const nlohmann::json& j, core_set& p) {
   if (j.contains("user_name")) j.at("user_name").get_to(p.user_name);
 
   if (j.contains("maya_version")) j.at("maya_version").get_to(p.maya_version);
+  if (j.contains("server_ip")) j.at("server_ip").get_to(p.server_ip);
 
   if (j.contains("user_work_root")) j.at("user_work_root").get_to(p.user_work_root_);
   if (j.contains("public_url_port")) j.at("public_url_port").get_to(p.public_url_port_);

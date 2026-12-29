@@ -48,6 +48,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(local_setting, get) {
           {"timeout", core_set::get_set().timeout},
           {"user_work_root", core_set::get_set().user_work_root_},
           {"maya_version", core_set::get_set().maya_version},
+          {"server_ip", core_set::get_set().server_ip},
       }
   );
 }
@@ -71,6 +72,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(local_setting, post) {
     l_set.maya_version = l_json["maya_version"].get<std::int32_t>();
   if (l_json.contains("maya_version") && l_json["maya_version"].is_string())
     l_set.maya_version = std::stoi(l_json["maya_version"].get<std::string>());
+  if (l_json.contains("server_ip")) l_set.server_ip = l_json["server_ip"].get<std::string>();
 
   l_set.save();
   FSys::path l_maya_path{};
@@ -88,6 +90,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(local_setting, post) {
           {"timeout", l_set.timeout},
           {"user_work_root", l_set.user_work_root_},
           {"maya_version", l_set.maya_version},
+          {"server_ip", l_set.server_ip},
       }
   );
 }
