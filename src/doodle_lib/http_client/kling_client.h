@@ -37,10 +37,12 @@ class DOODLELIB_API kling_client : public ai_client_base {
       prompt,
       first_frame,
       last_frame,
+      refer_image,
     };
     type type_{type::prompt};
     std::string text_;
     std::string url_;
+    std::string id_;
 
     friend void to_json(nlohmann::json& j, const content_t& in_content);
   };

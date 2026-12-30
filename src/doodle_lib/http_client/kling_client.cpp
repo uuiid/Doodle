@@ -155,6 +155,11 @@ void to_json(nlohmann::json& j, const kling_client::content_t& in_content) {
       j["type"] = "last_frame";
       j["url"]  = in_content.url_;
       break;
+    case kling_client::content_t::type::refer_image:
+      j["type"] = "refer_image";
+      j["url"]  = in_content.url_;
+      j["id"]   = in_content.id_;
+      break;
   }
 }
 
@@ -232,12 +237,12 @@ kling_client::request_t::request_t(const doodle::seedance2::video_request_t& in_
   }
 
   if (l_has_image) {
-    DOODLE_CHICK_HTTP(!in_req.ratio_.has_value(), bad_request, "Kling 图生视频不支持设置画面比例");
     std::string l_prompt{};
     std::string l_first_url{};
     std::string l_last_url{};
     std::size_t l_first_count{0};
     std::size_t l_last_count{0};
+    std::vector<std::string> l_reference_urls{};
     for (const auto& l_content : in_req.content_) {
       using doodle::seedance2::video_content_type;
       using doodle::seedance2::video_image_role;
@@ -249,9 +254,13 @@ kling_client::request_t::request_t(const doodle::seedance2::video_request_t& in_
           l_content.type_ == video_content_type::image, bad_request, "Kling 图生视频不支持该内容类型"
       );
       const auto l_role = l_content.role_.value_or(video_image_role::reference_image);
+      if (l_role == video_image_role::reference_image) {
+        l_reference_urls.push_back(l_content.url_);
+        continue;
+      }
       DOODLE_CHICK_HTTP(
           l_role == video_image_role::first_frame || l_role == video_image_role::last_frame, bad_request,
-          "Kling 图生视频仅支持 first_frame / last_frame 图片"
+          "Kling 图生视频仅支持 first_frame / last_frame / reference_image 图片"
       );
       if (l_role == video_image_role::first_frame) {
         ++l_first_count;
@@ -263,10 +272,39 @@ kling_client::request_t::request_t(const doodle::seedance2::video_request_t& in_
         l_last_url = l_content.url_;
       }
     }
+    prompt_ = std::move(l_prompt);
+    if (!l_reference_urls.empty()) {
+      DOODLE_CHICK_HTTP(
+          l_first_count == 0 && l_last_count == 0, bad_request, "Kling 多图参考与首尾帧不可同时使用"
+      );
+      DOODLE_CHICK_HTTP(
+          l_reference_urls.size() <= 9, bad_request, "Kling 多图参考最多 9 张参考图, 收到 {}",
+          l_reference_urls.size()
+      );
+      DOODLE_CHICK_HTTP(!prompt_.empty(), bad_request, "Kling 多图参考必须提供提示词");
+      for (const auto& l_url : l_reference_urls)
+        DOODLE_CHICK_HTTP(!l_url.empty(), bad_request, "Kling 多图参考图片地址不能为空");
+      if (in_req.ratio_ && !in_req.ratio_->empty()) {
+        DOODLE_CHICK_HTTP(
+            is_valid_aspect_ratio(*in_req.ratio_), bad_request,
+            "Kling 后端不支持画面比例 {}, 可选 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16 / adaptive", *in_req.ratio_
+        );
+        settings_.aspect_ratio_ = *in_req.ratio_;
+      }
+      contents_.push_back(content_t{.type_ = content_t::type::prompt, .text_ = prompt_});
+      for (std::size_t l_index = 0; l_index < l_reference_urls.size(); ++l_index)
+        contents_.push_back(content_t{
+            .type_ = content_t::type::refer_image,
+            .url_  = std::move(l_reference_urls[l_index]),
+            .id_   = fmt::format("图{}", l_index + 1),
+        });
+      mode_ = mode::image_to_video;
+      return;
+    }
+    DOODLE_CHICK_HTTP(!in_req.ratio_.has_value(), bad_request, "Kling 图生视频不支持设置画面比例");
     DOODLE_CHICK_HTTP(l_first_count == 1, bad_request, "Kling 图生视频必须包含 1 张 first_frame 首帧图");
     DOODLE_CHICK_HTTP(!l_first_url.empty(), bad_request, "Kling 图生视频首帧图地址不能为空");
     if (l_last_count == 1) DOODLE_CHICK_HTTP(!l_last_url.empty(), bad_request, "Kling 图生视频尾帧图地址不能为空");
-    prompt_ = std::move(l_prompt);
     if (!prompt_.empty()) contents_.push_back(content_t{.type_ = content_t::type::prompt, .text_ = prompt_});
     contents_.push_back(content_t{.type_ = content_t::type::first_frame, .url_ = std::move(l_first_url)});
     if (l_last_count == 1)

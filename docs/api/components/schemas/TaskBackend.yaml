@@ -84,6 +84,11 @@ description: |
       尾帧最多 1 张；文本转成 `contents[type=prompt]`（可缺省），图片按首帧、尾帧顺序转成
       `contents[type=first_frame|last_frame]`，不填图片 `id`。图片相对路径会经公网签名 URL 转换，
       绝对 URL 原样保留。不支持 `ratio`，其它角色或视频/音频内容返回 400。
+    - 含 `role=reference_image`（或 `role` 缺省）的图片：多图参考图生视频。1–9 张参考图，
+      `contents[type=prompt]` 必填不可为空，参考图按传入顺序转成 `contents[type=refer_image]`，
+      `id` 依次为 `图1`、`图2`…，Prompt 中通过 `@图N` 引用；支持 `ratio`
+      `21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16 / adaptive` 并映射到 `settings.aspect_ratio`
+      （未传不发送，上游默认 `adaptive`）；与首尾帧不可混用，混用返回 400。
     - `content` 只有一个 `type=draft_task` 且 `draft_task.id` 非空：样片生正片，`draft_task.id`
       即样片任务查询响应里 `outputs[].id`（480p 样片）的 `draft_id`。不接受文本/图片/`ratio`/`duration`，
       `resolution` 只能留空或 `1080p`。

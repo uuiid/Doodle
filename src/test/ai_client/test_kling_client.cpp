@@ -658,16 +658,138 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kling_client, get) {
     DOODLE_CHICK(collect_throws(l_client, l_request), "两个尾帧应抛 bad_request");
   });
 
-  l_result["i2v_reference_role_throws"] = run_case([&] {
+  l_result["submit_multi_reference_signed"] = run_case([&] {
+    auto l_client = make_client();
+    l_client.set_url_sign_secret("test-secret");
+    l_client.ip_sender()->add_rule(
+        boost::beast::http::verb::get, "/ip",
+        {make_response(boost::beast::http::status::ok, std::string{k_mock_ip})}
+    );
+    l_client.main_sender()->add_rule(
+        boost::beast::http::verb::post, std::string{k_image_target}, {make_create_ok()}
+    );
+    auto l_request = nlohmann::json{
+        {"model", "kling-4.5-preview"},
+        {"content",
+         nlohmann::json::array(
+             {
+                 nlohmann::json{{"type", "text"}, {"text", "use @图1 and @图2"}},
+                 nlohmann::json{
+                     {"type", "image_url"},
+                     {"role", "reference_image"},
+                     {"image_url", {{"url", "/api/seedance2/pictures/first.png"}}},
+                 },
+                 nlohmann::json{
+                     {"type", "image_url"},
+                     {"image_url", {{"url", "https://cdn.example.com/second.png"}}},
+                 },
+             }
+         )},
+        {"resolution", "1080p"},
+        {"ratio", "16:9"},
+        {"duration", 10},
+    };
+    auto l_res = await_sync(l_client.submit_task(make_task(ai_run_status::preparing, l_request)));
+    DOODLE_CHICK(
+        l_res.status_ == ai_run_status::queued, "多图参考提交后状态不是 queued: {}",
+        static_cast<int>(l_res.status_)
+    );
+    const auto& l_req = l_client.main_sender()->received().front();
+    DOODLE_CHICK(l_req.target_ == k_image_target, "多图参考 path 不匹配: {}", l_req.target_);
+    const auto& l_body     = std::get<nlohmann::json>(l_req.body_);
+    const auto& l_contents = l_body.at("contents");
+    DOODLE_CHICK(l_contents.size() == 3, "多图参考 contents 数量不匹配: {}", l_contents.size());
+    DOODLE_CHICK(l_contents.at(0).value("type", std::string{}) == "prompt", "contents[0] 不是 prompt");
+    DOODLE_CHICK(
+        l_contents.at(0).value("text", std::string{}) == "use @图1 and @图2", "contents[0].text 不匹配"
+    );
+    DOODLE_CHICK(l_contents.at(1).value("type", std::string{}) == "refer_image", "contents[1] 不是 refer_image");
+    DOODLE_CHICK(l_contents.at(1).value("id", std::string{}) == "图1", "contents[1].id 不匹配");
+    const auto& l_first_url = l_contents.at(1).at("url").get_ref<const std::string&>();
+    DOODLE_CHICK(l_first_url.find(k_mock_ip) != std::string::npos, "参考图 URL 未带公网 IP: {}", l_first_url);
+    DOODLE_CHICK(l_first_url.find("sig=") != std::string::npos, "参考图 URL 未带签名: {}", l_first_url);
+    DOODLE_CHICK(l_contents.at(2).value("type", std::string{}) == "refer_image", "contents[2] 不是 refer_image");
+    DOODLE_CHICK(l_contents.at(2).value("id", std::string{}) == "图2", "contents[2].id 不匹配");
+    DOODLE_CHICK(
+        l_contents.at(2).at("url").get<std::string>() == "https://cdn.example.com/second.png",
+        "绝对 URL 不应被改写: {}", l_contents.at(2).at("url").get<std::string>()
+    );
+    const auto& l_settings = l_body.at("settings");
+    DOODLE_CHICK(l_settings.value("aspect_ratio", std::string{}) == "16:9", "多图参考 aspect_ratio 不匹配");
+    DOODLE_CHICK(l_client.ip_sender()->received().size() == 1, "多图参考只应取一次 IP");
+  });
+
+  l_result["i2v_multi_reference_no_prompt_throws"] = run_case([&] {
     auto l_client  = make_client();
     auto l_request = make_image_request();
     l_request["content"] = nlohmann::json::array(
         {nlohmann::json{
             {"type", "image_url"},
+            {"role", "reference_image"},
             {"image_url", {{"url", "https://cdn.example.com/ref.png"}}},
         }}
     );
-    DOODLE_CHICK(collect_throws(l_client, l_request), "未指定 first_frame/last_frame 的图片应抛 bad_request");
+    DOODLE_CHICK(collect_throws(l_client, l_request), "多图参考缺提示词应抛 bad_request");
+  });
+
+  l_result["i2v_multi_reference_too_many_throws"] = run_case([&] {
+    auto l_client  = make_client();
+    auto l_request = make_image_request();
+    auto l_content = nlohmann::json::array(
+        {nlohmann::json{{"type", "text"}, {"text", "use refs"}}}
+    );
+    for (int l_i = 0; l_i < 10; ++l_i)
+      l_content.push_back(nlohmann::json{
+          {"type", "image_url"},
+          {"role", "reference_image"},
+          {"image_url", {{"url", "https://cdn.example.com/ref" + std::to_string(l_i) + ".png"}}},
+      });
+    l_request["content"] = std::move(l_content);
+    DOODLE_CHICK(collect_throws(l_client, l_request), "多图参考超过 9 张应抛 bad_request");
+  });
+
+  l_result["i2v_multi_reference_mixed_throws"] = run_case([&] {
+    auto l_client  = make_client();
+    auto l_request = make_image_request();
+    l_request["content"].push_back(nlohmann::json{
+        {"type", "image_url"},
+        {"role", "reference_image"},
+        {"image_url", {{"url", "https://cdn.example.com/ref.png"}}},
+    });
+    DOODLE_CHICK(collect_throws(l_client, l_request), "多图参考与首尾帧混用应抛 bad_request");
+  });
+
+  l_result["i2v_multi_reference_bad_ratio_throws"] = run_case([&] {
+    auto l_client  = make_client();
+    auto l_request = make_image_request();
+    l_request["content"] = nlohmann::json::array(
+        {
+            nlohmann::json{{"type", "text"}, {"text", "use refs"}},
+            nlohmann::json{
+                {"type", "image_url"},
+                {"role", "reference_image"},
+                {"image_url", {{"url", "https://cdn.example.com/ref.png"}}},
+            },
+        }
+    );
+    l_request["ratio"] = "2:1";
+    DOODLE_CHICK(collect_throws(l_client, l_request), "多图参考非法比例应抛 bad_request");
+  });
+
+  l_result["i2v_multi_reference_empty_url_throws"] = run_case([&] {
+    auto l_client  = make_client();
+    auto l_request = make_image_request();
+    l_request["content"] = nlohmann::json::array(
+        {
+            nlohmann::json{{"type", "text"}, {"text", "use refs"}},
+            nlohmann::json{
+                {"type", "image_url"},
+                {"role", "reference_image"},
+                {"image_url", {{"url", ""}}},
+            },
+        }
+    );
+    DOODLE_CHICK(collect_throws(l_client, l_request), "多图参考图片 URL 为空应抛 bad_request");
   });
 
   l_result["i2v_video_content_throws"] = run_case([&] {
