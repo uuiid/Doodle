@@ -7,7 +7,7 @@
 #include "doodle_core/doodle_core_fwd.h"
 #include "doodle_core/metadata/comment.h"
 #include "doodle_core/metadata/preview_file.h"
-#include "doodle_core/metadata/seedance2/task.h"
+#include "doodle_core/metadata/seedance2/ai_run.h"
 #include "doodle_core/metadata/server_task_info.h"
 #include "doodle_core/metadata/task_status.h"
 

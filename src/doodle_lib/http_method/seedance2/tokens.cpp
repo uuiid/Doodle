@@ -1,7 +1,7 @@
 #include "doodle_core/doodle_core_fwd.h"
 #include "doodle_core/exception/exception.h"
 #include "doodle_core/metadata/person.h"
-#include <doodle_core/metadata/seedance2/task.h>
+#include <doodle_core/metadata/seedance2/ai_run.h>
 
 #include <doodle_lib/http_method/seedance2/reg.h>
 #include <doodle_lib/sqlite_orm/orm/orm.h>

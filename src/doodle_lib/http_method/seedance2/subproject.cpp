@@ -1,6 +1,6 @@
 #include "doodle_core/doodle_core_fwd.h"
 #include "doodle_core/metadata/person.h"
-#include "doodle_core/metadata/seedance2/ai_preview_file.h"
+#include "doodle_core/metadata/seedance2/media_file.h"
 #include <doodle_core/metadata/kitsu_ctx_t.h>
 #include <doodle_core/metadata/seedance2/subproject.h>
 

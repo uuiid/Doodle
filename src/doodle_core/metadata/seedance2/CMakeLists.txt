@@ -2,15 +2,15 @@ target_sources(
         doodle_core
         
         PUBLIC
-        task.h
-        task_backend.h
+        ai_run.h
+        ai_backend.h
         image_request.h
         video_request.h
         ai_generate_entity.h
-        ai_category.h
+        subproject_directory.h
         ai_episode.h
         subproject.h
-        ai_preview_file.h
+        media_file.h
         infinite_canvas.h
         canvas_element.h
         canvas_link.h

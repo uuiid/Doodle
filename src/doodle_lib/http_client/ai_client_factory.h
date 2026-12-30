@@ -1,6 +1,6 @@
 #pragma once
 
-#include <doodle_core/metadata/seedance2/task.h>
+#include <doodle_core/metadata/seedance2/ai_run.h>
 
 #include <doodle_lib/doodle_lib_fwd.h>
 

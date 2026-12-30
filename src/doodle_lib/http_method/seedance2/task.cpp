@@ -11,8 +11,8 @@
 #include "doodle_core/metadata/seedance2/subproject.h"
 #include <doodle_core/metadata/ai_studio.h>
 #include <doodle_core/metadata/kitsu_ctx_t.h>
-#include <doodle_core/metadata/seedance2/ai_preview_file.h>
-#include <doodle_core/metadata/seedance2/task.h>
+#include <doodle_core/metadata/seedance2/media_file.h>
+#include <doodle_core/metadata/seedance2/ai_run.h>
 
 #include <doodle_lib/core/app_base.h>
 #include <doodle_lib/core/ffmpeg_video.h>

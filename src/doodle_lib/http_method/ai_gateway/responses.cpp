@@ -3,7 +3,7 @@
 #include <doodle_core/metadata/entity.h>
 #include <doodle_core/metadata/kitsu_ctx_t.h>
 #include <doodle_core/metadata/person.h>
-#include <doodle_core/metadata/seedance2/task.h>
+#include <doodle_core/metadata/seedance2/ai_run.h>
 
 #include <doodle_lib/core/core_set.h>
 #include <doodle_lib/core/global_function.h>

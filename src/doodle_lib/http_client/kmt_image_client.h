@@ -1,7 +1,7 @@
 #pragma once
 
 #include <doodle_core/metadata/seedance2/image_request.h>
-#include <doodle_core/metadata/seedance2/task.h>
+#include <doodle_core/metadata/seedance2/ai_run.h>
 
 #include "ai_client_base.h"
 #include <cstdint>

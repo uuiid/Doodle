@@ -9,11 +9,11 @@
 #include <doodle_core/metadata/entity_type.h>
 #include <doodle_core/metadata/comment.h>
 #include <doodle_core/metadata/project_status.h>
-#include <doodle_core/metadata/seedance2/ai_category.h>
+#include <doodle_core/metadata/seedance2/subproject_directory.h>
 #include <doodle_core/metadata/seedance2/ai_episode.h>
 #include <doodle_core/metadata/seedance2/ai_generate_entity.h>
-#include <doodle_core/metadata/seedance2/ai_preview_file.h>
-#include <doodle_core/metadata/seedance2/task.h>
+#include <doodle_core/metadata/seedance2/media_file.h>
+#include <doodle_core/metadata/seedance2/ai_run.h>
 #include <doodle_core/metadata/server_task_info.h>
 #include <doodle_core/metadata/task_type.h>
 

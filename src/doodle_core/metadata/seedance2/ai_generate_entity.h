@@ -21,7 +21,7 @@ struct DOODLE_CORE_API ai_generate_entity {
   uuid preview_file_;     // 选填 对应 ai_preview_file
 
   std::int64_t generate_count_{0};  // 生成次数
-  uuid main_task_id_;               // 主要 task, 对应 task.h
+  uuid main_task_id_;               // 主要 task, 对应 ai_run.h
 
   constexpr static auto put_property_list() {
     return std::tuple{
@@ -91,7 +91,7 @@ namespace doodle::seedance2 {
 struct DOODLE_CORE_API ai_generate_entity_sub_task {
   DOODLE_BASE_FIELDS();
   uuid ai_generate_entity_id_;  // 必填
-  uuid task_id_;                // 必填 对应 task.h
+  uuid task_id_;                // 必填 对应 ai_run.h
   std::int64_t importance_;
 
   friend void to_json(nlohmann::json& j, const ai_generate_entity_sub_task& p) {

@@ -9,7 +9,7 @@
 #include <doodle_core/exception/exception.h>
 #include <doodle_core/metadata/kitsu_ctx_t.h>
 #include <doodle_core/metadata/seedance2/ai_generate_entity.h>
-#include <doodle_core/metadata/seedance2/ai_preview_file.h>
+#include <doodle_core/metadata/seedance2/media_file.h>
 #include <doodle_core/metadata/server_task_info.h>
 
 #include <doodle_lib/core/http/http_session_data.h>

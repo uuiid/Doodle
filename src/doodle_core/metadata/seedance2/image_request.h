@@ -2,7 +2,7 @@
 
 #include <doodle_core/doodle_core_fwd.h>
 #include <doodle_core/metadata/base.h>
-#include <doodle_core/metadata/seedance2/task.h>
+#include <doodle_core/metadata/seedance2/ai_run.h>
 
 #include <cstdint>
 #include <string>

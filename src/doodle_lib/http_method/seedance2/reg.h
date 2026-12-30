@@ -5,7 +5,7 @@
 #pragma once
 #include "doodle_core/doodle_core_fwd.h"
 #include <doodle_core/metadata/ai_studio.h>
-#include <doodle_core/metadata/seedance2/task.h>
+#include <doodle_core/metadata/seedance2/ai_run.h>
 
 #include <doodle_lib/core/http/http_route.h>
 #include <doodle_lib/doodle_lib_fwd.h>

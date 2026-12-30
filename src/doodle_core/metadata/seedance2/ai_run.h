@@ -1,7 +1,7 @@
 #pragma once
 #include <doodle_core/doodle_core_fwd.h>
 #include <doodle_core/metadata/base.h>
-#include <doodle_core/metadata/seedance2/task_backend.h>
+#include <doodle_core/metadata/seedance2/ai_backend.h>
 
 #include <chrono>
 #include <magic_enum/magic_enum.hpp>
