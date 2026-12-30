@@ -21,6 +21,9 @@ get:
               remaining_tokens:
                 type: integer
                 format: int64
+              remaining_inference_tokens:
+                type: integer
+                format: int64
   security:
     - bearerAuth: []
 put:
@@ -47,6 +50,9 @@ put:
             remaining_tokens:
               type: integer
               format: int64
+            remaining_inference_tokens:
+              type: integer
+              format: int64
   responses:
     '200':
       description: 设置成功
@@ -56,6 +62,9 @@ put:
             type: object
             properties:
               remaining_tokens:
+                type: integer
+                format: int64
+              remaining_inference_tokens:
                 type: integer
                 format: int64
   security:

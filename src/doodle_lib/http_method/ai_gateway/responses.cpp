@@ -206,7 +206,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
         boost::beast::http::status::bad_request, "ai_studio_not_configured", "AI 工作室不存在或已被删除"
     );
   }
-  if (person_.person_.remaining_completion_tokens_ <= 0) {
+  if (person_.person_.remaining_inference_tokens_ <= 0) {
     co_return make_gateway_error(
         boost::beast::http::status::too_many_requests, "insufficient_quota", "剩余 token 余额不足"
     );

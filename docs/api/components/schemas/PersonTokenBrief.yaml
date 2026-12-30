@@ -7,3 +7,7 @@ properties:
     type: integer
     format: int64
     description: 剩余可用 Token
+  remaining_inference_tokens:
+    type: integer
+    format: int64
+    description: 剩余可用推理 Token

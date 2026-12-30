@@ -14,6 +14,10 @@ get:
                 type: integer
                 format: int64
                 description: 剩余可用 Token 数量
+              remaining_inference_tokens:
+                type: integer
+                format: int64
+                description: 剩余可用推理 Token 数量
   security:
     - bearerAuth: []
 post:
@@ -32,6 +36,10 @@ post:
               type: integer
               format: int64
               description: Token 数量，默认使用全局配置的最大值
+            remaining_inference_tokens:
+              type: integer
+              format: int64
+              description: 推理 Token 数量
   responses:
     '200':
       description: 设置成功
@@ -41,6 +49,9 @@ post:
             type: object
             properties:
               remaining_tokens:
+                type: integer
+                format: int64
+              remaining_inference_tokens:
                 type: integer
                 format: int64
   security:

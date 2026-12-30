@@ -41,30 +41,45 @@ std::int64_t get_remaining_tokens_for_person(const sqlite_database& in_sql, cons
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens, get) {
-  co_return std::make_unique<http_body_json_t>(nlohmann::json{{"remaining_tokens", person_.person_.remaining_completion_tokens_}});
+  co_return std::make_unique<http_body_json_t>(nlohmann::json{
+      {"remaining_tokens", person_.person_.remaining_completion_tokens_},
+      {"remaining_inference_tokens", person_.person_.remaining_inference_tokens_},
+  });
 }
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens, post) {
   person_.check_admin();
   auto l_json = in_handle->get_json();
   std::int64_t l_remaining_tokens{200'0000};  // 默认值, 如果没有传入 remaining_tokens 字段, 则设置为 2000000
   if (l_json.contains("remaining_tokens")) l_remaining_tokens = l_json.at("remaining_tokens").get<std::int64_t>();
+  std::int64_t l_remaining_inference_tokens{200'0000};
+  if (l_json.contains("remaining_inference_tokens"))
+    l_remaining_inference_tokens = l_json.at("remaining_inference_tokens").get<std::int64_t>();
   auto l_sql = get_sqlite_database();
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
   l_sqls.emplace_back(
       update(l_sql)
           .from<person>()
-          .set(c(&person::remaining_completion_tokens_) = l_remaining_tokens)
+          .set(
+              c(&person::remaining_completion_tokens_) = l_remaining_tokens,
+              c(&person::remaining_inference_tokens_)  = l_remaining_inference_tokens
+          )
           .where(c(&person::archived_) == false)
   );
   co_await l_sql.run_sql(std::move(l_sqls));
-  co_return std::make_unique<http_body_json_t>(nlohmann::json{{"remaining_tokens", l_remaining_tokens}});
+  co_return std::make_unique<http_body_json_t>(nlohmann::json{
+      {"remaining_tokens", l_remaining_tokens},
+      {"remaining_inference_tokens", l_remaining_inference_tokens},
+  });
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens_person_instance, get) {
   person_.check_producer();
   auto l_others_person = get_sqlite_database().get_by_uuid<person>(person_id_);
-  co_return std::make_unique<http_body_json_t>(nlohmann::json{{"remaining_tokens", l_others_person.remaining_completion_tokens_}});
+  co_return std::make_unique<http_body_json_t>(nlohmann::json{
+      {"remaining_tokens", l_others_person.remaining_completion_tokens_},
+      {"remaining_inference_tokens", l_others_person.remaining_inference_tokens_},
+  });
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens_person_instance, put) {
@@ -102,28 +117,44 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens_person_instance, put) {
     throw_exception(http_request_error{boost::beast::http::status::bad_request, "缺少remaining_tokens字段"});
 
   std::int64_t l_remaining_tokens = l_json.at("remaining_tokens").get<std::int64_t>();
+  const bool l_has_inference_tokens = l_json.contains("remaining_inference_tokens");
+  std::int64_t l_remaining_inference_tokens = l_others_person.remaining_inference_tokens_;
+  if (l_has_inference_tokens)
+    l_remaining_inference_tokens = l_json.at("remaining_inference_tokens").get<std::int64_t>();
+  using namespace orm;
+  sql_modify_statement_vector_t l_sqls{};
+  auto l_update = update(l_sql)
+                      .from<person>()
+                      .where(c(&person::uuid_id_) == l_others_person.uuid_id_);
+  bool l_has_update = false;
   if (l_remaining_tokens != 0) {
-    using namespace orm;
-    sql_modify_statement_vector_t l_sqls{};
-    l_sqls.emplace_back(
-        update(l_sql)
-            .from<person>()
-            .set(c(&person::remaining_completion_tokens_) = l_remaining_tokens)
-            .where(c(&person::uuid_id_) == l_others_person.uuid_id_)
-    );
+    l_update.set(c(&person::remaining_completion_tokens_) = l_remaining_tokens);
+    l_has_update = true;
+  }
+  if (l_has_inference_tokens) {
+    l_update.set(c(&person::remaining_inference_tokens_) = l_remaining_inference_tokens);
+    l_has_update = true;
+  }
+  if (l_has_update) {
+    l_sqls.emplace_back(std::move(l_update));
     co_await l_sql.run_sql(std::move(l_sqls));
   }
-  co_return std::make_unique<http_body_json_t>(nlohmann::json{{"remaining_tokens", l_remaining_tokens}});
+  co_return std::make_unique<http_body_json_t>(nlohmann::json{
+      {"remaining_tokens", l_remaining_tokens},
+      {"remaining_inference_tokens", l_remaining_inference_tokens},
+  });
 }
 namespace {
 
 struct person_token_t {
   uuid person_id_;
   std::int64_t remaining_tokens_;  // 剩余可用token数量
+  std::int64_t remaining_inference_tokens_;
                                    // to json
   friend void to_json(nlohmann::json& j, const person_token_t& p) {
-    j["person_id"]        = p.person_id_;
-    j["remaining_tokens"] = p.remaining_tokens_;
+    j["person_id"]                  = p.person_id_;
+    j["remaining_tokens"]           = p.remaining_tokens_;
+    j["remaining_inference_tokens"] = p.remaining_inference_tokens_;
   }
 };
 }  // namespace
@@ -133,11 +164,14 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens_person_all, get) {
   using namespace orm;
 
   std::vector<person_token_t> l_result_map;
-  for (const auto& [person_id, max_tokens] : select(l_sql)
-                                                 .columns(&person::uuid_id_, &person::remaining_completion_tokens_)
-                                                 .from<person>()
-                                                 .where(c(&person::archived_) == false)()) {
-    l_result_map.push_back(person_token_t{person_id, max_tokens});
+  for (const auto& [person_id, max_tokens, max_inference_tokens] :
+       select(l_sql)
+           .columns(
+               &person::uuid_id_, &person::remaining_completion_tokens_, &person::remaining_inference_tokens_
+           )
+           .from<person>()
+           .where(c(&person::archived_) == false)()) {
+    l_result_map.push_back(person_token_t{person_id, max_tokens, max_inference_tokens});
   }
 
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_result_map));
