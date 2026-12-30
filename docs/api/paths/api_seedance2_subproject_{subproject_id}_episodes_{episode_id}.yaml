@@ -36,7 +36,7 @@ put:
   tags:
     - AI生成剧集
   summary: 更新剧集
-  description: 非外包人员可更新。可更新字段：name, description, limit_count
+  description: 非外包人员可更新。可更新字段：name, description（更新关联的集数 entity）, limit_count（更新 ai_episode）
   parameters:
     - name: subproject_id
       in: path

@@ -188,13 +188,11 @@ void sqlite_storage::regs_all() {
   reg_table<seedance2::ai_episode>("seedance2_ai_episode")
       .add_column("id", &seedance2::ai_episode::id_, primary_key(), autoincrement())
       .add_column("uuid_id", &seedance2::ai_episode::uuid_id_, unique(), not_null())
-      .add_column("name", &seedance2::ai_episode::name_, not_null())
-      .add_column("description", &seedance2::ai_episode::description_)
       .add_column("subproject_id", &seedance2::ai_episode::subproject_id_, not_null())
-      .add_column("entity_id", &seedance2::ai_episode::entity_id_)
-      .add_column("created_at", &seedance2::ai_episode::created_at_)
+      .add_column("entity_id", &seedance2::ai_episode::entity_id_, not_null())
       .add_column("limit_count", &seedance2::ai_episode::limit_count_, default_value("0"s))
-      .add_foreign_key(&seedance2::ai_episode::entity_id_, &entity::uuid_id_, foreign_key_action::set_null)
+      .add_column("created_at", &seedance2::ai_episode::created_at_)
+      .add_foreign_key(&seedance2::ai_episode::entity_id_, &entity::uuid_id_, foreign_key_action::cascade)
       .add_foreign_key(
           &seedance2::ai_episode::subproject_id_, &subproject::uuid_id_, foreign_key_action::cascade
       );

@@ -25,7 +25,9 @@ post:
   tags:
     - AI生成剧集
   summary: 创建 AI 生成剧集
-  description: 非外包人员可创建。剧集如 "sc002"、"sc003" 等。创建时自动添加默认模型分辨率限制（doubao-seedance-2-0-mini-260615 / 480p）
+  description: |
+    非外包人员可创建。剧集如 "sc002"、"sc003" 等。创建时按项目与名称查找或创建集数 entity（类型 Sequence），
+    ai_episode 只保留子项目关联；同时自动添加默认模型分辨率限制（doubao-seedance-2-0-mini-260615 / 480p）
   parameters:
     - name: subproject_id
       in: path
@@ -44,14 +46,14 @@ post:
           properties:
             name:
               type: string
-              description: 剧集名称
+              description: 剧集名称（未传 entity_id 时用于按项目查找或创建 Sequence entity）
             description:
               type: string
-              description: 剧集描述
+              description: 剧集描述（创建 entity 时写入 entity.description）
             entity_id:
               type: string
               format: uuid
-              description: 对应的 AI 生成实体
+              description: 对应的集数实体（entity，类型 Sequence）；不传则按 name 查找或创建
             limit_count:
               type: integer
               format: int64

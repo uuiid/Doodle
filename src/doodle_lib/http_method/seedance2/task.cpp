@@ -612,10 +612,15 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task_instance, get) {
   auto l_sql = get_sqlite_database();
   person_.check_manager();
   nlohmann::json l_json;
-  l_json               = l_sql.get_by_uuid<ai_run>(task_);
-  l_json["entity"]     = l_sql.get_by_uuid<sd2::ai_generate_entity>(l_json["ai_episode_id_"].get<uuid>());
-  l_json["episode"]    = l_sql.get_by_uuid<sd2::ai_episode>(l_json["ai_episode_id_"].get<uuid>());
-  l_json["subproject"] = l_sql.get_by_uuid<subproject>(l_json["subproject_id_"].get<uuid>());
+  l_json              = l_sql.get_by_uuid<ai_run>(task_);
+  l_json["entity"]    = l_sql.get_by_uuid<sd2::ai_generate_entity>(l_json["ai_episode_id_"].get<uuid>());
+  auto l_episode      = l_sql.get_by_uuid<sd2::ai_episode>(l_json["ai_episode_id_"].get<uuid>());
+  auto l_episode_ent  = l_sql.get_by_uuid<entity>(l_episode.entity_id_);
+  nlohmann::json l_episode_json = l_episode;
+  l_episode_json["name"]        = l_episode_ent.name_;
+  l_episode_json["description"] = l_episode_ent.description_;
+  l_json["episode"]             = std::move(l_episode_json);
+  l_json["subproject"]          = l_sql.get_by_uuid<subproject>(l_json["subproject_id_"].get<uuid>());
   co_return std::make_unique<http_body_json_t>(l_json);
 }
 

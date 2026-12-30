@@ -5,10 +5,10 @@ properties:
     format: uuid
   name:
     type: string
-    description: 剧集名称
+    description: 剧集名称（取自关联集数 entity.name）
   description:
     type: string
-    description: 剧集描述
+    description: 剧集描述（取自关联集数 entity.description）
   subproject_id:
     type: string
     format: uuid
@@ -19,7 +19,7 @@ properties:
   entity_id:
     type: string
     format: uuid
-    description: 对应的 AI 生成实体
+    description: 对应的集数实体（entity，类型为 Sequence）
   limit_count:
     type: integer
     format: int64
