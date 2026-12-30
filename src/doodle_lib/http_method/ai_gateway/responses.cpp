@@ -34,7 +34,6 @@
 
 namespace doodle::http {
 
-namespace sd2 = doodle::seedance2;
 
 namespace {
 
@@ -231,7 +230,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
         boost::beast::http::status::bad_request, "missing_backend", "缺少请求头 X-Doodle-Backend"
     );
   }
-  const auto l_backend_opt = magic_enum::enum_cast<sd2::task_backend>(l_backend_str);
+  const auto l_backend_opt = magic_enum::enum_cast<ai_backend>(l_backend_str);
   if (!l_backend_opt.has_value()) {
     co_return make_gateway_error(
         boost::beast::http::status::bad_request, "invalid_backend", "请求头 X-Doodle-Backend 不是合法后端枚举"
@@ -244,8 +243,8 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(ai_gateway_responses, post) {
     co_return make_gateway_error(boost::beast::http::status::bad_request, "invalid_request", "缺少 model");
   }
 
-  sd2::task l_client_task{};
-  l_client_task.type_            = sd2::task_type::inference;
+  ai_run l_client_task{};
+  l_client_task.type_            = ai_run_type::inference;
   l_client_task.backend_         = l_backend;
   l_client_task.user_id_         = l_owner_id;
   l_client_task.ai_studio_id_    = l_studio->uuid_id_;

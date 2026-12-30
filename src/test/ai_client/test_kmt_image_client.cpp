@@ -97,14 +97,14 @@ nlohmann::json make_image_request() {
   };
 }
 
-doodle::seedance2::task make_task(
-    doodle::seedance2::task_status in_status, doodle::seedance2::task_type in_type, std::string in_task_id = {}
+ai_run make_task(
+    ai_run_status in_status, ai_run_type in_type, std::string in_task_id = {}
 ) {
-  doodle::seedance2::task l_task{};
+  ai_run l_task{};
   l_task.type_         = in_type;
-  l_task.backend_      = doodle::seedance2::task_backend::kmt_image;
+  l_task.backend_      = ai_backend::kmt_image;
   l_task.status_       = in_status;
-  l_task.task_id_      = std::move(in_task_id);
+  l_task.provider_task_id_      = std::move(in_task_id);
   l_task.model_name_   = "gpt-image-2";
   l_task.data_request_ = make_image_request();
   return l_task;
@@ -127,10 +127,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
         boost::beast::http::verb::post, std::string{k_generations_target}, {make_submit_async_ok()}
     );
     auto l_res = await_sync(l_client.submit_task(
-        make_task(doodle::seedance2::task_status::preparing, doodle::seedance2::task_type::picture)
+        make_task(ai_run_status::preparing, ai_run_type::picture)
     ));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::queued, "异步提交后状态不是 queued: {}",
+        l_res.status_ == ai_run_status::queued, "异步提交后状态不是 queued: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_res.task_id_ == k_mock_task_id, "task_id 不匹配: {}", l_res.task_id_);
@@ -142,7 +142,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
         boost::beast::http::verb::post, std::string{k_generations_target}, {make_submit_async_ok()}
     );
     await_sync(l_client.submit_task(
-        make_task(doodle::seedance2::task_status::preparing, doodle::seedance2::task_type::picture)
+        make_task(ai_run_status::preparing, ai_run_type::picture)
     ));
     const auto& l_body = std::get<nlohmann::json>(l_client.main_sender()->received().front().body_);
     DOODLE_CHICK(l_body.value("async", false), "请求体未带 async=true");
@@ -158,10 +158,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
         {make_kmt_error(boost::beast::http::status::unauthorized, "无效的令牌")}
     );
     auto l_res = await_sync(l_client.submit_task(
-        make_task(doodle::seedance2::task_status::preparing, doodle::seedance2::task_type::picture)
+        make_task(ai_run_status::preparing, ai_run_type::picture)
     ));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "401 时状态不是 failed: {}",
+        l_res.status_ == ai_run_status::failed, "401 时状态不是 failed: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(!l_res.need_retry_, "401 时不应标记 need_retry");
@@ -174,7 +174,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
         {make_kmt_error(boost::beast::http::status::too_many_requests, "您已达到请求数限制")}
     );
     auto l_res = await_sync(l_client.submit_task(
-        make_task(doodle::seedance2::task_status::preparing, doodle::seedance2::task_type::picture)
+        make_task(ai_run_status::preparing, ai_run_type::picture)
     ));
     DOODLE_CHICK(l_res.need_retry_, "429 时应标记 need_retry");
   });
@@ -186,7 +186,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
         {make_kmt_error(boost::beast::http::status::service_unavailable, "分组下模型无可用渠道")}
     );
     auto l_res = await_sync(l_client.submit_task(
-        make_task(doodle::seedance2::task_status::preparing, doodle::seedance2::task_type::picture)
+        make_task(ai_run_status::preparing, ai_run_type::picture)
     ));
     DOODLE_CHICK(l_res.need_retry_, "503 时应标记 need_retry");
   });
@@ -194,10 +194,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
   l_result["submit_video_rejected"] = run_case([&] {
     auto l_client = make_client();
     auto l_res    = await_sync(l_client.submit_task(
-        make_task(doodle::seedance2::task_status::preparing, doodle::seedance2::task_type::video)
+        make_task(ai_run_status::preparing, ai_run_type::video)
     ));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "视频任务应被拒绝: {}",
+        l_res.status_ == ai_run_status::failed, "视频任务应被拒绝: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_client.main_sender()->received().empty(), "视频任务不应发出网络请求");
@@ -206,10 +206,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
   l_result["submit_inference_rejected"] = run_case([&] {
     auto l_client = make_client();
     auto l_res    = await_sync(l_client.submit_task(
-        make_task(doodle::seedance2::task_status::preparing, doodle::seedance2::task_type::inference)
+        make_task(ai_run_status::preparing, ai_run_type::inference)
     ));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "推理任务应被拒绝: {}",
+        l_res.status_ == ai_run_status::failed, "推理任务应被拒绝: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_client.main_sender()->received().empty(), "推理任务不应发出网络请求");
@@ -222,12 +222,12 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
     );
     auto l_res = await_sync(l_client.query_task(
         make_task(
-            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+            ai_run_status::queued, ai_run_type::picture,
             std::string{k_mock_task_id}
         )
     ));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::running, "queued 应映射为 running: {}",
+        l_res.status_ == ai_run_status::running, "queued 应映射为 running: {}",
         static_cast<int>(l_res.status_)
     );
   });
@@ -239,12 +239,12 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
     );
     auto l_res = await_sync(l_client.query_task(
         make_task(
-            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+            ai_run_status::queued, ai_run_type::picture,
             std::string{k_mock_task_id}
         )
     ));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::running, "in_progress 应映射为 running: {}",
+        l_res.status_ == ai_run_status::running, "in_progress 应映射为 running: {}",
         static_cast<int>(l_res.status_)
     );
   });
@@ -256,12 +256,12 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
     );
     auto l_res = await_sync(l_client.query_task(
         make_task(
-            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+            ai_run_status::queued, ai_run_type::picture,
             std::string{k_mock_task_id}
         )
     ));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::succeeded, "completed 应映射为 succeeded: {}",
+        l_res.status_ == ai_run_status::succeeded, "completed 应映射为 succeeded: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_res.result_files_.size() == 1, "completed 未取到图片 url");
@@ -276,12 +276,12 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
     );
     auto l_res = await_sync(l_client.query_task(
         make_task(
-            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+            ai_run_status::queued, ai_run_type::picture,
             std::string{k_mock_task_id}
         )
     ));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "completed 但没有 url 时应判为 failed: {}",
+        l_res.status_ == ai_run_status::failed, "completed 但没有 url 时应判为 failed: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_res.completion_tokens_ == 0, "无 url 时不应计费: {}", l_res.completion_tokens_);
@@ -294,12 +294,12 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
     );
     auto l_res = await_sync(l_client.query_task(
         make_task(
-            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+            ai_run_status::queued, ai_run_type::picture,
             std::string{k_mock_task_id}
         )
     ));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "failed 应映射为 failed: {}",
+        l_res.status_ == ai_run_status::failed, "failed 应映射为 failed: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_res.completion_tokens_ == 0, "失败不应计费: {}", l_res.completion_tokens_);
@@ -312,7 +312,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
     );
     await_sync(l_client.query_task(
         make_task(
-            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+            ai_run_status::queued, ai_run_type::picture,
             std::string{k_mock_task_id}
         )
     ));
@@ -341,12 +341,12 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
     );
     auto l_res = await_sync(l_client.query_task(
         make_task(
-            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+            ai_run_status::queued, ai_run_type::picture,
             std::string{k_mock_task_id}
         )
     ));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "500 时状态不是 failed: {}",
+        l_res.status_ == ai_run_status::failed, "500 时状态不是 failed: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_res.need_retry_, "500 时应标记 need_retry");
@@ -360,7 +360,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
     );
     auto l_res = await_sync(l_client.query_task(
         make_task(
-            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+            ai_run_status::queued, ai_run_type::picture,
             std::string{k_mock_task_id}
         )
     ));
@@ -375,7 +375,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
     );
     auto l_res = await_sync(l_client.query_task(
         make_task(
-            doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+            ai_run_status::queued, ai_run_type::picture,
             std::string{k_mock_task_id}
         )
     ));
@@ -392,7 +392,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_kmt_image_client, get) {
     try {
       await_sync(l_client.query_task(
           make_task(
-              doodle::seedance2::task_status::queued, doodle::seedance2::task_type::picture,
+              ai_run_status::queued, ai_run_type::picture,
               std::string{k_mock_task_id}
           )
       ));

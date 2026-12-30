@@ -36,7 +36,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(canvas_, post) {
   auto l_sql  = get_sqlite_database();
   auto l_json = in_handle->get_json();
 
-  auto l_subproject          = l_sql.get_by_uuid<sd2::subproject>(subproject_id_);
+  auto l_subproject          = l_sql.get_by_uuid<subproject>(subproject_id_);
 
   auto l_canvas              = std::make_shared<sd2::infinite_canvas>();
   l_json.get_to(*l_canvas);

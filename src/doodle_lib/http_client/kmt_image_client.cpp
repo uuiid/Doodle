@@ -101,7 +101,7 @@ kmt_image_client::reference_image_t compress_reference_image(const FSys::path& i
   };
 }
 
-std::string model_of_task(const doodle::seedance2::task& in_task) {
+std::string model_of_task(const ai_run& in_task) {
   const auto& l_req = in_task.data_request_;
   if (!l_req.is_object() || !l_req.contains("model") || !l_req.at("model").is_string()) return {};
   return l_req.at("model").get<std::string>();
@@ -185,12 +185,12 @@ void from_json(const nlohmann::json& j, kmt_image_client::response_t& in) {
     if (l_item.is_object()) in.data_.push_back(l_item.get<kmt_image_client::data_item_t>());
 }
 
-doodle::seedance2::task_status kmt_image_client::parse_status(std::string_view in_status) {
-  if (in_status == "queued" || in_status == "in_progress") return doodle::seedance2::task_status::running;
-  if (in_status == "completed") return doodle::seedance2::task_status::succeeded;
-  if (in_status == "failed") return doodle::seedance2::task_status::failed;
-  if (in_status == "violation") return doodle::seedance2::task_status::violation;
-  return doodle::seedance2::task_status::failed;
+ai_run_status kmt_image_client::parse_status(std::string_view in_status) {
+  if (in_status == "queued" || in_status == "in_progress") return ai_run_status::running;
+  if (in_status == "completed") return ai_run_status::succeeded;
+  if (in_status == "failed") return ai_run_status::failed;
+  if (in_status == "violation") return ai_run_status::violation;
+  return ai_run_status::failed;
 }
 
 ai_client_base::request_info_t kmt_image_client::collect_request_info(const nlohmann::json& in_request) const {
@@ -217,17 +217,17 @@ ai_client_base::request_info_t kmt_image_client::collect_request_info(const nloh
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> kmt_image_client::submit_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   run_task_result_t l_result{};
-  l_result.status_ = doodle::seedance2::task_status::failed;
+  l_result.status_ = ai_run_status::failed;
 
-  if (in_task.type_ == doodle::seedance2::task_type::inference) {
+  if (in_task.type_ == ai_run_type::inference) {
     logger_->error("快米兔 图片后端不支持推理任务");
     l_result.data_response_ = nlohmann::json{{"error", "快米兔 图片后端不支持推理任务"}};
     co_return l_result;
   }
-  if (in_task.type_ == doodle::seedance2::task_type::video) {
+  if (in_task.type_ == ai_run_type::video) {
     logger_->error("快米兔 图片后端不支持视频任务");
     l_result.data_response_ = nlohmann::json{{"error", "快米兔 图片后端不支持视频任务"}};
     co_return l_result;
@@ -273,9 +273,9 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kmt_image_client::subm
     l_result.need_retry_ = true;
 
   if (l_res.result_ == boost::beast::http::status::ok && !l_result.task_id_.empty()) {
-    l_result.status_ = doodle::seedance2::task_status::queued;
+    l_result.status_ = ai_run_status::queued;
   } else {
-    l_result.status_ = doodle::seedance2::task_status::failed;
+    l_result.status_ = ai_run_status::failed;
     SPDLOG_LOGGER_ERROR(
         logger_, "快米兔 图片提交失败: HTTP {} body {}", l_res.result_, l_result.data_response_.dump()
     );
@@ -284,13 +284,13 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kmt_image_client::subm
 }
 
 boost::asio::experimental::generator<sse_event_t> kmt_image_client::run_infer_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   return run_infer_task_impl(boost::asio::any_io_executor{g_io_context().get_executor()}, this, in_task);
 }
 
 boost::asio::experimental::generator<sse_event_t> kmt_image_client::run_infer_task_impl(
-    boost::asio::any_io_executor in_executor, kmt_image_client* in_self, doodle::seedance2::task in_task
+    boost::asio::any_io_executor in_executor, kmt_image_client* in_self, ai_run in_task
 ) {
   (void)in_executor;
   auto l_body      = std::move(in_task.data_request_);
@@ -316,18 +316,18 @@ boost::asio::experimental::generator<sse_event_t> kmt_image_client::run_infer_ta
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> kmt_image_client::query_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   run_task_result_t l_result{};
-  l_result.status_ = doodle::seedance2::task_status::failed;
-  if (in_task.task_id_.empty()) {
+  l_result.status_ = ai_run_status::failed;
+  if (in_task.provider_task_id_.empty()) {
     l_result.data_response_ = nlohmann::json{{"error", "task id 为空, 无法查询"}};
     co_return l_result;
   }
 
   http_request_t l_http_request{};
   l_http_request.method_             = boost::beast::http::verb::get;
-  l_http_request.target_             = fmt::format("{}{}", g_tasks_prefix, in_task.task_id_);
+  l_http_request.target_             = fmt::format("{}{}", g_tasks_prefix, in_task.provider_task_id_);
   l_http_request.response_body_type_ = http_response_body_type::json;
   l_http_request.timeout_            = g_request_timeout;
   l_http_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
@@ -343,7 +343,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kmt_image_client::quer
   if (l_res.result_ == boost::beast::http::status::internal_server_error ||
       l_res.result_ == boost::beast::http::status::bad_gateway ||
       l_res.result_ == boost::beast::http::status::gateway_timeout) {
-    l_result.status_     = doodle::seedance2::task_status::failed;
+    l_result.status_     = ai_run_status::failed;
     l_result.need_retry_ = true;
     if (const auto* l_body = std::get_if<nlohmann::json>(&l_res.body_); l_body != nullptr)
       l_result.data_response_ = *l_body;
@@ -356,7 +356,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kmt_image_client::quer
   }
 
   l_result.data_response_ = std::get<nlohmann::json>(l_res.body_);
-  l_result.task_id_       = in_task.task_id_;
+  l_result.task_id_       = in_task.provider_task_id_;
   auto l_req_body         = in_task.data_request_.get<doodle::seedance2::transfer_station_request_t>();
 
   const auto l_resp =
@@ -365,13 +365,13 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kmt_image_client::quer
 
   l_result.status_      = l_resp.status_;
   switch (l_result.status_) {
-    case doodle::seedance2::task_status::succeeded:
+    case ai_run_status::succeeded:
       l_result.completion_tokens_ = l_pricing.cost_points;
       break;
-    case doodle::seedance2::task_status::failed:
+    case ai_run_status::failed:
       l_result.completion_tokens_ = l_pricing.charge_on_failure ? l_pricing.cost_points : 0;
       break;
-    case doodle::seedance2::task_status::violation:
+    case ai_run_status::violation:
       l_result.completion_tokens_ = l_pricing.charge_on_violation ? l_pricing.cost_points : 0;
       break;
     default:
@@ -379,13 +379,13 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kmt_image_client::quer
       break;
   }
 
-  if (l_result.status_ == doodle::seedance2::task_status::succeeded) {
+  if (l_result.status_ == ai_run_status::succeeded) {
     for (const auto& l_item : l_resp.data_)
       if (!l_item.url_.empty()) l_result.result_files_.push_back(l_item.url_);
 
     if (l_result.result_files_.empty()) {
-      logger_->error("快米兔 图片任务 {} 完成但响应里没有图片 url", in_task.task_id_);
-      l_result.status_            = doodle::seedance2::task_status::failed;
+      logger_->error("快米兔 图片任务 {} 完成但响应里没有图片 url", in_task.provider_task_id_);
+      l_result.status_            = ai_run_status::failed;
       l_result.completion_tokens_ = 0;
     }
   }
@@ -405,11 +405,11 @@ boost::asio::awaitable<void> kmt_image_client::download_result(run_task_result_t
   }
 }
 
-std::size_t kmt_image_client::default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const {
+std::size_t kmt_image_client::default_consumed_tokens(const ai_run_type& in_task_type) const {
   switch (in_task_type) {
-    case doodle::seedance2::task_type::video:
+    case ai_run_type::video:
       return doodle_config::g_max_task_completion_tokens;
-    case doodle::seedance2::task_type::inference:
+    case ai_run_type::inference:
       return doodle_config::g_ark_inference_default_consumed_tokens;
     default:
       return static_cast<std::size_t>(g_kmt_default_consumed_tokens);

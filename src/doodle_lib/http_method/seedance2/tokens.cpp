@@ -18,7 +18,6 @@
 #include <vector>
 
 namespace doodle::http {
-namespace sd2 = doodle::seedance2;
 
 // 设置当周人员剩余可使用的 token 数量
 orm::update_t add_remaining_tokens_for_person(sqlite_database& in_sql, const uuid& in_person, std::int64_t in_tokens) {
@@ -147,20 +146,19 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens_person_all, get) {
 
 namespace {
 auto get_date_person_tokens(const decltype(get_sqlite_database())& in_sql, const chrono::sys_days& in_date) {
-  std::map<uuid, sd2::person_token> l_token_map;
+  std::map<uuid, person_token> l_token_map;
   std::map<uuid, std::set<uuid>> l_project_map;
   using namespace orm;
-  namespace sd2 = doodle::seedance2;
 
   chrono::system_zoned_time l_begin{chrono::current_zone(), chrono::sys_days{in_date}};
   chrono::system_zoned_time l_end{chrono::current_zone(), chrono::sys_days{in_date} + chrono::days{1}};
   for (auto&& [l_user_id, l_tokens, l_type, l_project_id] :
        select(in_sql)
            .columns(
-               &sd2::task::user_id_, &sd2::task::completion_tokens_, &sd2::task::type_, &sd2::task::project_uuid_id_
+               &ai_run::user_id_, &ai_run::completion_tokens_, &ai_run::type_, &ai_run::project_uuid_id_
            )
-           .from<sd2::task>()
-           .where(c(&sd2::task::created_at_) >= l_begin && c(&sd2::task::created_at_) < l_end)()) {
+           .from<ai_run>()
+           .where(c(&ai_run::created_at_) >= l_begin && c(&ai_run::created_at_) < l_end)()) {
     if (l_token_map.contains(l_user_id)) {
       l_token_map.at(l_user_id).token_consumed_ += l_tokens;
       ++l_token_map.at(l_user_id).task_count_;
@@ -168,20 +166,20 @@ auto get_date_person_tokens(const decltype(get_sqlite_database())& in_sql, const
         ++l_token_map.at(l_user_id).project_count_;
         l_project_map.at(l_user_id).insert(l_project_id);
       }
-      if (l_type == sd2::task_type::video) ++l_token_map.at(l_user_id).video_count_;
-      if (l_type == sd2::task_type::picture) ++l_token_map.at(l_user_id).picture_count_;
-      if (l_type == sd2::task_type::inference) ++l_token_map.at(l_user_id).inference_count_;
+      if (l_type == ai_run_type::video) ++l_token_map.at(l_user_id).video_count_;
+      if (l_type == ai_run_type::picture) ++l_token_map.at(l_user_id).picture_count_;
+      if (l_type == ai_run_type::inference) ++l_token_map.at(l_user_id).inference_count_;
     } else {
       l_token_map.emplace(
-          l_user_id, sd2::person_token{
+          l_user_id, person_token{
                          .date_            = chrono::year_month_day{in_date},
                          .person_id_       = l_user_id,
                          .token_consumed_  = l_tokens,
                          .task_count_      = 1,
                          .project_count_   = 1,
-                         .video_count_     = (l_type == sd2::task_type::video ? 1 : 0),
-                         .picture_count_   = (l_type == sd2::task_type::picture ? 1 : 0),
-                         .inference_count_ = (l_type == sd2::task_type::inference ? 1 : 0),
+                         .video_count_     = (l_type == ai_run_type::video ? 1 : 0),
+                         .picture_count_   = (l_type == ai_run_type::picture ? 1 : 0),
+                         .inference_count_ = (l_type == ai_run_type::inference ? 1 : 0),
                      }
       );
       l_project_map[l_user_id].insert(l_project_id);
@@ -195,12 +193,11 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens_person_date_instance, get) {
   person_.check_producer();
   auto l_sql = get_sqlite_database();
   using namespace orm;
-  namespace sd2 = doodle::seedance2;
-  std::vector<sd2::person_token> l_result_map =
+    std::vector<person_token> l_result_map =
       select(l_sql)
-          .columns(object<sd2::person_token>())
-          .from<sd2::person_token>()
-          .where(c(&sd2::person_token::date_) >= date_start_ && c(&sd2::person_token::date_) <= date_end_ && c(&sd2::person_token::person_id_) == person_id_)()
+          .columns(object<person_token>())
+          .from<person_token>()
+          .where(c(&person_token::date_) >= date_start_ && c(&person_token::date_) <= date_end_ && c(&person_token::person_id_) == person_id_)()
           .to_vector();
 
   // 检查是否包含当天
@@ -217,8 +214,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens_person_date_instance_day, ge
   person_.check_producer();
   auto l_sql = get_sqlite_database();
   using namespace orm;
-  namespace sd2 = doodle::seedance2;
-  std::vector<sd2::person_token> l_result_map;
+    std::vector<person_token> l_result_map;
 
   // 检查是否包含当天
   if (chrono::sys_days l_now{chrono::floor<chrono::days>(chrono::system_clock::now())}; l_now == date_) {
@@ -228,9 +224,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens_person_date_instance_day, ge
   } else {
     l_result_map =
         select(l_sql)
-            .columns(object<sd2::person_token>())
-            .from<sd2::person_token>()
-            .where(c(&sd2::person_token::date_) == date_ && c(&sd2::person_token::person_id_) == person_id_)()
+            .columns(object<person_token>())
+            .from<person_token>()
+            .where(c(&person_token::date_) == date_ && c(&person_token::person_id_) == person_id_)()
             .to_vector();
   }
 
@@ -241,12 +237,11 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens_person_date_all, get) {
   person_.check_producer();
   auto l_sql = get_sqlite_database();
   using namespace orm;
-  namespace sd2 = doodle::seedance2;
-  std::vector<sd2::person_token> l_result_map =
+    std::vector<person_token> l_result_map =
       select(l_sql)
-          .columns(object<sd2::person_token>())
-          .from<sd2::person_token>()
-          .where(c(&sd2::person_token::date_) >= date_start_ && c(&sd2::person_token::date_) <= date_end_)()
+          .columns(object<person_token>())
+          .from<person_token>()
+          .where(c(&person_token::date_) >= date_start_ && c(&person_token::date_) <= date_end_)()
           .to_vector();
   // 检查是否包含当天
   if (chrono::sys_days l_now{chrono::floor<chrono::days>(chrono::system_clock::now())};
@@ -260,18 +255,17 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens_person_date, get) {
   person_.check_producer();
   auto l_sql = get_sqlite_database();
   using namespace orm;
-  namespace sd2 = doodle::seedance2;
-  std::vector<sd2::person_token> l_result_map;
+    std::vector<person_token> l_result_map;
 
   // 检查是否包含当天
   if (chrono::sys_days l_now{chrono::floor<chrono::days>(chrono::system_clock::now())}; l_now == date_) {
     auto l_today_tokens = get_date_person_tokens(l_sql, l_now);
-    l_result_map        = l_today_tokens | std::views::values | ranges::to<std::vector<sd2::person_token>>();
+    l_result_map        = l_today_tokens | std::views::values | ranges::to<std::vector<person_token>>();
   } else {
     l_result_map = select(l_sql)
-                       .columns(object<sd2::person_token>())
-                       .from<sd2::person_token>()
-                       .where(c(&sd2::person_token::date_) == date_)()
+                       .columns(object<person_token>())
+                       .from<person_token>()
+                       .where(c(&person_token::date_) == date_)()
                        .to_vector();
   }
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_result_map));
@@ -280,28 +274,27 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens_person_date, post) {
   person_.check_admin();
   auto l_sql = get_sqlite_database();
   using namespace orm;
-  namespace sd2 = doodle::seedance2;
 
-  if (std::vector<sd2::person_token> l_result_map = select(l_sql)
-                                                        .columns(object<sd2::person_token>())
-                                                        .from<sd2::person_token>()
-                                                        .where(c(&sd2::person_token::date_) == date_)()
+  if (std::vector<person_token> l_result_map = select(l_sql)
+                                                        .columns(object<person_token>())
+                                                        .from<person_token>()
+                                                        .where(c(&person_token::date_) == date_)()
                                                         .to_vector();
       !l_result_map.empty())
     co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_result_map));
 
-  std::map<uuid, sd2::person_token> l_token_map = get_date_person_tokens(l_sql, date_);
+  std::map<uuid, person_token> l_token_map = get_date_person_tokens(l_sql, date_);
   // 是当天的, 不进行插入, 直接返计算结果
   if (chrono::sys_days l_now{chrono::floor<chrono::days>(chrono::system_clock::now())}; l_now == date_)
     co_return std::make_unique<http_body_json_t>(
-        (nlohmann::json{} = l_token_map | std::views::values | ranges::to<std::vector<sd2::person_token>>())
+        (nlohmann::json{} = l_token_map | std::views::values | ranges::to<std::vector<person_token>>())
     );
 
-  auto l_list_vector = std::make_shared<std::vector<sd2::person_token>>();
+  auto l_list_vector = std::make_shared<std::vector<person_token>>();
   for (auto&& [l_person_id, l_tokens] : l_token_map) l_list_vector->emplace_back(l_tokens);
   sql_modify_statement_vector_t l_sqls{};
   if (!l_list_vector->empty())
-    l_sqls.emplace_back(insert(l_sql).into<sd2::person_token>().set_range(*l_list_vector));
+    l_sqls.emplace_back(insert(l_sql).into<person_token>().set_range(*l_list_vector));
   co_await l_sql.run_sql(std::move(l_sqls));
 
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = *l_list_vector));
@@ -309,7 +302,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_tokens_person_date, post) {
 
 namespace {
 struct task_similarity_person_t {
-  std::map<uuid, std::vector<sd2::task_similarity>> person_task_maps_;
+  std::map<uuid, std::vector<ai_run_similarity>> person_task_maps_;
   // to json
   friend void to_json(nlohmann::json& j, const task_similarity_person_t& p) {
     for (auto&& [person_id, task_similarities] : p.person_task_maps_) {
@@ -322,7 +315,6 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task_similarity, get) {
   person_.check_producer();
   auto l_sql = get_sqlite_database();
   using namespace orm;
-  namespace sd2 = doodle::seedance2;
 
   std::int32_t l_offset{0};
   std::int32_t l_limit{5000};
@@ -333,9 +325,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task_similarity, get) {
 
   task_similarity_person_t l_result;
   for (auto&& [l_similarity, l_user_id] : select(l_sql)
-                                              .columns(object<sd2::task_similarity>(), &sd2::task::user_id_)
-                                              .from<sd2::task_similarity>()
-                                              .join<sd2::task>(&sd2::task_similarity::task_id_, &sd2::task::uuid_id_)
+                                              .columns(object<ai_run_similarity>(), &ai_run::user_id_)
+                                              .from<ai_run_similarity>()
+                                              .join<ai_run>(&ai_run_similarity::run_id_, &ai_run::uuid_id_)
                                               .offset(l_offset)
                                               .limit(l_limit)()) {
     l_result.person_task_maps_[l_user_id].push_back(std::move(l_similarity));

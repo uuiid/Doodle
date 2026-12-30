@@ -34,7 +34,7 @@ class DOODLELIB_API ai_client_base : public std::enable_shared_from_this<ai_clie
 
   struct run_task_result_t {
     std::string task_id_;
-    doodle::seedance2::task_status status_;
+    ai_run_status status_;
     bool need_retry_{false};
     nlohmann::json data_response_;
 
@@ -54,22 +54,22 @@ class DOODLELIB_API ai_client_base : public std::enable_shared_from_this<ai_clie
     std::string text_prompt_{};
   };
 
-  virtual boost::asio::awaitable<run_task_result_t> submit_task(const doodle::seedance2::task& in_task) = 0;
+  virtual boost::asio::awaitable<run_task_result_t> submit_task(const ai_run& in_task) = 0;
 
-  virtual boost::asio::awaitable<run_task_result_t> run_task(const doodle::seedance2::task& in_task);
+  virtual boost::asio::awaitable<run_task_result_t> run_task(const ai_run& in_task);
 
   virtual boost::asio::experimental::generator<sse_event_t> run_infer_task(
-      const doodle::seedance2::task& in_task
+      const ai_run& in_task
   );
 
   virtual boost::asio::awaitable<void> cancel_task(const std::string& in_task_id)                      = 0;
 
-  virtual boost::asio::awaitable<run_task_result_t> query_task(const doodle::seedance2::task& in_task) = 0;
+  virtual boost::asio::awaitable<run_task_result_t> query_task(const ai_run& in_task) = 0;
 
   virtual boost::asio::awaitable<void> download_result(run_task_result_t& in_data)                     = 0;
 
   virtual request_info_t collect_request_info(const nlohmann::json& in_request) const                  = 0;
-  virtual std::size_t default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const  = 0;
+  virtual std::size_t default_consumed_tokens(const ai_run_type& in_task_type) const  = 0;
 
   static std::string to_public_url(
       std::string_view in_url, std::string_view in_ip, std::string_view in_secret = {}, std::string_view in_uid = {}

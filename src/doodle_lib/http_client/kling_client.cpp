@@ -293,11 +293,11 @@ kling_client::request_t::request_t(const doodle::seedance2::video_request_t& in_
   mode_ = mode::text_to_video;
 }
 
-doodle::seedance2::task_status kling_client::parse_status(std::string_view in_status) {
-  if (in_status == "submitted") return doodle::seedance2::task_status::queued;
-  if (in_status == "processing") return doodle::seedance2::task_status::running;
-  if (in_status == "succeeded") return doodle::seedance2::task_status::succeeded;
-  return doodle::seedance2::task_status::failed;
+ai_run_status kling_client::parse_status(std::string_view in_status) {
+  if (in_status == "submitted") return ai_run_status::queued;
+  if (in_status == "processing") return ai_run_status::running;
+  if (in_status == "succeeded") return ai_run_status::succeeded;
+  return ai_run_status::failed;
 }
 
 ai_client_base::request_info_t kling_client::collect_request_info(const nlohmann::json& in_request) const {
@@ -313,12 +313,12 @@ ai_client_base::request_info_t kling_client::collect_request_info(const nlohmann
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> kling_client::submit_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   run_task_result_t l_result{};
-  l_result.status_ = doodle::seedance2::task_status::failed;
+  l_result.status_ = ai_run_status::failed;
 
-  if (in_task.type_ != doodle::seedance2::task_type::video) {
+  if (in_task.type_ != ai_run_type::video) {
     logger_->error("Kling 后端只支持视频任务");
     l_result.data_response_ = nlohmann::json{{"error", "Kling 后端只支持视频任务"}};
     co_return l_result;
@@ -372,9 +372,9 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kling_client::submit_t
   }
 
   if (l_ok_http && l_code.has_value() && *l_code == 0 && !l_result.task_id_.empty()) {
-    l_result.status_ = doodle::seedance2::task_status::queued;
+    l_result.status_ = ai_run_status::queued;
   } else {
-    l_result.status_      = doodle::seedance2::task_status::failed;
+    l_result.status_      = ai_run_status::failed;
     l_result.need_retry_  = is_retryable_http_status(l_res.result_) || (l_code && is_retryable_business_code(*l_code));
     SPDLOG_LOGGER_ERROR(logger_, "Kling 提交失败: HTTP {} body {}", l_res.result_, l_body.dump());
   }
@@ -382,19 +382,19 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kling_client::submit_t
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> kling_client::query_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   run_task_result_t l_result{};
-  l_result.status_  = doodle::seedance2::task_status::failed;
-  l_result.task_id_ = in_task.task_id_;
-  if (in_task.task_id_.empty()) {
+  l_result.status_  = ai_run_status::failed;
+  l_result.task_id_ = in_task.provider_task_id_;
+  if (in_task.provider_task_id_.empty()) {
     l_result.data_response_ = nlohmann::json{{"error", "task id 为空, 无法查询"}};
     co_return l_result;
   }
 
   http_request_t l_request{};
   l_request.method_             = boost::beast::http::verb::get;
-  l_request.target_             = fmt::format("{}?task_ids={}", g_tasks_path, in_task.task_id_);
+  l_request.target_             = fmt::format("{}?task_ids={}", g_tasks_path, in_task.provider_task_id_);
   l_request.response_body_type_ = http_response_body_type::json;
   l_request.timeout_            = g_request_timeout;
   l_request.header_.set(boost::beast::http::field::content_type, "application/json");
@@ -408,10 +408,10 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kling_client::query_ta
   l_result.data_response_ = l_body;
   const auto l_code       = response_code(l_body);
   const auto keep_status  = [&in_task]() {
-    return in_task.status_ == doodle::seedance2::task_status::queued ||
-                   in_task.status_ == doodle::seedance2::task_status::running
+    return in_task.status_ == ai_run_status::queued ||
+                   in_task.status_ == ai_run_status::running
                ? in_task.status_
-               : doodle::seedance2::task_status::running;
+               : ai_run_status::running;
   };
 
   if (l_res.result_ != boost::beast::http::status::ok) {
@@ -431,20 +431,20 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kling_client::query_ta
   if (l_body.contains("data") && l_body.at("data").is_array()) {
     for (const auto& l_candidate : l_body.at("data")) {
       if (l_candidate.is_object() && l_candidate.contains("id") && l_candidate.at("id").is_string() &&
-          l_candidate.at("id").get<std::string>() == in_task.task_id_) {
+          l_candidate.at("id").get<std::string>() == in_task.provider_task_id_) {
         l_item = &l_candidate;
         break;
       }
     }
   }
   if (l_item == nullptr) {
-    l_result.status_ = doodle::seedance2::task_status::failed;
-    SPDLOG_LOGGER_ERROR(logger_, "Kling 查询响应中没有任务 {}: {}", in_task.task_id_, l_body.dump());
+    l_result.status_ = ai_run_status::failed;
+    SPDLOG_LOGGER_ERROR(logger_, "Kling 查询响应中没有任务 {}: {}", in_task.provider_task_id_, l_body.dump());
     co_return l_result;
   }
 
   l_result.status_ = parse_status(l_item->value("status", std::string{}));
-  if (l_result.status_ != doodle::seedance2::task_status::succeeded) co_return l_result;
+  if (l_result.status_ != ai_run_status::succeeded) co_return l_result;
 
   std::string l_video_url{};
   if (l_item->contains("outputs") && l_item->at("outputs").is_array()) {
@@ -456,9 +456,9 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kling_client::query_ta
     }
   }
   if (l_video_url.empty()) {
-    l_result.status_            = doodle::seedance2::task_status::failed;
+    l_result.status_            = ai_run_status::failed;
     l_result.completion_tokens_ = 0;
-    SPDLOG_LOGGER_ERROR(logger_, "Kling 任务 {} 完成但响应里没有视频 url: {}", in_task.task_id_, l_body.dump());
+    SPDLOG_LOGGER_ERROR(logger_, "Kling 任务 {} 完成但响应里没有视频 url: {}", in_task.provider_task_id_, l_body.dump());
     co_return l_result;
   }
   l_result.result_files_.push_back(l_video_url);
@@ -467,7 +467,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> kling_client::query_ta
   const auto& l_info     = find_model_info(l_req.model_);
   const auto l_seconds   = parse_output_duration(*l_item);
   if (!l_seconds) {
-    SPDLOG_LOGGER_WARN(logger_, "Kling 任务 {} 完成但响应里没有有效时长, 按预扣 token 结算", in_task.task_id_);
+    SPDLOG_LOGGER_WARN(logger_, "Kling 任务 {} 完成但响应里没有有效时长, 按预扣 token 结算", in_task.provider_task_id_);
     l_result.completion_tokens_ = in_task.completion_tokens_;
     co_return l_result;
   }
@@ -495,8 +495,8 @@ boost::asio::awaitable<void> kling_client::download_result(run_task_result_t& in
   co_return;
 }
 
-std::size_t kling_client::default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const {
-  if (in_task_type == doodle::seedance2::task_type::video)
+std::size_t kling_client::default_consumed_tokens(const ai_run_type& in_task_type) const {
+  if (in_task_type == ai_run_type::video)
     return static_cast<std::size_t>(
         tokens_of_cny(g_model_infos[0].cny_1080p_per_second_ * static_cast<double>(g_max_duration))
     );

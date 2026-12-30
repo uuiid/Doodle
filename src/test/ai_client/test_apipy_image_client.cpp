@@ -90,13 +90,13 @@ http_response_t make_api_error(boost::beast::http::status in_status, std::string
   );
 }
 
-doodle::seedance2::task make_task(
-    doodle::seedance2::task_type in_type, nlohmann::json in_request
+ai_run make_task(
+    ai_run_type in_type, nlohmann::json in_request
 ) {
-  doodle::seedance2::task l_task{};
+  ai_run l_task{};
   l_task.type_         = in_type;
-  l_task.backend_      = doodle::seedance2::task_backend::apipy_image;
-  l_task.status_       = doodle::seedance2::task_status::preparing;
+  l_task.backend_      = ai_backend::apipy_image;
+  l_task.status_       = ai_run_status::preparing;
   l_task.data_request_ = std::move(in_request);
   return l_task;
 }
@@ -132,10 +132,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
         boost::beast::http::verb::post, std::string{k_generations_target}, {make_image_ok(std::string{k_mock_image_url})}
     );
     auto l_res = await_sync(
-        l_client.submit_task(make_task(doodle::seedance2::task_type::picture, make_image_request()))
+        l_client.submit_task(make_task(ai_run_type::picture, make_image_request()))
     );
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::succeeded, "url 响应时状态不是 succeeded: {}",
+        l_res.status_ == ai_run_status::succeeded, "url 响应时状态不是 succeeded: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_res.result_files_.size() == 1, "url 响应未记录图片 URL");
@@ -156,10 +156,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
     l_client.download_sender()->add_rule(boost::beast::http::verb::get, "/", {l_file_res});
 
     auto l_res = await_sync(
-        l_client.submit_task(make_task(doodle::seedance2::task_type::picture, make_image_request()))
+        l_client.submit_task(make_task(ai_run_type::picture, make_image_request()))
     );
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::succeeded, "url 响应时状态不是 succeeded: {}",
+        l_res.status_ == ai_run_status::succeeded, "url 响应时状态不是 succeeded: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(!l_client.download_sender()->received().empty(), "url 响应时未经过下载 sender");
@@ -169,10 +169,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
     auto l_client = make_client();
     l_client.main_sender()->add_rule(boost::beast::http::verb::post, std::string{k_generations_target}, {make_b64_ok()});
     auto l_res = await_sync(
-        l_client.submit_task(make_task(doodle::seedance2::task_type::picture, make_image_request()))
+        l_client.submit_task(make_task(ai_run_type::picture, make_image_request()))
     );
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::succeeded, "b64 响应时状态不是 succeeded: {}",
+        l_res.status_ == ai_run_status::succeeded, "b64 响应时状态不是 succeeded: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_res.result_file_paths_.size() == 1, "b64 响应未落盘");
@@ -187,7 +187,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
     auto l_client = make_client();
     l_client.main_sender()->add_rule(boost::beast::http::verb::post, std::string{k_generations_target}, {make_b64_ok()});
     auto l_res = await_sync(
-        l_client.submit_task(make_task(doodle::seedance2::task_type::picture, make_image_request()))
+        l_client.submit_task(make_task(ai_run_type::picture, make_image_request()))
     );
     const auto& l_item = l_res.data_response_.at("data").at(0);
     DOODLE_CHICK(!l_item.contains("b64_json"), "data_response_ 里的 b64_json 未被剥离");
@@ -209,10 +209,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
     );
     l_client.main_sender()->add_rule(boost::beast::http::verb::post, std::string{k_generations_target}, {l_body});
     auto l_res = await_sync(
-        l_client.submit_task(make_task(doodle::seedance2::task_type::picture, make_image_request()))
+        l_client.submit_task(make_task(ai_run_type::picture, make_image_request()))
     );
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::succeeded, "data URI 响应时状态不是 succeeded: {}",
+        l_res.status_ == ai_run_status::succeeded, "data URI 响应时状态不是 succeeded: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_res.result_file_paths_.size() == 1, "data URI 响应未落盘");
@@ -227,10 +227,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
         {make_response(boost::beast::http::status::ok, nlohmann::json{{"data", nlohmann::json::array()}})}
     );
     auto l_res = await_sync(
-        l_client.submit_task(make_task(doodle::seedance2::task_type::picture, make_image_request()))
+        l_client.submit_task(make_task(ai_run_type::picture, make_image_request()))
     );
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "空 data 时状态不是 failed: {}",
+        l_res.status_ == ai_run_status::failed, "空 data 时状态不是 failed: {}",
         static_cast<int>(l_res.status_)
     );
   });
@@ -242,10 +242,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
         {make_api_error(boost::beast::http::status::unauthorized, "invalid_api_key")}
     );
     auto l_res = await_sync(
-        l_client.submit_task(make_task(doodle::seedance2::task_type::picture, make_image_request()))
+        l_client.submit_task(make_task(ai_run_type::picture, make_image_request()))
     );
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "401 时状态不是 failed: {}",
+        l_res.status_ == ai_run_status::failed, "401 时状态不是 failed: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(!l_res.need_retry_, "401 时不应标记 need_retry");
@@ -258,10 +258,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
         {make_api_error(boost::beast::http::status::too_many_requests, "rate_limit_exceeded")}
     );
     auto l_res = await_sync(
-        l_client.submit_task(make_task(doodle::seedance2::task_type::picture, make_image_request()))
+        l_client.submit_task(make_task(ai_run_type::picture, make_image_request()))
     );
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "429 时状态不是 failed: {}",
+        l_res.status_ == ai_run_status::failed, "429 时状态不是 failed: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_res.need_retry_, "429 时应标记 need_retry");
@@ -274,7 +274,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
     l_client.main_sender()->add_rule(boost::beast::http::verb::post, std::string{k_generations_target}, {l_body});
     l_client.download_sender()->add_rule(boost::beast::http::verb::get, "/", {make_file_ok()});
     auto l_res = await_sync(
-        l_client.submit_task(make_task(doodle::seedance2::task_type::picture, make_image_request()))
+        l_client.submit_task(make_task(ai_run_type::picture, make_image_request()))
     );
     DOODLE_CHICK(l_res.task_id_ == k_mock_request_id, "task_id 未取到 x-request-id: {}", l_res.task_id_);
   });
@@ -282,10 +282,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
   l_result["submit_video_rejected"] = run_case([&] {
     auto l_client = make_client();
     auto l_res    = await_sync(
-        l_client.submit_task(make_task(doodle::seedance2::task_type::video, make_image_request()))
+        l_client.submit_task(make_task(ai_run_type::video, make_image_request()))
     );
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "视频任务应被拒绝: {}",
+        l_res.status_ == ai_run_status::failed, "视频任务应被拒绝: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(
@@ -296,10 +296,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
   l_result["submit_inference_rejected"] = run_case([&] {
     auto l_client = make_client();
     auto l_res    = await_sync(
-        l_client.submit_task(make_task(doodle::seedance2::task_type::inference, make_image_request()))
+        l_client.submit_task(make_task(ai_run_type::inference, make_image_request()))
     );
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "推理任务应被拒绝: {}",
+        l_res.status_ == ai_run_status::failed, "推理任务应被拒绝: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_client.main_sender()->received().empty(), "推理任务不应发出网络请求");
@@ -311,7 +311,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
         boost::beast::http::verb::post, std::string{k_generations_target}, {make_image_ok(std::string{k_mock_image_url})}
     );
     l_client.download_sender()->add_rule(boost::beast::http::verb::get, "/", {make_file_ok()});
-    await_sync(l_client.submit_task(make_task(doodle::seedance2::task_type::picture, make_image_request())));
+    await_sync(l_client.submit_task(make_task(ai_run_type::picture, make_image_request())));
 
     const auto& l_received = l_client.main_sender()->received();
     DOODLE_CHICK(!l_received.empty(), "未捕获到提交请求");
@@ -329,7 +329,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
         boost::beast::http::verb::post, std::string{k_generations_target}, {make_image_ok(std::string{k_mock_image_url})}
     );
     l_client.download_sender()->add_rule(boost::beast::http::verb::get, "/", {make_file_ok()});
-    await_sync(l_client.submit_task(make_task(doodle::seedance2::task_type::picture, make_image_request())));
+    await_sync(l_client.submit_task(make_task(ai_run_type::picture, make_image_request())));
     const auto& l_body = std::get<nlohmann::json>(l_client.main_sender()->received().front().body_);
     DOODLE_CHICK(!l_body.contains("response_format"), "官转模型请求体不应包含 response_format");
   });
@@ -340,7 +340,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
     l_request["images"] = nlohmann::json::array({"/api/seedance2/pictures/00000000-0000-0000-0000-000000000001.png"});
     bool l_threw   = false;
     try {
-      await_sync(l_client.submit_task(make_task(doodle::seedance2::task_type::picture, std::move(l_request))));
+      await_sync(l_client.submit_task(make_task(ai_run_type::picture, std::move(l_request))));
     } catch (const std::exception&) {
       l_threw = true;
     }

@@ -7,7 +7,7 @@
 #include <tuple>
 #include <utility>
 
-namespace doodle::seedance2 {
+namespace doodle {
 struct DOODLE_CORE_API subproject {
   DOODLE_BASE_FIELDS();
   std::string name_;
@@ -64,4 +64,4 @@ struct DOODLE_CORE_API subproject_person_link {
   }
 };
 
-}  // namespace doodle::seedance2
+}  // namespace doodle

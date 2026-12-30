@@ -37,10 +37,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_entity, post) {
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = *l_entity));
 }
 struct ai_generate_entity_with_preview_file : public sd2::ai_generate_entity {
-  sd2::ai_preview_file preview_;
+  media_file preview_;
   std::vector<sd2::ai_generate_entity_sub_task> sub_task_list_;
   explicit ai_generate_entity_with_preview_file(
-      const sd2::ai_generate_entity& in_reference, const sd2::ai_preview_file& in_preview
+      const sd2::ai_generate_entity& in_reference, const media_file& in_preview
   )
       : sd2::ai_generate_entity(in_reference), preview_(in_preview) {}
   // to  json
@@ -175,10 +175,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_generate_entity, get)
   auto l_sql = get_sqlite_database();
   using namespace orm;
   auto l_result = select(l_sql)
-                      .columns(object<sd2::ai_generate_entity>(), object<sd2::ai_preview_file>())
+                      .columns(object<sd2::ai_generate_entity>(), object<media_file>())
                       .from<sd2::ai_generate_entity>()
-                      .left_outer_join<sd2::ai_preview_file>(
-                          &sd2::ai_generate_entity::preview_file_, &sd2::ai_preview_file::uuid_id_
+                      .left_outer_join<media_file>(
+                          &sd2::ai_generate_entity::preview_file_, &media_file::uuid_id_
                       )
                       .where(c(&sd2::ai_generate_entity::ai_episode_id_) == episode_id_)
                       .order_by(&sd2::ai_generate_entity::name_)()
@@ -271,11 +271,11 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_entity_preview, post) {
   auto l_sql            = get_sqlite_database();
   auto l_entity         = l_sql.get_by_uuid<sd2::ai_generate_entity>(entity_id_);
   auto l_file           = in_handle->get_file();
-  auto l_preview        = std::make_shared<sd2::ai_preview_file>();
+  auto l_preview        = std::make_shared<media_file>();
   l_preview->extension_ = ".png";
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
-  l_sqls.emplace_back(insert(l_sql).into<sd2::ai_preview_file>().values(*l_preview));
+  l_sqls.emplace_back(insert(l_sql).into<media_file>().values(*l_preview));
   l_sqls.emplace_back(update(l_sql)
                           .from<sd2::ai_generate_entity>()
                           .set(c(&sd2::ai_generate_entity::preview_file_) = l_preview->uuid_id_)
@@ -301,15 +301,15 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_entity_preview, post) {
   co_return std::make_unique<http_body_json_t>(nlohmann::json{{"id", l_preview->uuid_id_}});
 }
 namespace {
-struct ai_entity_reference_preview_with_preview_file : public sd2::ai_entity_reference_preview {
-  sd2::ai_preview_file preview_;
+struct ai_entity_reference_preview_with_preview_file : public ai_reference {
+  media_file preview_;
   explicit ai_entity_reference_preview_with_preview_file(
-      const sd2::ai_entity_reference_preview& in_reference, const sd2::ai_preview_file& in_preview
+      const ai_reference& in_reference, const media_file& in_preview
   )
-      : sd2::ai_entity_reference_preview(in_reference), preview_(in_preview) {}
+      : ai_reference(in_reference), preview_(in_preview) {}
   // to  json
   friend void to_json(nlohmann::json& j, const ai_entity_reference_preview_with_preview_file& p) {
-    to_json(j, static_cast<const sd2::ai_entity_reference_preview>(p));
+    to_json(j, static_cast<const ai_reference>(p));
     j["preview"] = p.preview_;
   }
 };
@@ -321,12 +321,12 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_entity_reference, get) {
   auto l_sql = get_sqlite_database();
   using namespace orm;
   auto l_result = select(l_sql)
-                      .columns(object<sd2::ai_entity_reference_preview>(), object<sd2::ai_preview_file>())
-                      .from<sd2::ai_entity_reference_preview>()
-                      .join<sd2::ai_preview_file>(
-                          c(&sd2::ai_entity_reference_preview::preview_file_) == c(&sd2::ai_preview_file::uuid_id_)
+                      .columns(object<ai_reference>(), object<media_file>())
+                      .from<ai_reference>()
+                      .join<media_file>(
+                          c(&ai_reference::media_file_id_) == c(&media_file::uuid_id_)
                       )
-                      .where(c(&sd2::ai_entity_reference_preview::ai_generate_entity_id_) == entity_id_)()
+                      .where(c(&ai_reference::subproject_entity_id_) == entity_id_)()
                       .to_vector<ai_entity_reference_preview_with_preview_file>();
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_result));
 }
@@ -342,16 +342,16 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_entity_reference, post) 
   auto l_is_audio =
       l_ext == ".mp3" || l_ext == ".wav" || l_ext == ".ogg" || l_ext == ".aac" || l_ext == ".wma" || l_ext == ".m4a";
 
-  auto l_preview        = std::make_shared<sd2::ai_preview_file>();
+  auto l_preview        = std::make_shared<media_file>();
   l_preview->extension_ = l_ext;
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
-  l_sqls.emplace_back(insert(l_sql).into<sd2::ai_preview_file>().values(*l_preview));
+  l_sqls.emplace_back(insert(l_sql).into<media_file>().values(*l_preview));
 
-  auto l_ref                    = std::make_shared<sd2::ai_entity_reference_preview>();
-  l_ref->ai_generate_entity_id_ = entity_id_;
-  l_ref->preview_file_          = l_preview->uuid_id_;
-  l_sqls.emplace_back(insert(l_sql).into<sd2::ai_entity_reference_preview>().values(*l_ref));
+  auto l_ref                    = std::make_shared<ai_reference>();
+  l_ref->subproject_entity_id_ = entity_id_;
+  l_ref->media_file_id_          = l_preview->uuid_id_;
+  l_sqls.emplace_back(insert(l_sql).into<ai_reference>().values(*l_ref));
   co_await l_sql.run_sql(std::move(l_sqls));
 
   auto& l_ctx           = g_kitsu_ctx();
@@ -392,20 +392,20 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_reference_instance, dele
   person_.check_not_outsourcer();
   auto l_sql = get_sqlite_database();
   auto l_ref =
-      std::make_shared<sd2::ai_entity_reference_preview>(l_sql.get_by_uuid<sd2::ai_entity_reference_preview>(id_));
+      std::make_shared<ai_reference>(l_sql.get_by_uuid<ai_reference>(id_));
 
   auto& l_ctx           = g_kitsu_ctx();
-  auto l_preview        = l_sql.get_by_uuid<sd2::ai_preview_file>(l_ref->preview_file_);
+  auto l_preview        = l_sql.get_by_uuid<media_file>(l_ref->media_file_id_);
   auto l_file_picture   = l_ctx.get_sd2_pictures_file(l_preview.uuid_id_, l_preview.extension_);
   auto l_file_thumbnail = l_ctx.get_sd2_thumbnail_file(l_preview.uuid_id_);
 
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
-  l_sqls.emplace_back(delete_from(l_sql).from<sd2::ai_entity_reference_preview>().where(
-      c(&sd2::ai_entity_reference_preview::uuid_id_) == id_
+  l_sqls.emplace_back(delete_from(l_sql).from<ai_reference>().where(
+      c(&ai_reference::uuid_id_) == id_
   ));
   l_sqls.emplace_back(
-      delete_from(l_sql).from<sd2::ai_preview_file>().where(c(&sd2::ai_preview_file::uuid_id_) == l_ref->preview_file_)
+      delete_from(l_sql).from<media_file>().where(c(&media_file::uuid_id_) == l_ref->media_file_id_)
   );
   co_await l_sql.run_sql(std::move(l_sqls));
 

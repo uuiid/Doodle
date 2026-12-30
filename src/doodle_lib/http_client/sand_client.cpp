@@ -98,7 +98,7 @@ std::string normalize_resolution(std::string_view in_resolution) {
   return std::string{in_resolution};
 }
 
-std::string model_of_task(const doodle::seedance2::task& in_task) {
+std::string model_of_task(const ai_run& in_task) {
   const auto& l_req = in_task.data_request_;
   if (!l_req.is_object() || !l_req.contains("model") || !l_req.at("model").is_string()) return {};
   return l_req.at("model").get<std::string>();
@@ -324,12 +324,12 @@ void to_json(nlohmann::json& j, const sand_client::request_t& in_req) {
   if (in_req.seed_ >= 0) j["seed"] = in_req.seed_;
 }
 
-doodle::seedance2::task_status sand_client::parse_status(std::string_view in_status) {
-  if (in_status == "queued" || in_status == "processing") return doodle::seedance2::task_status::running;
-  if (in_status == "succeeded") return doodle::seedance2::task_status::succeeded;
-  if (in_status == "failed") return doodle::seedance2::task_status::failed;
-  if (in_status == "canceled") return doodle::seedance2::task_status::cancelled;
-  return doodle::seedance2::task_status::failed;
+ai_run_status sand_client::parse_status(std::string_view in_status) {
+  if (in_status == "queued" || in_status == "processing") return ai_run_status::running;
+  if (in_status == "succeeded") return ai_run_status::succeeded;
+  if (in_status == "failed") return ai_run_status::failed;
+  if (in_status == "canceled") return ai_run_status::cancelled;
+  return ai_run_status::failed;
 }
 
 ai_client_base::request_info_t sand_client::collect_request_info(const nlohmann::json& in_request) const {
@@ -426,17 +426,17 @@ boost::asio::awaitable<http_response_t> sand_client::upload_asset(
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::submit_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   run_task_result_t l_result{};
-  l_result.status_ = doodle::seedance2::task_status::failed;
+  l_result.status_ = ai_run_status::failed;
 
-  if (in_task.type_ == doodle::seedance2::task_type::inference) {
+  if (in_task.type_ == ai_run_type::inference) {
     logger_->error("Sand 后端不支持推理任务");
     l_result.data_response_ = nlohmann::json{{"error", "Sand 后端不支持推理任务"}};
     co_return l_result;
   }
-  if (in_task.type_ == doodle::seedance2::task_type::picture) {
+  if (in_task.type_ == ai_run_type::picture) {
     logger_->error("Sand 后端不支持图片任务");
     l_result.data_response_ = nlohmann::json{{"error", "Sand 后端不支持图片任务"}};
     co_return l_result;
@@ -472,7 +472,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::submit_ta
         l_error["part_type"]   = part_type_name(l_part.type_);
         l_error["http_status"] = static_cast<std::uint32_t>(l_res.result_);
         l_result.data_response_ = std::move(l_error);
-        l_result.status_        = doodle::seedance2::task_status::failed;
+        l_result.status_        = ai_run_status::failed;
         SPDLOG_LOGGER_ERROR(
             logger_, "Sand 上传素材失败: HTTP {} body {}", l_res.result_, l_result.data_response_.dump()
         );
@@ -508,27 +508,27 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::submit_ta
   if (is_submit_retryable(l_res.result_)) l_result.need_retry_ = true;
 
   if (l_res.result_ == boost::beast::http::status::accepted && !l_result.task_id_.empty()) {
-    l_result.status_ = doodle::seedance2::task_status::queued;
+    l_result.status_ = ai_run_status::queued;
   } else {
-    l_result.status_ = doodle::seedance2::task_status::failed;
+    l_result.status_ = ai_run_status::failed;
     SPDLOG_LOGGER_ERROR(logger_, "Sand 提交失败: HTTP {} body {}", l_res.result_, l_result.data_response_.dump());
   }
   co_return l_result;
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::query_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   run_task_result_t l_result{};
-  l_result.status_ = doodle::seedance2::task_status::failed;
-  if (in_task.task_id_.empty()) {
+  l_result.status_ = ai_run_status::failed;
+  if (in_task.provider_task_id_.empty()) {
     l_result.data_response_ = nlohmann::json{{"error", "task id 为空, 无法查询"}};
     co_return l_result;
   }
 
   http_request_t l_http_request{};
   l_http_request.method_             = boost::beast::http::verb::get;
-  l_http_request.target_             = fmt::format("{}/{}", g_generations_path, in_task.task_id_);
+  l_http_request.target_             = fmt::format("{}/{}", g_generations_path, in_task.provider_task_id_);
   l_http_request.response_body_type_ = http_response_body_type::json;
   l_http_request.timeout_            = g_request_timeout;
   l_http_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
@@ -545,7 +545,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::query_tas
       l_res.result_ == boost::beast::http::status::internal_server_error ||
       l_res.result_ == boost::beast::http::status::bad_gateway ||
       l_res.result_ == boost::beast::http::status::gateway_timeout) {
-    l_result.status_     = doodle::seedance2::task_status::failed;
+    l_result.status_     = ai_run_status::failed;
     l_result.need_retry_ = true;
     if (const auto* l_body = std::get_if<nlohmann::json>(&l_res.body_); l_body != nullptr)
       l_result.data_response_ = *l_body;
@@ -563,7 +563,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::query_tas
   );
 
   l_result.data_response_ = std::get<nlohmann::json>(l_res.body_);
-  l_result.task_id_       = in_task.task_id_;
+  l_result.task_id_       = in_task.provider_task_id_;
 
   const auto l_resp     = l_result.data_response_.get<generation_t>();
   const auto& l_pricing = find_pricing(model_of_task(in_task));
@@ -571,18 +571,18 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::query_tas
   const auto l_seconds  = l_resp.output_.duration_ > 0
                               ? l_resp.output_.duration_
                               : static_cast<std::int32_t>(std::ceil(l_resp.output_.media_duration_));
-  if (l_result.status_ == doodle::seedance2::task_status::succeeded && l_seconds <= 0)
-    logger_->warn("Sand 视频任务 {} 完成但响应里没有时长, 按 0 token 结算", in_task.task_id_);
+  if (l_result.status_ == ai_run_status::succeeded && l_seconds <= 0)
+    logger_->warn("Sand 视频任务 {} 完成但响应里没有时长, 按 0 token 结算", in_task.provider_task_id_);
 
   l_result.status_ = parse_status(l_resp.status_);
   switch (l_result.status_) {
-    case doodle::seedance2::task_status::succeeded:
+    case ai_run_status::succeeded:
       l_result.completion_tokens_ = tokens_of_seconds(l_pricing, l_seconds);
       break;
-    case doodle::seedance2::task_status::failed:
+    case ai_run_status::failed:
       l_result.completion_tokens_ = l_pricing.charge_on_failure ? tokens_of_seconds(l_pricing, l_seconds) : 0;
       break;
-    case doodle::seedance2::task_status::violation:
+    case ai_run_status::violation:
       l_result.completion_tokens_ = l_pricing.charge_on_violation ? tokens_of_seconds(l_pricing, l_seconds) : 0;
       break;
     default:
@@ -590,10 +590,10 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> sand_client::query_tas
       break;
   }
 
-  if (l_result.status_ == doodle::seedance2::task_status::succeeded) {
+  if (l_result.status_ == ai_run_status::succeeded) {
     if (l_resp.output_.video_url_.empty()) {
-      logger_->error("Sand 视频任务 {} 完成但响应里没有 videoUrl", in_task.task_id_);
-      l_result.status_            = doodle::seedance2::task_status::failed;
+      logger_->error("Sand 视频任务 {} 完成但响应里没有 videoUrl", in_task.provider_task_id_);
+      l_result.status_            = ai_run_status::failed;
       l_result.completion_tokens_ = 0;
     } else {
       l_result.result_files_.push_back(l_resp.output_.video_url_);
@@ -615,9 +615,9 @@ boost::asio::awaitable<void> sand_client::download_result(run_task_result_t& in_
   }
 }
 
-std::size_t sand_client::default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const {
+std::size_t sand_client::default_consumed_tokens(const ai_run_type& in_task_type) const {
   switch (in_task_type) {
-    case doodle::seedance2::task_type::video:
+    case ai_run_type::video:
       return static_cast<std::size_t>(tokens_of_seconds(g_sand_default_pricing, k_max_billed_duration));
     default:
       throw_exception(doodle_error{"Sand 后端只支持视频任务"});

@@ -22,13 +22,13 @@ class DOODLELIB_API transfer_station_client final : public ai_client_base {
   std::shared_ptr<http_request_sender> sender_{};
 
   /// 提交任务: 走中转站的异步生成接口, 返回 queued, 之后靠 query_task 轮询。
-  boost::asio::awaitable<run_task_result_t> submit_task(const doodle::seedance2::task& in_task) override;
-  boost::asio::awaitable<run_task_result_t> query_task(const doodle::seedance2::task& in_task) override;
+  boost::asio::awaitable<run_task_result_t> submit_task(const ai_run& in_task) override;
+  boost::asio::awaitable<run_task_result_t> query_task(const ai_run& in_task) override;
   boost::asio::awaitable<void> cancel_task(const std::string& in_task_id) override;
   boost::asio::awaitable<void> download_result(run_task_result_t& in_data) override;
 
   request_info_t collect_request_info(const nlohmann::json& in_request) const override;
-  std::size_t default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const override;
+  std::size_t default_consumed_tokens(const ai_run_type& in_task_type) const override;
 
  private:
   /// 中转站自己的请求形状: images[] 是「字符串数组」, mask 是「字符串」,
@@ -39,7 +39,7 @@ class DOODLELIB_API transfer_station_client final : public ai_client_base {
       const doodle::seedance2::transfer_station_request_t& in_req, std::string_view in_ip,
       std::string_view in_secret = {}, std::string_view in_uid = {}
   );
-  static doodle::seedance2::task_status parse_status(const nlohmann::json& in_body);
+  static ai_run_status parse_status(const nlohmann::json& in_body);
 };
 
 }  // namespace doodle::http

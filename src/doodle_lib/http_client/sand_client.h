@@ -102,16 +102,16 @@ class DOODLELIB_API sand_client : public ai_client_base {
 
   std::shared_ptr<http_request_sender> sender_{};
 
-  boost::asio::awaitable<run_task_result_t> submit_task(const doodle::seedance2::task& in_task) override;
-  boost::asio::awaitable<run_task_result_t> query_task(const doodle::seedance2::task& in_task) override;
+  boost::asio::awaitable<run_task_result_t> submit_task(const ai_run& in_task) override;
+  boost::asio::awaitable<run_task_result_t> query_task(const ai_run& in_task) override;
   boost::asio::awaitable<void> cancel_task(const std::string& in_task_id) override;
   boost::asio::awaitable<void> download_result(run_task_result_t& in_data) override;
 
   request_info_t collect_request_info(const nlohmann::json& in_request) const override;
-  std::size_t default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const override;
+  std::size_t default_consumed_tokens(const ai_run_type& in_task_type) const override;
 
  private:
-  static doodle::seedance2::task_status parse_status(std::string_view in_status);
+  static ai_run_status parse_status(std::string_view in_status);
   boost::asio::awaitable<http_response_t> upload_asset(
       const FSys::path& in_path, const std::string& in_filename, const std::string& in_mime
   );

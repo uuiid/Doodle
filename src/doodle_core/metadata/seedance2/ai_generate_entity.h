@@ -64,24 +64,29 @@ struct DOODLE_CORE_API ai_generate_entity {
   }
 };
 
-/// 实例参考, 链接到缩略图
-struct DOODLE_CORE_API ai_entity_reference_preview {
+}  // namespace doodle::seedance2
+
+namespace doodle {
+struct DOODLE_CORE_API ai_reference {
   DOODLE_BASE_FIELDS();
-  uuid ai_generate_entity_id_;  // 必填
-  uuid preview_file_;           // 必填 对应 ai_preview_file
+  uuid subproject_entity_id_;  // 必填
+  uuid media_file_id_;         // 必填 对应 media_file
   // to json
-  friend void to_json(nlohmann::json& j, const ai_entity_reference_preview& p) {
+  friend void to_json(nlohmann::json& j, const ai_reference& p) {
     j["id"]                    = p.uuid_id_;
-    j["ai_generate_entity_id"] = p.ai_generate_entity_id_;
-    j["preview_file"]          = p.preview_file_;
+    j["ai_generate_entity_id"] = p.subproject_entity_id_;
+    j["preview_file"]          = p.media_file_id_;
   }
   // from json
-  friend void from_json(const nlohmann::json& j, ai_entity_reference_preview& p) {
-    j.at("ai_generate_entity_id").get_to(p.ai_generate_entity_id_);
-    j.at("preview_file").get_to(p.preview_file_);
+  friend void from_json(const nlohmann::json& j, ai_reference& p) {
+    j.at("ai_generate_entity_id").get_to(p.subproject_entity_id_);
+    j.at("preview_file").get_to(p.media_file_id_);
   }
 };
 
+}  // namespace doodle
+
+namespace doodle::seedance2 {
 /// entity 对应的次要任务
 struct DOODLE_CORE_API ai_generate_entity_sub_task {
   DOODLE_BASE_FIELDS();

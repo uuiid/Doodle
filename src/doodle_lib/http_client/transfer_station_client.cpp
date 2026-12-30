@@ -70,16 +70,16 @@ doodle::seedance2::transfer_station_request_t transfer_station_client::add_ip_to
   return l_req;
 }
 
-doodle::seedance2::task_status transfer_station_client::parse_status(const nlohmann::json& in_body) {
-  if (!in_body.contains("status")) return doodle::seedance2::task_status::failed;
+ai_run_status transfer_station_client::parse_status(const nlohmann::json& in_body) {
+  if (!in_body.contains("status")) return ai_run_status::failed;
 
   const auto& l_s = in_body.at("status").get_ref<const std::string&>();
-  if (l_s == "running") return doodle::seedance2::task_status::running;
-  if (l_s == "succeeded") return doodle::seedance2::task_status::succeeded;
+  if (l_s == "running") return ai_run_status::running;
+  if (l_s == "succeeded") return ai_run_status::succeeded;
   // 违规单独成一个状态, 不能并进 failed: 它的计费规则与失败不同
   // (见 query_task 中的 charge_on_violation), 合并会产生「status=failed 却扣了费」的记录
-  if (l_s == "violation") return doodle::seedance2::task_status::violation;
-  return doodle::seedance2::task_status::failed;  // failed / unknown
+  if (l_s == "violation") return ai_run_status::violation;
+  return ai_run_status::failed;  // failed / unknown
 }
 
 // ─── 子类方法 ─────────────────────────────────────────────────────────────────
@@ -100,13 +100,13 @@ ai_client_base::request_info_t transfer_station_client::collect_request_info(con
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> transfer_station_client::submit_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   // 中转站只做图片/视频生成, 不支持同步推理
-  if (in_task.type_ == doodle::seedance2::task_type::inference) {
+  if (in_task.type_ == ai_run_type::inference) {
     logger_->error("中转站后端不支持推理任务");
     run_task_result_t l_result{};
-    l_result.status_        = doodle::seedance2::task_status::failed;
+    l_result.status_        = ai_run_status::failed;
     l_result.data_response_ = nlohmann::json{{"error", "中转站后端不支持推理任务"}};
     co_return l_result;
   }
@@ -119,7 +119,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> transfer_station_clien
   if (find_pricing(l_req_body.model_) == nullptr) {
     logger_->error("模型 {} 未登记定价, 拒绝提交", l_req_body.model_);
     run_task_result_t l_result{};
-    l_result.status_ = doodle::seedance2::task_status::failed;
+    l_result.status_ = ai_run_status::failed;
     l_result.data_response_ =
         nlohmann::json{{"error", fmt::format("模型 {} 未登记定价, 不允许提交", l_req_body.model_)}};
     co_return l_result;
@@ -163,9 +163,9 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> transfer_station_clien
   // HTTP 200 → 异步提交成功；400 同样有 id 字段
   if (l_res.result_ == boost::beast::http::status::ok && l_result.data_response_.contains("id") &&
       !l_result.data_response_.at("id").get<std::string>().empty()) {
-    l_result.status_ = doodle::seedance2::task_status::queued;
+    l_result.status_ = ai_run_status::queued;
   } else {
-    l_result.status_ = doodle::seedance2::task_status::failed;
+    l_result.status_ = ai_run_status::failed;
 
     if (l_result.data_response_.contains("error") && l_result.data_response_.at("error").is_string() &&
         (l_result.data_response_.at("error").get_ref<const std::string&>().starts_with("generate failed") ||
@@ -181,11 +181,11 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> transfer_station_clien
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> transfer_station_client::query_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   http_request_t l_request{};
   l_request.method_             = boost::beast::http::verb::get;
-  l_request.target_             = fmt::format("/v1/api/result?id={}", in_task.task_id_);
+  l_request.target_             = fmt::format("/v1/api/result?id={}", in_task.provider_task_id_);
   l_request.response_body_type_ = http_response_body_type::json;
   l_request.header_.set(boost::beast::http::field::content_type, "application/json");
   l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
@@ -204,13 +204,13 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> transfer_station_clien
   auto l_model            = in_task.data_request_.value("model", "");
   const auto* l_pricing   = find_pricing(l_model);
   l_result.status_        = l_res.result_ == boost::beast::http::status::ok ? parse_status(l_result.data_response_)
-                                                                            : doodle::seedance2::task_status::failed;
+                                                                            : ai_run_status::failed;
 
-  if (l_result.status_ == doodle::seedance2::task_status::succeeded) {
+  if (l_result.status_ == ai_run_status::succeeded) {
     l_result.completion_tokens_ = l_pricing ? l_pricing->cost_points : 0;
-  } else if (l_result.status_ == doodle::seedance2::task_status::failed) {
+  } else if (l_result.status_ == ai_run_status::failed) {
     l_result.completion_tokens_ = (l_pricing && l_pricing->charge_on_failure) ? l_pricing->cost_points : 0;
-  } else if (l_result.status_ == doodle::seedance2::task_status::violation) {
+  } else if (l_result.status_ == ai_run_status::violation) {
     l_result.completion_tokens_ = (l_pricing && l_pricing->charge_on_violation) ? l_pricing->cost_points : 0;
   } else {
     l_result.completion_tokens_ = 0;  // running / 未知, 暂不扣
@@ -227,7 +227,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> transfer_station_clien
   }
 
   l_result.need_retry_ =
-      l_result.status_ == doodle::seedance2::task_status::failed && l_result.data_response_.contains("error") &&
+      l_result.status_ == ai_run_status::failed && l_result.data_response_.contains("error") &&
       l_result.data_response_.at("error").is_string() &&
       (l_result.data_response_.at("error").get_ref<const std::string&>().starts_with("generate failed") ||
        l_result.data_response_.at("error").get_ref<const std::string&>().starts_with("generate image failed") ||
@@ -250,11 +250,11 @@ boost::asio::awaitable<void> transfer_station_client::download_result(run_task_r
     in_data.result_file_paths_.push_back(l_file);
   }
 }
-std::size_t transfer_station_client::default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const {
+std::size_t transfer_station_client::default_consumed_tokens(const ai_run_type& in_task_type) const {
   switch (in_task_type) {
-    case doodle::seedance2::task_type::video:
+    case ai_run_type::video:
       return doodle_config::g_max_task_completion_tokens;
-    case doodle::seedance2::task_type::inference:
+    case ai_run_type::inference:
       // 中转站后端不支持推理, 走到这里说明路由配置错了
       return doodle_config::g_ark_inference_default_consumed_tokens;
     default:

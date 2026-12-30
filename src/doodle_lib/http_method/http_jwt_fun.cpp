@@ -328,7 +328,6 @@ bool http_jwt_fun::http_jwt_t::is_subproject_access(const uuid& in_subproject_id
     return true;
   auto l_sql = get_sqlite_database();
   using namespace orm;
-  using namespace doodle::seedance2;
   return select(l_sql)
       .columns(count(&subproject_person_link::id_))
       .from<subproject_person_link>()
