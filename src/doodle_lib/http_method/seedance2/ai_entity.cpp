@@ -1,7 +1,12 @@
 #include "doodle_core/doodle_core_fwd.h"
+#include <doodle_core/metadata/entity.h>
+#include <doodle_core/metadata/entity_type.h>
 #include <doodle_core/metadata/kitsu_ctx_t.h>
 #include <doodle_core/metadata/seedance2/ai_generate_entity.h>
+#include <doodle_core/metadata/seedance2/ai_episode.h>
 #include <doodle_core/metadata/seedance2/media_file.h>
+#include <doodle_core/metadata/seedance2/subproject.h>
+#include <doodle_core/metadata/seedance2/subproject_directory.h>
 #include <doodle_core/metadata/seedance2/ai_run.h>
 
 #include <doodle_lib/http_method/seedance2/reg.h>
@@ -18,34 +23,106 @@
 namespace doodle::http {
 namespace sd2 = doodle::seedance2;
 
+namespace {
+nlohmann::json ai_generate_entity_to_json(const sd2::ai_generate_entity& in_entity, const entity& in_linked) {
+  nlohmann::json l_json     = in_entity;
+  l_json["name"]            = in_linked.name_;
+  l_json["description"]     = in_linked.description_;
+  l_json["project_uuid_id"] = in_linked.project_id_;
+  return l_json;
+}
+}  // namespace
+
 // /api/seedance2/subproject/{subproject_id}/episodes/{episode_id}/entity
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_entity, post) {
   person_.check_subproject_access(subproject_id_);
 
   person_.check_not_outsourcer();
-  auto l_sql    = get_sqlite_database();
-  auto l_json   = in_handle->get_json();
-
-  auto l_entity = std::make_shared<sd2::ai_generate_entity>();
-  l_json.get_to(*l_entity);
+  auto l_sql  = get_sqlite_database();
+  auto l_json = in_handle->get_json();
 
   using namespace orm;
+  auto l_generate_entity = std::make_shared<sd2::ai_generate_entity>();
+  l_json.get_to(*l_generate_entity);
+
+  auto l_entity = std::make_shared<entity>();
+  if (!l_generate_entity->entity_id_.is_nil()) {
+    *l_entity = l_sql.get_by_uuid<entity>(l_generate_entity->entity_id_);
+  } else {
+    uuid l_project_id{};
+    uuid l_type_id{};
+    uuid l_parent_id{};
+    if (!l_generate_entity->ai_episode_id_.is_nil()) {
+      auto l_episode        = l_sql.get_by_uuid<sd2::ai_episode>(l_generate_entity->ai_episode_id_);
+      auto l_episode_entity = l_sql.get_by_uuid<entity>(l_episode.entity_id_);
+      l_project_id          = l_episode_entity.project_id_;
+      if (!l_generate_entity->ai_category_id_.is_nil()) {
+        l_type_id = asset_type::get_ai_id();
+      } else {
+        l_type_id   = asset_type::get_shot_id();
+        l_parent_id = l_episode_entity.uuid_id_;
+      }
+    } else if (!l_generate_entity->ai_category_id_.is_nil()) {
+      auto l_category = l_sql.get_by_uuid<subproject_directory>(l_generate_entity->ai_category_id_);
+      auto l_subproject = l_sql.get_by_uuid<subproject>(l_category.subproject_id_);
+      l_project_id      = l_subproject.project_id_;
+      l_type_id         = asset_type::get_ai_id();
+    } else {
+      l_project_id = l_json.at("project_uuid_id").get<uuid>();
+      l_type_id    = asset_type::get_shot_id();
+    }
+    auto l_name = l_json.at("name").get<std::string>();
+    auto l_find = select(l_sql)
+                      .columns(object<entity>())
+                      .from<entity>()
+                      .where(c(&entity::project_id_) == l_project_id && c(&entity::entity_type_id_) == l_type_id &&
+                             c(&entity::name_) == l_name &&
+                             (l_parent_id.is_nil() ? c(&entity::parent_id_) == nullptr
+                                                   : c(&entity::parent_id_) == l_parent_id))()
+                      .to_optional();
+    if (l_find.has_value()) {
+      *l_entity = *l_find;
+    } else {
+      l_entity->name_           = l_name;
+      l_entity->project_id_     = l_project_id;
+      l_entity->entity_type_id_ = l_type_id;
+      l_entity->parent_id_      = l_parent_id;
+      l_entity->created_by_     = person_.person_.uuid_id_;
+      l_entity->status_         = entity_status::standby;
+    }
+  }
+  if (l_json.contains("description") && !l_json.at("description").is_null())
+    l_entity->description_ = l_json.at("description").get<std::string>();
+
   sql_modify_statement_vector_t l_sqls{};
-  l_sqls.emplace_back(insert(l_sql).into<sd2::ai_generate_entity>().values(*l_entity));
+  if (l_entity->uuid_id_.is_nil()) {
+    l_sqls.emplace_back(insert(l_sql).into<entity>().values(*l_entity));
+  } else if (l_json.contains("description") && !l_json.at("description").is_null()) {
+    l_sqls.emplace_back(update(l_sql)
+                            .from<entity>()
+                            .set(c(&entity::description_) = l_entity->description_)
+                            .where(c(&entity::uuid_id_) == l_entity->uuid_id_));
+  }
+  l_generate_entity->entity_id_ = l_entity->uuid_id_;
+  l_sqls.emplace_back(insert(l_sql).into<sd2::ai_generate_entity>().values(*l_generate_entity));
   co_await l_sql.run_sql(std::move(l_sqls));
 
-  co_return std::make_unique<http_body_json_t>((nlohmann::json{} = *l_entity));
+  co_return std::make_unique<http_body_json_t>(ai_generate_entity_to_json(*l_generate_entity, *l_entity));
 }
 struct ai_generate_entity_with_preview_file : public sd2::ai_generate_entity {
+  entity linked_entity_;
   media_file preview_;
   std::vector<sd2::ai_generate_entity_sub_task> sub_task_list_;
   explicit ai_generate_entity_with_preview_file(
-      const sd2::ai_generate_entity& in_reference, const media_file& in_preview
+      const sd2::ai_generate_entity& in_reference, const entity& in_entity, const media_file& in_preview
   )
-      : sd2::ai_generate_entity(in_reference), preview_(in_preview) {}
+      : sd2::ai_generate_entity(in_reference), linked_entity_(in_entity), preview_(in_preview) {}
   // to  json
   friend void to_json(nlohmann::json& j, const ai_generate_entity_with_preview_file& p) {
     to_json(j, static_cast<const sd2::ai_generate_entity&>(p));
+    j["name"]            = p.linked_entity_.name_;
+    j["description"]     = p.linked_entity_.description_;
+    j["project_uuid_id"] = p.linked_entity_.project_id_;
     if (!p.preview_.uuid_id_.is_nil()) j["preview"] = p.preview_;
     j["sub_task_list"] = p.sub_task_list_;
   }
@@ -175,13 +252,14 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_generate_entity, get)
   auto l_sql = get_sqlite_database();
   using namespace orm;
   auto l_result = select(l_sql)
-                      .columns(object<sd2::ai_generate_entity>(), object<media_file>())
+                      .columns(object<sd2::ai_generate_entity>(), object<entity>(), object<media_file>())
                       .from<sd2::ai_generate_entity>()
+                      .join<entity>(&sd2::ai_generate_entity::entity_id_, &entity::uuid_id_)
                       .left_outer_join<media_file>(
                           &sd2::ai_generate_entity::preview_file_, &media_file::uuid_id_
                       )
                       .where(c(&sd2::ai_generate_entity::ai_episode_id_) == episode_id_)
-                      .order_by(&sd2::ai_generate_entity::name_)()
+                      .order_by(&entity::name_)()
                       .to_vector<ai_generate_entity_with_preview_file>();
   std::vector<uuid> l_entity_ids{};
   l_entity_ids.reserve(l_result.size());
@@ -227,10 +305,11 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_generate_entity, put)
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_generate_entity_instance, get) {
   person_.check_subproject_access(subproject_id_);
 
-  auto l_sql    = get_sqlite_database();
-  auto l_entity = l_sql.get_by_uuid<sd2::ai_generate_entity>(entity_id_);
+  auto l_sql            = get_sqlite_database();
+  auto l_entity         = l_sql.get_by_uuid<sd2::ai_generate_entity>(entity_id_);
+  auto l_linked_entity  = l_sql.get_by_uuid<entity>(l_entity.entity_id_);
 
-  co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_entity));
+  co_return std::make_unique<http_body_json_t>(ai_generate_entity_to_json(l_entity, l_linked_entity));
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_generate_entity_instance, put) {
@@ -238,17 +317,28 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_generate_entity_insta
   person_.check_not_outsourcer();
   auto l_sql  = get_sqlite_database();
   auto l_json = in_handle->get_json();
+  auto l_entity = l_sql.get_by_uuid<sd2::ai_generate_entity>(entity_id_);
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
-  auto l_update = update(l_sql).from<sd2::ai_generate_entity>().set_from_ref<sd2::ai_generate_entity>(l_json).where(
-      c(&sd2::ai_generate_entity::uuid_id_) == entity_id_
-  );
-  l_sqls.emplace_back(std::move(l_update));
-  co_await l_sql.run_sql(std::move(l_sqls));
+  if (l_json.contains("name") || l_json.contains("description")) {
+    auto l_update = update(l_sql).from<entity>();
+    if (l_json.contains("name")) l_update.set(c(&entity::name_) = l_json.at("name").get<std::string>());
+    if (l_json.contains("description"))
+      l_update.set(c(&entity::description_) = l_json.at("description").get<std::string>());
+    l_update.where(c(&entity::uuid_id_) == l_entity.entity_id_);
+    l_sqls.emplace_back(std::move(l_update));
+  }
+  if (l_json.contains("preview_file") || l_json.contains("main_task_id") || l_json.contains("generate_count")) {
+    auto l_update = update(l_sql).from<sd2::ai_generate_entity>().set_from_ref<sd2::ai_generate_entity>(l_json).where(
+        c(&sd2::ai_generate_entity::uuid_id_) == entity_id_
+    );
+    l_sqls.emplace_back(std::move(l_update));
+  }
+  if (!l_sqls.empty()) co_await l_sql.run_sql(std::move(l_sqls));
 
-  co_return std::make_unique<http_body_json_t>(
-      (nlohmann::json{} = l_sql.get_by_uuid<sd2::ai_generate_entity>(entity_id_))
-  );
+  auto l_new_entity        = l_sql.get_by_uuid<sd2::ai_generate_entity>(entity_id_);
+  auto l_linked_entity     = l_sql.get_by_uuid<entity>(l_new_entity.entity_id_);
+  co_return std::make_unique<http_body_json_t>(ai_generate_entity_to_json(l_new_entity, l_linked_entity));
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_generate_entity_instance, delete_) {

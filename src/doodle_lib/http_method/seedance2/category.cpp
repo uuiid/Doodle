@@ -1,4 +1,5 @@
 #include "doodle_core/doodle_core_fwd.h"
+#include <doodle_core/metadata/entity.h>
 #include <doodle_core/metadata/seedance2/subproject_directory.h>
 #include <doodle_core/metadata/seedance2/ai_generate_entity.h>
 #include <doodle_core/metadata/seedance2/media_file.h>
@@ -151,14 +152,18 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_category_instance, de
 // /api/seedance2/subproject/{subproject_id}/category/{category_id}/entity
 namespace {
 struct category_entity_with_preview_file : public sd2::ai_generate_entity {
+  entity linked_entity_;
   media_file preview_;
   explicit category_entity_with_preview_file(
-      const sd2::ai_generate_entity& in_entity, const media_file& in_preview
+      const sd2::ai_generate_entity& in_entity, const entity& in_linked, const media_file& in_preview
   )
-      : sd2::ai_generate_entity(in_entity), preview_(in_preview) {}
+      : sd2::ai_generate_entity(in_entity), linked_entity_(in_linked), preview_(in_preview) {}
   // to  json
   friend void to_json(nlohmann::json& j, const category_entity_with_preview_file& p) {
     to_json(j, static_cast<const sd2::ai_generate_entity&>(p));
+    j["name"]            = p.linked_entity_.name_;
+    j["description"]     = p.linked_entity_.description_;
+    j["project_uuid_id"] = p.linked_entity_.project_id_;
     if (!p.preview_.uuid_id_.is_nil()) j["preview"] = p.preview_;
   }
 };
@@ -171,8 +176,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_category_entity, get)
   auto l_sql = get_sqlite_database();
   using namespace orm;
   auto l_result = select(l_sql)
-                      .columns(object<sd2::ai_generate_entity>(), object<media_file>())
+                      .columns(object<sd2::ai_generate_entity>(), object<entity>(), object<media_file>())
                       .from<sd2::ai_generate_entity>()
+                      .join<entity>(&sd2::ai_generate_entity::entity_id_, &entity::uuid_id_)
                       .left_outer_join<media_file>(
                           &sd2::ai_generate_entity::preview_file_, &media_file::uuid_id_
                       )

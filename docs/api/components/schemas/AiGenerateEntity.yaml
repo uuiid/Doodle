@@ -5,10 +5,10 @@ properties:
     format: uuid
   name:
     type: string
-    description: 实体名称
+    description: 实体名称（取自关联 entity.name）
   description:
     type: string
-    description: 实体描述（选填）
+    description: 实体描述（取自关联 entity.description）
   ai_episode_id:
     type: string
     format: uuid
@@ -20,11 +20,11 @@ properties:
   shot_uuid_id:
     type: string
     format: uuid
-    description: 关联镜头ID
+    description: 关联实体ID（镜头或资产，对应 ai_generate_entity.entity_id；JSON 键保留 shot_uuid_id 兼容前端）
   project_uuid_id:
     type: string
     format: uuid
-    description: 关联项目ID
+    description: 关联项目ID（取自关联 entity.project_id）
   preview_file:
     type: string
     format: uuid

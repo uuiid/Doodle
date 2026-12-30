@@ -613,7 +613,13 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task_instance, get) {
   person_.check_manager();
   nlohmann::json l_json;
   l_json              = l_sql.get_by_uuid<ai_run>(task_);
-  l_json["entity"]    = l_sql.get_by_uuid<sd2::ai_generate_entity>(l_json["ai_episode_id_"].get<uuid>());
+  auto l_generate_entity = l_sql.get_by_uuid<sd2::ai_generate_entity>(l_json["ai_episode_id_"].get<uuid>());
+  auto l_generate_linked = l_sql.get_by_uuid<entity>(l_generate_entity.entity_id_);
+  nlohmann::json l_generate_json = l_generate_entity;
+  l_generate_json["name"]            = l_generate_linked.name_;
+  l_generate_json["description"]     = l_generate_linked.description_;
+  l_generate_json["project_uuid_id"] = l_generate_linked.project_id_;
+  l_json["entity"]    = std::move(l_generate_json);
   auto l_episode      = l_sql.get_by_uuid<sd2::ai_episode>(l_json["ai_episode_id_"].get<uuid>());
   auto l_episode_ent  = l_sql.get_by_uuid<entity>(l_episode.entity_id_);
   nlohmann::json l_episode_json = l_episode;

@@ -235,25 +235,19 @@ void sqlite_storage::regs_all() {
   reg_table<seedance2::ai_generate_entity>("seedance2_ai_generate_entity")
       .add_column("id", &seedance2::ai_generate_entity::id_, primary_key(), autoincrement())
       .add_column("uuid_id", &seedance2::ai_generate_entity::uuid_id_, unique(), not_null())
-      .add_column("name", &seedance2::ai_generate_entity::name_, not_null())
       .add_column("ai_episode_id", &seedance2::ai_generate_entity::ai_episode_id_)
-      .add_column("description", &seedance2::ai_generate_entity::description_)
+      .add_column("entity_id", &seedance2::ai_generate_entity::entity_id_, not_null())
       .add_column("ai_category_id", &seedance2::ai_generate_entity::ai_category_id_)
-      .add_column("shot_uuid_id", &seedance2::ai_generate_entity::shot_uuid_id_)
-      .add_column("project_uuid_id", &seedance2::ai_generate_entity::project_uuid_id_, not_null())
       .add_column("preview_file", &seedance2::ai_generate_entity::preview_file_)
       .add_column("generate_count", &seedance2::ai_generate_entity::generate_count_, default_value("0"s))
       .add_column("main_task_id", &seedance2::ai_generate_entity::main_task_id_)
       .add_foreign_key(
           &seedance2::ai_generate_entity::ai_episode_id_, &seedance2::ai_episode::uuid_id_, foreign_key_action::cascade
       )
+      .add_foreign_key(&seedance2::ai_generate_entity::entity_id_, &entity::uuid_id_, foreign_key_action::cascade)
       .add_foreign_key(
           &seedance2::ai_generate_entity::ai_category_id_, &subproject_directory::uuid_id_,
           foreign_key_action::set_null
-      )
-      .add_foreign_key(&seedance2::ai_generate_entity::shot_uuid_id_, &entity::uuid_id_, foreign_key_action::set_null)
-      .add_foreign_key(
-          &seedance2::ai_generate_entity::project_uuid_id_, &project::uuid_id_, foreign_key_action::cascade
       )
       .add_foreign_key(
           &seedance2::ai_generate_entity::preview_file_, &media_file::uuid_id_,
