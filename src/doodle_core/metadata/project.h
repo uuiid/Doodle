@@ -29,10 +29,10 @@ enum class project_styles {
 };
 
 DOODLE_JSON_SERIALIZE_ENUM_STRICT(
-    project_styles, {{project_styles::e2d, "2D Animation"},
-                     {project_styles::e2dpaper, "2D Animation (Paper)"},
-                     {project_styles::e3d, "3D Animation"},
-                     {project_styles::e2d3d, "2D/3D Animation"},
+    project_styles, {{project_styles::e2d, "2d"},
+                     {project_styles::e2dpaper, "2dpaper"},
+                     {project_styles::e3d, "3d"},
+                     {project_styles::e2d3d, "2d3d"},
                      {project_styles::ar, "Augmented Reality"},
                      {project_styles::vfx, "VFX"},
                      {project_styles::stop, "Stop Motion"},
