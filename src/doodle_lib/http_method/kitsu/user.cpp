@@ -256,6 +256,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_person_instance, put) {
   auto l_json       = in_handle->get_json();
   l_json.get_to(*l_person);
   l_person->remaining_completion_tokens_ = l_old_person.remaining_completion_tokens_;  // 不允许修改剩余token数量
+  l_person->remaining_inference_tokens_   = l_old_person.remaining_inference_tokens_;
   l_person->password_                    = l_old_person.password_;                     // 不允许修改密码
   if (l_old_person.studio_id_ != l_person->studio_id_ && !l_person->phone_.empty()) {
     auto l_studio          = l_sql.get_by_uuid<studio>(l_person->studio_id_);

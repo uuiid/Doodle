@@ -97,6 +97,7 @@ struct DOODLE_CORE_API person {
   // 钉钉id
   std::string dingding_id_;
   std::int64_t remaining_completion_tokens_{doodle_config::g_max_completion_tokens};  // 当周任务消耗的最大token数量
+  std::int64_t remaining_inference_tokens_{doodle_config::g_max_completion_tokens};
   uuid ai_studio_id_;                                                                 // 关联的AI Studio ID
 
   constexpr static auto put_property_list() {
@@ -200,6 +201,8 @@ struct DOODLE_CORE_API person {
     if (j.contains("studio_id")) j.at("studio_id").get_to(p.studio_id_);
     if (j.contains("remaining_completion_tokens"))
       j.at("remaining_completion_tokens").get_to(p.remaining_completion_tokens_);
+    if (j.contains("remaining_inference_tokens"))
+      j.at("remaining_inference_tokens").get_to(p.remaining_inference_tokens_);
     if (j.contains("ai_studio_id")) j.at("ai_studio_id").get_to(p.ai_studio_id_);
   }
   // from json
@@ -242,6 +245,7 @@ struct DOODLE_CORE_API person {
     j["full_name"]                           = p.first_name_ + " " + p.last_name_;
     j["id"]                                  = p.uuid_id_;
     j["remaining_completion_tokens"]         = p.remaining_completion_tokens_;
+    j["remaining_inference_tokens"]          = p.remaining_inference_tokens_;
     j["ai_studio_id"]                        = p.ai_studio_id_;
   }
 };

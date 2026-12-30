@@ -150,6 +150,10 @@ properties:
     type: integer
     format: int64
     description: 剩余 Token 配额
+  remaining_inference_tokens:
+    type: integer
+    format: int64
+    description: 剩余推理 Token 配额
   ai_studio_id:
     type: string
     format: uuid

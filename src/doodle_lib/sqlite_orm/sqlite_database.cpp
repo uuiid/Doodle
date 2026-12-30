@@ -935,6 +935,7 @@ void sqlite_storage::regs_all() {
       .add_column("ldap_uid", &person::ldap_uid_, unique())
       .add_column("dingding_id", &person::dingding_id_)
       .add_column("remaining_completion_tokens", &person::remaining_completion_tokens_)
+      .add_column("remaining_inference_tokens", &person::remaining_inference_tokens_)
       .add_column("ai_studio_id", &person::ai_studio_id_)
       .add_foreign_key(&person::studio_id_, &studio::uuid_id_, foreign_key_action::set_null)
       .add_foreign_key(&person::ai_studio_id_, &ai_studio::uuid_id_, foreign_key_action::set_null);
