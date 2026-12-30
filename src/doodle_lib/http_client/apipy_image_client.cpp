@@ -476,4 +476,8 @@ boost::asio::awaitable<void> apipy_image_client::download_result(run_task_result
   co_return;
 }
 
+std::string apipy_image_client::infer_url() const { return "/v1/responses"; }
+
+std::chrono::seconds apipy_image_client::infer_timeout() const { return g_request_timeout; }
+
 }  // namespace doodle::http

@@ -8,6 +8,7 @@
 #include <doodle_core/metadata/seedance2/ai_run.h>
 
 #include "ai_client_base.h"
+#include <chrono>
 #include <string>
 #include <string_view>
 
@@ -31,6 +32,8 @@ class DOODLELIB_API transfer_station_client final : public ai_client_base {
   std::size_t default_consumed_tokens(const ai_run_type& in_task_type) const override;
 
  private:
+  std::string infer_url() const override;
+  std::chrono::seconds infer_timeout() const override;
   /// 中转站自己的请求形状: images[] 是「字符串数组」, mask 是「字符串」,
   /// 与生成 API 的 content[].image_url.url 不同, 所以单独遍历;
   /// 但单个 URL 的改写规则与其它后端一致(见 ai_client_base::to_public_url)。

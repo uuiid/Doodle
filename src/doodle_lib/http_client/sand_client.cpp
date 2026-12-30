@@ -624,4 +624,12 @@ std::size_t sand_client::default_consumed_tokens(const ai_run_type& in_task_type
   }
 }
 
+std::string sand_client::infer_url() const {
+  throw_exception(doodle_error{boost::beast::http::status::not_implemented, "Sand 后端不支持推理任务"});
+}
+
+std::chrono::seconds sand_client::infer_timeout() const {
+  throw_exception(doodle_error{boost::beast::http::status::not_implemented, "Sand 后端不支持推理任务"});
+}
+
 }  // namespace doodle::http

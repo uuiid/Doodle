@@ -107,6 +107,14 @@ class DOODLELIB_API ai_client_base : public std::enable_shared_from_this<ai_clie
   }
 
  protected:
+  [[nodiscard]] virtual std::string infer_url() const              = 0;
+  [[nodiscard]] virtual std::chrono::seconds infer_timeout() const = 0;
+
+  static boost::asio::experimental::generator<sse_event_t> run_infer_task_impl(
+      boost::asio::any_io_executor in_executor, ai_client_base* in_self, ai_run in_task, std::string in_url,
+      std::chrono::seconds in_timeout
+  );
+
   [[nodiscard]] virtual std::shared_ptr<http_request_sender> make_sender() const;
   [[nodiscard]] virtual std::shared_ptr<http_request_sender> make_ip_sender() const;
   [[nodiscard]] virtual std::shared_ptr<http_request_sender> make_download_sender(std::string_view in_url) const;

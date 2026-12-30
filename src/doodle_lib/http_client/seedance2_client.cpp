@@ -21,7 +21,6 @@ namespace doodle::http {
 
 namespace {
 constexpr std::string_view g_generations_path{"/api/v3/contents/generations/tasks"};
-constexpr std::string_view g_responses_path{"/api/v3/responses"};
 constexpr std::string_view k_pictures{"/api/seedance2/pictures/"};
 constexpr std::string_view k_pictures_8n_1{"/api/seedance2/pictures_8n_1/"};
 
@@ -210,35 +209,6 @@ ai_client_base::run_task_result_t seedance2_client::parse_inference_response(
   return l_result;
 }
 
-boost::asio::experimental::generator<sse_event_t> seedance2_client::run_infer_task(
-    const ai_run& in_task
-) {
-  return run_infer_task_impl(boost::asio::any_io_executor{g_io_context().get_executor()}, this, in_task);
-}
-
-boost::asio::experimental::generator<sse_event_t> seedance2_client::run_infer_task_impl(
-    boost::asio::any_io_executor in_executor, seedance2_client* in_self, ai_run in_task
-) {
-  auto l_body = in_task.data_request_;
-
-  auto l_req_json = l_body;
-
-  http_request_t l_request{};
-  l_request.method_             = boost::beast::http::verb::post;
-  l_request.target_             = std::string{g_responses_path};
-  l_request.body_               = l_req_json;
-  l_request.timeout_            = doodle_config::g_ark_inference_timeout;
-  l_request.header_.set(boost::beast::http::field::content_type, "application/json");
-  l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", in_self->token_));
-  l_request.header_.set(boost::beast::http::field::accept, "text/event-stream");
-  l_request.header_.set(boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle");
-
-  auto l_stream = in_self->sender_->send_stream(l_request);
-  while (auto l_part = co_await l_stream) {
-    co_yield std::move(*l_part);
-  }
-}
-
 boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::query_task(
     const ai_run& in_task
 ) {
@@ -303,6 +273,12 @@ std::size_t seedance2_client::default_consumed_tokens(const ai_run_type& in_task
     default:
       return 5000;
   }
+}
+
+std::string seedance2_client::infer_url() const { return "/api/v3/responses"; }
+
+std::chrono::seconds seedance2_client::infer_timeout() const {
+  return doodle_config::g_ark_inference_timeout;
 }
 
 }  // namespace doodle::http

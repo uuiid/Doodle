@@ -261,4 +261,9 @@ std::size_t transfer_station_client::default_consumed_tokens(const ai_run_type& 
       return 5000;
   }
 }
+
+std::string transfer_station_client::infer_url() const { return "/v1/responses"; }
+
+std::chrono::seconds transfer_station_client::infer_timeout() const { return std::chrono::seconds{300}; }
+
 }  // namespace doodle::http

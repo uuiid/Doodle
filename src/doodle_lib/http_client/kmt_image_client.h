@@ -4,6 +4,7 @@
 #include <doodle_core/metadata/seedance2/ai_run.h>
 
 #include "ai_client_base.h"
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -66,9 +67,6 @@ class DOODLELIB_API kmt_image_client : public ai_client_base {
   std::shared_ptr<http_request_sender> sender_{};
 
   boost::asio::awaitable<run_task_result_t> submit_task(const ai_run& in_task) override;
-  boost::asio::experimental::generator<sse_event_t> run_infer_task(
-      const ai_run& in_task
-  ) override;
   boost::asio::awaitable<run_task_result_t> query_task(const ai_run& in_task) override;
   boost::asio::awaitable<void> cancel_task(const std::string& in_task_id) override;
   boost::asio::awaitable<void> download_result(run_task_result_t& in_data) override;
@@ -77,10 +75,9 @@ class DOODLELIB_API kmt_image_client : public ai_client_base {
   std::size_t default_consumed_tokens(const ai_run_type& in_task_type) const override;
 
  private:
+  std::string infer_url() const override;
+  std::chrono::seconds infer_timeout() const override;
   static ai_run_status parse_status(std::string_view in_status);
-  static boost::asio::experimental::generator<sse_event_t> run_infer_task_impl(
-      boost::asio::any_io_executor in_executor, kmt_image_client* in_self, ai_run in_task
-  );
 };
 
 }  // namespace doodle::http

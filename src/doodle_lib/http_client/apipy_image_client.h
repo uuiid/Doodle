@@ -87,6 +87,8 @@ class DOODLELIB_API apipy_image_client : public ai_client_base {
   static std::string mime_of_image(const std::string& in_ext);
 
  private:
+  std::string infer_url() const override;
+  std::chrono::seconds infer_timeout() const override;
   FSys::path write_b64_to_cache(std::string_view in_b64, std::string_view in_ext) const;
 
   apipy_image_client::edit_reference_t load_reference_image(std::string_view in_url);

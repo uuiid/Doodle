@@ -8,6 +8,7 @@
 #include <doodle_core/metadata/seedance2/video_request.h>
 
 #include "ai_client_base.h"
+#include <chrono>
 #include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <string_view>
@@ -22,7 +23,7 @@ namespace doodle::http {
  * - 推理: POST /api/v3/responses                    (同步, 一次调用拿结果)
  *
  * 两者都实现在 submit_task 里(由它按 in_task.type_ 分派), run_task 沿用基类默认转发。
- * 推理也可以直接调 run_infer_task(seedance2_client 覆盖了基类的默认实现)。
+ * 推理也可以直接调 run_infer_task(由基类统一实现)。
  *
  * 推理请求体由调用方按**扁平信封**给出(data_request_), 在 run_infer_task 里就地把
  * model/store 定稿后原样发给方舟 —— 中间不经过任何结构体往返(那个 inference_request_t
@@ -59,9 +60,6 @@ class DOODLELIB_API seedance2_client : public ai_client_base {
 
   /// 提交任务。生成类走异步生成接口(返回 queued), 推理类走 Responses API(一次调用即终态)。
   boost::asio::awaitable<run_task_result_t> submit_task(const ai_run& in_task) override;
-  boost::asio::experimental::generator<sse_event_t> run_infer_task(
-      const ai_run& in_task
-  ) override;
   boost::asio::awaitable<run_task_result_t> query_task(const ai_run& in_task) override;
   boost::asio::awaitable<void> cancel_task(const std::string& in_task_id) override;
   boost::asio::awaitable<void> download_result(run_task_result_t& in_data) override;
@@ -77,10 +75,9 @@ class DOODLELIB_API seedance2_client : public ai_client_base {
   static run_task_result_t parse_inference_response(const nlohmann::json& in_body, int in_status_code);
 
  private:
+  std::string infer_url() const override;
+  std::chrono::seconds infer_timeout() const override;
   static ai_run_status parse_status(const nlohmann::json& in_body);
-  static boost::asio::experimental::generator<sse_event_t> run_infer_task_impl(
-      boost::asio::any_io_executor in_executor, seedance2_client* in_self, ai_run in_task
-  );
 };
 
 }  // namespace doodle::http

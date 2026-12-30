@@ -4,6 +4,7 @@
 #include <doodle_core/metadata/seedance2/video_request.h>
 
 #include "ai_client_base.h"
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -76,6 +77,8 @@ class DOODLELIB_API kling_client : public ai_client_base {
   std::size_t default_consumed_tokens(const ai_run_type& in_task_type) const override;
 
  private:
+  std::string infer_url() const override;
+  std::chrono::seconds infer_timeout() const override;
   static ai_run_status parse_status(std::string_view in_status);
 };
 

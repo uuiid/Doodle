@@ -725,4 +725,12 @@ std::size_t pai_client::default_consumed_tokens(const ai_run_type& in_task_type)
   throw_exception(doodle_error{"PAI 后端只支持视频任务"});
 }
 
+std::string pai_client::infer_url() const {
+  throw_exception(doodle_error{boost::beast::http::status::not_implemented, "PAI 后端不支持推理任务"});
+}
+
+std::chrono::seconds pai_client::infer_timeout() const {
+  throw_exception(doodle_error{boost::beast::http::status::not_implemented, "PAI 后端不支持推理任务"});
+}
+
 }  // namespace doodle::http

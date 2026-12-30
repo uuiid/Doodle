@@ -4,6 +4,7 @@
 #include <doodle_core/metadata/seedance2/video_request.h>
 
 #include "ai_client_base.h"
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -53,6 +54,8 @@ class DOODLELIB_API pai_client : public ai_client_base {
   std::size_t default_consumed_tokens(const ai_run_type& in_task_type) const override;
 
  private:
+  std::string infer_url() const override;
+  std::chrono::seconds infer_timeout() const override;
   static ai_run_status parse_status(const nlohmann::json& in_status);
   boost::asio::awaitable<http_response_t> upload_image(
       const FSys::path& in_path, const std::string& in_filename, const std::string& in_mime

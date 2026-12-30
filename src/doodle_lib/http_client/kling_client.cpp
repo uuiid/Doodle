@@ -503,4 +503,12 @@ std::size_t kling_client::default_consumed_tokens(const ai_run_type& in_task_typ
   throw_exception(doodle_error{"Kling 后端只支持视频任务"});
 }
 
+std::string kling_client::infer_url() const {
+  throw_exception(doodle_error{boost::beast::http::status::not_implemented, "Kling 后端不支持推理任务"});
+}
+
+std::chrono::seconds kling_client::infer_timeout() const {
+  throw_exception(doodle_error{boost::beast::http::status::not_implemented, "Kling 后端不支持推理任务"});
+}
+
 }  // namespace doodle::http

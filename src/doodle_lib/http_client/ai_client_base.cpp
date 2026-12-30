@@ -45,12 +45,36 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> ai_client_base::run_ta
 boost::asio::experimental::generator<sse_event_t> ai_client_base::run_infer_task(
     const ai_run& in_task
 ) {
-  throw_exception(
-      doodle_error{
-          boost::beast::http::status::not_implemented,
-          fmt::format("后端不支持推理任务(任务 {})", boost::uuids::to_string(in_task.uuid_id_))
-      }
+  auto l_url     = infer_url();
+  auto l_timeout = infer_timeout();
+  return run_infer_task_impl(
+      boost::asio::any_io_executor{g_io_context().get_executor()}, this, in_task, std::move(l_url), l_timeout
   );
+}
+
+boost::asio::experimental::generator<sse_event_t> ai_client_base::run_infer_task_impl(
+    boost::asio::any_io_executor in_executor, ai_client_base* in_self, ai_run in_task, std::string in_url,
+    std::chrono::seconds in_timeout
+) {
+  (void)in_executor;
+  http_request_t l_request{};
+  l_request.method_             = boost::beast::http::verb::post;
+  l_request.target_             = std::move(in_url);
+  l_request.body_               = std::move(in_task.data_request_);
+  l_request.timeout_            = in_timeout;
+  l_request.header_.set(boost::beast::http::field::content_type, "application/json");
+  l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", in_self->token_));
+  l_request.header_.set(boost::beast::http::field::accept, "text/event-stream");
+  l_request.header_.set(
+      boost::beast::http::field::user_agent, std::string(BOOST_BEAST_VERSION_STRING) + " doodle"
+  );
+  l_request.header_.set(boost::beast::http::field::connection, "keep-alive");
+
+  auto l_sender = in_self->make_sender();
+  auto l_stream = l_sender->send_stream(l_request);
+  while (auto l_part = co_await l_stream) {
+    co_yield std::move(*l_part);
+  }
 }
 
 std::string ai_client_base::to_public_url(
