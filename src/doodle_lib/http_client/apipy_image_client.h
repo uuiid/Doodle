@@ -43,7 +43,7 @@ class DOODLELIB_API apipy_image_client : public ai_client_base {
     [[nodiscard]] bool has_url() const { return !url_.empty(); }
     [[nodiscard]] bool has_b64_json() const { return !b64_json_.empty(); }
 
-    [[nodiscard]] doodle::seedance2::task_status get_status(int in_status_code) const;
+    [[nodiscard]] ai_run_status get_status(int in_status_code) const;
   };
 
   explicit apipy_image_client() : ai_client_base(std::string{g_default_host}) { sender_ = make_sender(); }
@@ -68,14 +68,14 @@ class DOODLELIB_API apipy_image_client : public ai_client_base {
 
   friend void to_json(nlohmann::json& j, const request_t& req);
 
-  boost::asio::awaitable<run_task_result_t> submit_task(const doodle::seedance2::task& in_task) override;
-  boost::asio::awaitable<run_task_result_t> run_task(const doodle::seedance2::task& in_task) override;
-  boost::asio::awaitable<run_task_result_t> query_task(const doodle::seedance2::task& in_task) override;
+  boost::asio::awaitable<run_task_result_t> submit_task(const ai_run& in_task) override;
+  boost::asio::awaitable<run_task_result_t> run_task(const ai_run& in_task) override;
+  boost::asio::awaitable<run_task_result_t> query_task(const ai_run& in_task) override;
   boost::asio::awaitable<void> cancel_task(const std::string& in_task_id) override;
   boost::asio::awaitable<void> download_result(run_task_result_t& in_data) override;
 
   request_info_t collect_request_info(const nlohmann::json& in_request) const override;
-  std::size_t default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const override;
+  std::size_t default_consumed_tokens(const ai_run_type& in_task_type) const override;
 
   [[nodiscard]] static response_t parse_response(const nlohmann::json& in_body);
 

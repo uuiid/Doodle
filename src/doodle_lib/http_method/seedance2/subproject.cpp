@@ -15,17 +15,16 @@
 #include <opencv2/opencv.hpp>
 
 namespace doodle::http {
-namespace sd2 = doodle::seedance2;
 
 namespace {
-struct seedance2_subproject_and_person : public sd2::subproject {
+struct seedance2_subproject_and_person : public subproject {
   std::vector<uuid> persons_;
-  sd2::ai_preview_file preview_file_;
-  explicit seedance2_subproject_and_person(const sd2::subproject& in_subproject, const sd2::ai_preview_file& in_preview)
-      : sd2::subproject(in_subproject), preview_file_(in_preview) {}
+  media_file preview_file_;
+  explicit seedance2_subproject_and_person(const subproject& in_subproject, const media_file& in_preview)
+      : subproject(in_subproject), preview_file_(in_preview) {}
   // to json
   friend void to_json(nlohmann::json& j, const seedance2_subproject_and_person& p) {
-    to_json(j, static_cast<const sd2::subproject&>(p));
+    to_json(j, static_cast<const subproject&>(p));
     j["persons"]      = p.persons_;
     j["preview_file"] = p.preview_file_;
   }
@@ -39,15 +38,15 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject, get) {
 
   auto l_query =
       select(l_sql)
-          .columns(object<sd2::subproject>(), object<sd2::ai_preview_file>())
-          .from<sd2::subproject>()
-          .order_by(&sd2::subproject::name_)
-          .left_outer_join<sd2::ai_preview_file>(&sd2::subproject::preview_file_, &sd2::ai_preview_file::uuid_id_);
+          .columns(object<subproject>(), object<media_file>())
+          .from<subproject>()
+          .order_by(&subproject::name_)
+          .left_outer_join<media_file>(&subproject::preview_file_, &media_file::uuid_id_);
 
   // 非制片/管理员只能看到自己参与的子项目
   if (!person_.is_manager()) {
-    l_query.join<sd2::subproject_person_link>(&sd2::subproject_person_link::subproject_id_, &sd2::subproject::uuid_id_);
-    l_query.where(c(&sd2::subproject_person_link::person_id_) == person_.person_.uuid_id_);
+    l_query.join<subproject_person_link>(&subproject_person_link::subproject_id_, &subproject::uuid_id_);
+    l_query.where(c(&subproject_person_link::person_id_) == person_.person_.uuid_id_);
   }
 
   auto l_subprojects = l_query().to_vector();
@@ -57,9 +56,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject, get) {
   for (auto&& [l_sp, l_] : l_subprojects) l_subproject_ids.push_back(l_sp.uuid_id_);
 
   auto l_all_links = select(l_sql)
-                         .columns(object<sd2::subproject_person_link>())
-                         .from<sd2::subproject_person_link>()
-                         .where(c(&sd2::subproject_person_link::subproject_id_).in(l_subproject_ids))()
+                         .columns(object<subproject_person_link>())
+                         .from<subproject_person_link>()
+                         .where(c(&subproject_person_link::subproject_id_).in(l_subproject_ids))()
                          .to_vector();
   std::map<uuid, std::vector<uuid>> l_person_map;
   for (auto&& l_link : l_all_links) {
@@ -81,13 +80,13 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject, post) {
   auto l_sql        = get_sqlite_database();
   auto l_json       = in_handle->get_json();
 
-  auto l_subproject = std::make_shared<sd2::subproject>();
+  auto l_subproject = std::make_shared<subproject>();
   l_json.get_to(*l_subproject);
   l_subproject->created_user_id_ = person_.person_.uuid_id_;
 
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
-  l_sqls.emplace_back(insert(l_sql).into<sd2::subproject>().values(*l_subproject));
+  l_sqls.emplace_back(insert(l_sql).into<subproject>().values(*l_subproject));
   co_await l_sql.run_sql(std::move(l_sqls));
 
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = *l_subproject));
@@ -97,7 +96,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject, post) {
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_instance, get) {
   person_.check_manager();
   auto l_sql        = get_sqlite_database();
-  auto l_subproject = l_sql.get_by_uuid<sd2::subproject>(id_);
+  auto l_subproject = l_sql.get_by_uuid<subproject>(id_);
 
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_subproject));
 }
@@ -109,13 +108,13 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_instance, put) {
 
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
-  auto l_update = update(l_sql).from<sd2::subproject>().set_from_ref<sd2::subproject>(l_json).where(
-      c(&sd2::subproject::uuid_id_) == id_
+  auto l_update = update(l_sql).from<subproject>().set_from_ref<subproject>(l_json).where(
+      c(&subproject::uuid_id_) == id_
   );
   l_sqls.emplace_back(std::move(l_update));
   co_await l_sql.run_sql(std::move(l_sqls));
 
-  co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_sql.get_by_uuid<sd2::subproject>(id_)));
+  co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_sql.get_by_uuid<subproject>(id_)));
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_instance, delete_) {
@@ -134,14 +133,14 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_instance, delete_) {
   sql_modify_statement_vector_t l_sqls{};
   if (l_force) {
     person_.check_admin();
-    l_sqls.emplace_back(delete_from(l_sql).from<sd2::subproject>().where(c(&sd2::subproject::uuid_id_) == id_));
+    l_sqls.emplace_back(delete_from(l_sql).from<subproject>().where(c(&subproject::uuid_id_) == id_));
   } else {
-    auto l_subproject = l_sql.get_by_uuid<sd2::subproject>(id_);
+    auto l_subproject = l_sql.get_by_uuid<subproject>(id_);
     l_sqls.emplace_back(
         update(l_sql)
-            .from<sd2::subproject>()
-            .set(c(&sd2::subproject::archived_) = true)
-            .where(c(&sd2::subproject::uuid_id_) == l_subproject.uuid_id_)
+            .from<subproject>()
+            .set(c(&subproject::archived_) = true)
+            .where(c(&subproject::uuid_id_) == l_subproject.uuid_id_)
     );
   }
   co_await l_sql.run_sql(std::move(l_sqls));
@@ -152,18 +151,18 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_instance, delete_) {
 // /api/seedance2/subproject/{id}/preview
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_preview, post) {
   auto l_sql            = get_sqlite_database();
-  auto l_subproject     = l_sql.get_by_uuid<sd2::subproject>(id_);
+  auto l_subproject     = l_sql.get_by_uuid<subproject>(id_);
   auto l_file           = in_handle->get_file();
-  auto l_preview        = std::make_shared<sd2::ai_preview_file>();
+  auto l_preview        = std::make_shared<media_file>();
   l_preview->extension_ = ".png";
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
-  l_sqls.emplace_back(insert(l_sql).into<sd2::ai_preview_file>().values(*l_preview));
+  l_sqls.emplace_back(insert(l_sql).into<media_file>().values(*l_preview));
   l_sqls.emplace_back(
       update(l_sql)
-          .from<sd2::subproject>()
-          .set(c(&sd2::subproject::preview_file_) = l_preview->uuid_id_)
-          .where(c(&sd2::subproject::uuid_id_) == l_subproject.uuid_id_)
+          .from<subproject>()
+          .set(c(&subproject::preview_file_) = l_preview->uuid_id_)
+          .where(c(&subproject::uuid_id_) == l_subproject.uuid_id_)
   );
   co_await l_sql.run_sql(std::move(l_sqls));
 
@@ -188,15 +187,15 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_preview, post) {
 
 namespace {
 
-std::optional<sd2::subproject_person_link> get_subproject_person_link(
+std::optional<subproject_person_link> get_subproject_person_link(
     const uuid& in_subproject_id, const uuid& in_person_id
 ) {
   auto l_sql = get_sqlite_database();
   using namespace orm;
   return select(l_sql)
-      .columns(object<sd2::subproject_person_link>())
-      .from<sd2::subproject_person_link>()
-      .where(c(&sd2::subproject_person_link::subproject_id_) == in_subproject_id && c(&sd2::subproject_person_link::person_id_) == in_person_id)()
+      .columns(object<subproject_person_link>())
+      .from<subproject_person_link>()
+      .where(c(&subproject_person_link::subproject_id_) == in_subproject_id && c(&subproject_person_link::person_id_) == in_person_id)()
       .to_optional();
 }
 
@@ -208,13 +207,13 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_person_link, post) {
   auto l_sql  = get_sqlite_database();
   auto l_json = in_handle->get_json();
 
-  auto l_link = std::make_shared<sd2::subproject_person_link>();
+  auto l_link = std::make_shared<subproject_person_link>();
   l_json.get_to(*l_link);
   l_link->subproject_id_ = subproject_id_;
 
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
-  l_sqls.emplace_back(insert(l_sql).into<sd2::subproject_person_link>().values(*l_link));
+  l_sqls.emplace_back(insert(l_sql).into<subproject_person_link>().values(*l_link));
   co_await l_sql.run_sql(std::move(l_sqls));
 
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = *l_link));
@@ -235,8 +234,8 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_person_link, delete_) {
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
   l_sqls.emplace_back(
-      delete_from(l_sql).from<sd2::subproject_person_link>().where(
-          c(&sd2::subproject_person_link::uuid_id_) == l_link->uuid_id_
+      delete_from(l_sql).from<subproject_person_link>().where(
+          c(&subproject_person_link::uuid_id_) == l_link->uuid_id_
       )
   );
   co_await l_sql.run_sql(std::move(l_sqls));

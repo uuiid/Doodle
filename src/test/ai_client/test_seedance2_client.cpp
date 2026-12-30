@@ -96,12 +96,12 @@ http_response_t make_query_response(std::string_view in_status) {
   return make_response(boost::beast::http::status::ok, std::move(l_body));
 }
 
-doodle::seedance2::task make_task(doodle::seedance2::task_status in_status, std::string in_task_id = {}) {
-  doodle::seedance2::task l_task{};
-  l_task.type_         = doodle::seedance2::task_type::video;
-  l_task.backend_      = doodle::seedance2::task_backend::seedance2;
+ai_run make_task(ai_run_status in_status, std::string in_task_id = {}) {
+  ai_run l_task{};
+  l_task.type_         = ai_run_type::video;
+  l_task.backend_      = ai_backend::seedance2;
   l_task.status_       = in_status;
-  l_task.task_id_      = std::move(in_task_id);
+  l_task.provider_task_id_      = std::move(in_task_id);
   l_task.model_name_   = "doubao-seedance-2-0-260128";
   l_task.data_request_ = nlohmann::json{
       {"model", "doubao-seedance-2-0-260128"},
@@ -129,9 +129,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_seedance2_client, get) {
     auto l_client = make_client();
     l_client.main_sender()->add_rule(boost::beast::http::verb::post, std::string{k_submit_target}, {make_submit_ok()});
 
-    auto l_res = await_sync(l_client.submit_task(make_task(doodle::seedance2::task_status::preparing)));
+    auto l_res = await_sync(l_client.submit_task(make_task(ai_run_status::preparing)));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::queued, "提交成功时状态不是 queued: {}",
+        l_res.status_ == ai_run_status::queued, "提交成功时状态不是 queued: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_res.task_id_ == k_mock_task_id, "提交成功时 task_id 不匹配: {}", l_res.task_id_);
@@ -146,9 +146,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_seedance2_client, get) {
         {make_ark_error(boost::beast::http::status::unauthorized, "AuthenticationError", "The API key is invalid.")}
     );
 
-    auto l_res = await_sync(l_client.submit_task(make_task(doodle::seedance2::task_status::preparing)));
+    auto l_res = await_sync(l_client.submit_task(make_task(ai_run_status::preparing)));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "401 时状态不是 failed: {}",
+        l_res.status_ == ai_run_status::failed, "401 时状态不是 failed: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(!l_res.need_retry_, "401 时不应标记 need_retry");
@@ -164,9 +164,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_seedance2_client, get) {
         )}
     );
 
-    auto l_res = await_sync(l_client.submit_task(make_task(doodle::seedance2::task_status::preparing)));
+    auto l_res = await_sync(l_client.submit_task(make_task(ai_run_status::preparing)));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "429 时状态不是 failed: {}",
+        l_res.status_ == ai_run_status::failed, "429 时状态不是 failed: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(!l_res.need_retry_, "429 的错误文案不含重试关键字时不应标记 need_retry");
@@ -179,7 +179,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_seedance2_client, get) {
         {make_ark_error(boost::beast::http::status::bad_request, "InvalidParameter", std::string{k_retryable_message})}
     );
 
-    auto l_res = await_sync(l_client.submit_task(make_task(doodle::seedance2::task_status::preparing)));
+    auto l_res = await_sync(l_client.submit_task(make_task(ai_run_status::preparing)));
     DOODLE_CHICK(l_res.need_retry_, "错误文案包含重试关键字时应标记 need_retry");
   });
 
@@ -191,9 +191,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_seedance2_client, get) {
     l_network_error.error_  = "模拟网络中断";
     l_client.main_sender()->add_rule(boost::beast::http::verb::post, std::string{k_submit_target}, {l_network_error});
 
-    auto l_res = await_sync(l_client.submit_task(make_task(doodle::seedance2::task_status::preparing)));
+    auto l_res = await_sync(l_client.submit_task(make_task(ai_run_status::preparing)));
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "网络失败时状态不是 failed: {}",
+        l_res.status_ == ai_run_status::failed, "网络失败时状态不是 failed: {}",
         static_cast<int>(l_res.status_)
     );
   });
@@ -202,7 +202,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_seedance2_client, get) {
     auto l_client = make_client();
     l_client.main_sender()->add_rule(boost::beast::http::verb::post, std::string{k_submit_target}, {make_submit_ok()});
 
-    await_sync(l_client.submit_task(make_task(doodle::seedance2::task_status::preparing)));
+    await_sync(l_client.submit_task(make_task(ai_run_status::preparing)));
 
     const auto& l_received = l_client.main_sender()->received();
     DOODLE_CHICK(!l_received.empty(), "未捕获到提交请求");
@@ -217,10 +217,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_seedance2_client, get) {
         boost::beast::http::verb::get, std::string{k_submit_target}, {make_query_response("running")}
     );
     auto l_res = await_sync(
-        l_client.query_task(make_task(doodle::seedance2::task_status::queued, std::string{k_mock_task_id}))
+        l_client.query_task(make_task(ai_run_status::queued, std::string{k_mock_task_id}))
     );
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::running, "查询 running 时状态不是 running: {}",
+        l_res.status_ == ai_run_status::running, "查询 running 时状态不是 running: {}",
         static_cast<int>(l_res.status_)
     );
   });
@@ -231,10 +231,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_seedance2_client, get) {
         boost::beast::http::verb::get, std::string{k_submit_target}, {make_query_response("succeeded")}
     );
     auto l_res = await_sync(
-        l_client.query_task(make_task(doodle::seedance2::task_status::queued, std::string{k_mock_task_id}))
+        l_client.query_task(make_task(ai_run_status::queued, std::string{k_mock_task_id}))
     );
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::succeeded, "查询成功时状态不是 succeeded: {}",
+        l_res.status_ == ai_run_status::succeeded, "查询成功时状态不是 succeeded: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(l_res.result_files_.size() == 1, "查询成功时未取到视频 URL");
@@ -255,10 +255,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_seedance2_client, get) {
         {make_response(boost::beast::http::status::ok, std::move(l_body))}
     );
     auto l_res = await_sync(
-        l_client.query_task(make_task(doodle::seedance2::task_status::queued, std::string{k_mock_task_id}))
+        l_client.query_task(make_task(ai_run_status::queued, std::string{k_mock_task_id}))
     );
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::queued, "error 为 null 时状态不应改变: {}",
+        l_res.status_ == ai_run_status::queued, "error 为 null 时状态不应改变: {}",
         static_cast<int>(l_res.status_)
     );
     DOODLE_CHICK(!l_res.need_retry_, "error 为 null 时不应标记 need_retry");
@@ -270,10 +270,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_seedance2_client, get) {
         boost::beast::http::verb::get, std::string{k_submit_target}, {make_query_response("failed")}
     );
     auto l_res = await_sync(
-        l_client.query_task(make_task(doodle::seedance2::task_status::queued, std::string{k_mock_task_id}))
+        l_client.query_task(make_task(ai_run_status::queued, std::string{k_mock_task_id}))
     );
     DOODLE_CHICK(
-        l_res.status_ == doodle::seedance2::task_status::failed, "查询失败时状态不是 failed: {}",
+        l_res.status_ == ai_run_status::failed, "查询失败时状态不是 failed: {}",
         static_cast<int>(l_res.status_)
     );
   });
@@ -294,7 +294,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_seedance2_client, get) {
     );
     l_client.main_sender()->add_rule(boost::beast::http::verb::post, std::string{k_submit_target}, {make_submit_ok()});
 
-    auto l_task          = make_task(doodle::seedance2::task_status::preparing);
+    auto l_task          = make_task(ai_run_status::preparing);
     l_task.data_request_ = nlohmann::json{
         {"model", "doubao-seedance-2-5-pro"},
         {"content",

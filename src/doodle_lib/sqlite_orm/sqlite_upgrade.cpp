@@ -70,14 +70,14 @@ void upgrade_clear_orphan_task(sqlite_storage& in_data) {
   SPDLOG_INFO("upgrade: 启动清理: 已解绑所有 running 任务的 run_computer_id");
 
   update(l_s)
-      .from<seedance2::task>()
+      .from<ai_run>()
       .set(
-          c(&seedance2::task::status_)        = seedance2::task_status::failed,
-          c(&seedance2::task::data_response_) = nlohmann::json{{"error", "服务端重启, API易 同步请求的结果已丢失"}},
-          c(&seedance2::task::ended_at_) =
+          c(&ai_run::status_)        = ai_run_status::failed,
+          c(&ai_run::data_response_) = nlohmann::json{{"error", "服务端重启, API易 同步请求的结果已丢失"}},
+          c(&ai_run::ended_at_) =
               chrono::system_zoned_time{chrono::current_zone(), chrono::system_clock::now()}
       )
-      .where((c(&seedance2::task::backend_) == seedance2::task_backend::apipy_image || c(&seedance2::task::backend_) == seedance2::task_backend::gemini_image) && c(&seedance2::task::status_) == seedance2::task_status::running)();
+      .where((c(&ai_run::backend_) == ai_backend::apipy_image || c(&ai_run::backend_) == ai_backend::gemini_image) && c(&ai_run::status_) == ai_run_status::running)();
   SPDLOG_INFO("upgrade: 启动清理: 已将残留的 API易 running 任务置为失败");
 }
 

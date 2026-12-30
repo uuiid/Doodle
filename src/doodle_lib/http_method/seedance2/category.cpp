@@ -15,13 +15,13 @@ namespace doodle::http {
 namespace sd2 = doodle::seedance2;
 
 namespace {
-sd2::ai_category get_category_in_subproject(const uuid& in_subproject_id, const uuid& in_category_id) {
-  auto l_category = get_sqlite_database().get_by_uuid<sd2::ai_category>(in_category_id);
+subproject_directory get_category_in_subproject(const uuid& in_subproject_id, const uuid& in_category_id) {
+  auto l_category = get_sqlite_database().get_by_uuid<subproject_directory>(in_category_id);
   DOODLE_CHICK_HTTP(l_category.subproject_id_ == in_subproject_id, not_found, "类别不存在");
   return l_category;
 }
 
-void check_parent_ok(const sd2::ai_category& in_self, const uuid& in_parent_id) {
+void check_parent_ok(const subproject_directory& in_self, const uuid& in_parent_id) {
   if (in_parent_id.is_nil()) return;
   DOODLE_CHICK_HTTP(in_parent_id != in_self.uuid_id_, bad_request, "类别不能以自身为上级");
 
@@ -32,23 +32,23 @@ void check_parent_ok(const sd2::ai_category& in_self, const uuid& in_parent_id) 
   auto l_cursor = l_parent.parent_id_;
   while (!l_cursor.is_nil()) {
     DOODLE_CHICK_HTTP(l_cursor != in_self.uuid_id_, bad_request, "上级类别不能是自身的下级类别");
-    l_cursor = l_sql.get_by_uuid<sd2::ai_category>(l_cursor).parent_id_;
+    l_cursor = l_sql.get_by_uuid<subproject_directory>(l_cursor).parent_id_;
   }
 }
 
 std::int64_t max_order_in_parent(const uuid& in_subproject_id, const uuid& in_parent_id) {
   using namespace orm;
   auto l_sql = get_sqlite_database();
-  auto l_select = select(l_sql).columns(object<sd2::ai_category>()).from<sd2::ai_category>();
+  auto l_select = select(l_sql).columns(object<subproject_directory>()).from<subproject_directory>();
   if (in_parent_id.is_nil())
     l_select.where(
-        c(&sd2::ai_category::subproject_id_) == in_subproject_id && c(&sd2::ai_category::parent_id_) == nullptr
+        c(&subproject_directory::subproject_id_) == in_subproject_id && c(&subproject_directory::parent_id_) == nullptr
     );
   else
     l_select.where(
-        c(&sd2::ai_category::subproject_id_) == in_subproject_id && c(&sd2::ai_category::parent_id_) == in_parent_id
+        c(&subproject_directory::subproject_id_) == in_subproject_id && c(&subproject_directory::parent_id_) == in_parent_id
     );
-  auto l_max_order = l_select.order_by(&sd2::ai_category::order_, false).limit(1)().to_vector();
+  auto l_max_order = l_select.order_by(&subproject_directory::order_, false).limit(1)().to_vector();
   if (l_max_order.empty()) return -1;
   return l_max_order.front().order_;
 }
@@ -61,11 +61,11 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_category, get) {
   auto l_sql = get_sqlite_database();
   using namespace orm;
   auto l_result = select(l_sql)
-                      .columns(object<sd2::ai_category>())
-                      .from<sd2::ai_category>()
-                      .where(c(&sd2::ai_category::subproject_id_) == subproject_id_)
-                      .order_by(&sd2::ai_category::order_)
-                      .order_by(&sd2::ai_category::id_)()
+                      .columns(object<subproject_directory>())
+                      .from<subproject_directory>()
+                      .where(c(&subproject_directory::subproject_id_) == subproject_id_)
+                      .order_by(&subproject_directory::order_)
+                      .order_by(&subproject_directory::id_)()
                       .to_vector();
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_result));
 }
@@ -76,7 +76,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_category, post) {
   auto l_sql      = get_sqlite_database();
   auto l_json     = in_handle->get_json();
 
-  auto l_category            = std::make_shared<sd2::ai_category>();
+  auto l_category            = std::make_shared<subproject_directory>();
   l_json.get_to(*l_category);
   l_category->subproject_id_ = subproject_id_;
   check_parent_ok(*l_category, l_category->parent_id_);
@@ -85,7 +85,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_category, post) {
 
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
-  l_sqls.emplace_back(insert(l_sql).into<sd2::ai_category>().values(*l_category));
+  l_sqls.emplace_back(insert(l_sql).into<subproject_directory>().values(*l_category));
   co_await l_sql.run_sql(std::move(l_sqls));
 
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = *l_category));
@@ -116,13 +116,13 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_category_instance, pu
 
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
-  auto l_update = update(l_sql).from<sd2::ai_category>().set_from_ref<sd2::ai_category>(l_json).where(
-      c(&sd2::ai_category::uuid_id_) == category_id_
+  auto l_update = update(l_sql).from<subproject_directory>().set_from_ref<subproject_directory>(l_json).where(
+      c(&subproject_directory::uuid_id_) == category_id_
   );
   l_sqls.emplace_back(std::move(l_update));
   co_await l_sql.run_sql(std::move(l_sqls));
 
-  co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_sql.get_by_uuid<sd2::ai_category>(category_id_)));
+  co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_sql.get_by_uuid<subproject_directory>(category_id_)));
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_category_instance, delete_) {
@@ -132,16 +132,16 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_category_instance, de
   get_category_in_subproject(subproject_id_, category_id_);
   using namespace orm;
   auto l_child = select(l_sql)
-                     .columns(object<sd2::ai_category>())
-                     .from<sd2::ai_category>()
-                     .where(c(&sd2::ai_category::parent_id_) == category_id_)
+                     .columns(object<subproject_directory>())
+                     .from<subproject_directory>()
+                     .where(c(&subproject_directory::parent_id_) == category_id_)
                      .limit(1)()
                      .to_vector();
   DOODLE_CHICK_HTTP(l_child.empty(), conflict, "类别下仍有子类别, 请先删除子类别");
 
   sql_modify_statement_vector_t l_sqls{};
   l_sqls.emplace_back(
-      delete_from(l_sql).from<sd2::ai_category>().where(c(&sd2::ai_category::uuid_id_) == category_id_)
+      delete_from(l_sql).from<subproject_directory>().where(c(&subproject_directory::uuid_id_) == category_id_)
   );
   co_await l_sql.run_sql(std::move(l_sqls));
 
@@ -151,9 +151,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_category_instance, de
 // /api/seedance2/subproject/{subproject_id}/category/{category_id}/entity
 namespace {
 struct category_entity_with_preview_file : public sd2::ai_generate_entity {
-  sd2::ai_preview_file preview_;
+  media_file preview_;
   explicit category_entity_with_preview_file(
-      const sd2::ai_generate_entity& in_entity, const sd2::ai_preview_file& in_preview
+      const sd2::ai_generate_entity& in_entity, const media_file& in_preview
   )
       : sd2::ai_generate_entity(in_entity), preview_(in_preview) {}
   // to  json
@@ -171,10 +171,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_category_entity, get)
   auto l_sql = get_sqlite_database();
   using namespace orm;
   auto l_result = select(l_sql)
-                      .columns(object<sd2::ai_generate_entity>(), object<sd2::ai_preview_file>())
+                      .columns(object<sd2::ai_generate_entity>(), object<media_file>())
                       .from<sd2::ai_generate_entity>()
-                      .left_outer_join<sd2::ai_preview_file>(
-                          &sd2::ai_generate_entity::preview_file_, &sd2::ai_preview_file::uuid_id_
+                      .left_outer_join<media_file>(
+                          &sd2::ai_generate_entity::preview_file_, &media_file::uuid_id_
                       )
                       .where(c(&sd2::ai_generate_entity::ai_category_id_) == category_id_)()
                       .to_vector<category_entity_with_preview_file>();
@@ -189,11 +189,11 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_category_child, get) 
   auto l_sql = get_sqlite_database();
   using namespace orm;
   auto l_result = select(l_sql)
-                      .columns(object<sd2::ai_category>())
-                      .from<sd2::ai_category>()
-                      .where(c(&sd2::ai_category::parent_id_) == category_id_)
-                      .order_by(&sd2::ai_category::order_)
-                      .order_by(&sd2::ai_category::id_)()
+                      .columns(object<subproject_directory>())
+                      .from<subproject_directory>()
+                      .where(c(&subproject_directory::parent_id_) == category_id_)
+                      .order_by(&subproject_directory::order_)
+                      .order_by(&subproject_directory::id_)()
                       .to_vector();
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_result));
 }

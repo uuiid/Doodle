@@ -58,18 +58,18 @@ class DOODLELIB_API seedance2_client : public ai_client_base {
   };
 
   /// 提交任务。生成类走异步生成接口(返回 queued), 推理类走 Responses API(一次调用即终态)。
-  boost::asio::awaitable<run_task_result_t> submit_task(const doodle::seedance2::task& in_task) override;
+  boost::asio::awaitable<run_task_result_t> submit_task(const ai_run& in_task) override;
   boost::asio::experimental::generator<sse_event_t> run_infer_task(
-      const doodle::seedance2::task& in_task
+      const ai_run& in_task
   ) override;
-  boost::asio::awaitable<run_task_result_t> query_task(const doodle::seedance2::task& in_task) override;
+  boost::asio::awaitable<run_task_result_t> query_task(const ai_run& in_task) override;
   boost::asio::awaitable<void> cancel_task(const std::string& in_task_id) override;
   boost::asio::awaitable<void> download_result(run_task_result_t& in_data) override;
 
   request_info_t collect_request_info(const nlohmann::json& in_request) const override;
 
   static bool is_retryable_error(const nlohmann::json& in_body);
-  std::size_t default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const override;
+  std::size_t default_consumed_tokens(const ai_run_type& in_task_type) const override;
 
   // ─── 推理(Responses API) ───────────────────────────────────────────────────
 
@@ -77,9 +77,9 @@ class DOODLELIB_API seedance2_client : public ai_client_base {
   static run_task_result_t parse_inference_response(const nlohmann::json& in_body, int in_status_code);
 
  private:
-  static doodle::seedance2::task_status parse_status(const nlohmann::json& in_body);
+  static ai_run_status parse_status(const nlohmann::json& in_body);
   static boost::asio::experimental::generator<sse_event_t> run_infer_task_impl(
-      boost::asio::any_io_executor in_executor, seedance2_client* in_self, doodle::seedance2::task in_task
+      boost::asio::any_io_executor in_executor, seedance2_client* in_self, ai_run in_task
   );
 };
 

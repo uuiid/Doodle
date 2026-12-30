@@ -38,13 +38,13 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_episode, post) {
   l_episode->subproject_id_ = subproject_id_;
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
-  auto l_limit            = std::make_shared<sd2::ai_episode_model_resolution_limit>();
+  auto l_limit            = std::make_shared<ai_model_authorization>();
   auto l_install_1        = insert(l_sql).into<sd2::ai_episode>().values(*l_episode);
-  l_limit->ai_episode_id_ = l_episode->uuid_id_;
+  l_limit->policy_id_ = l_episode->uuid_id_;
   l_limit->model_name_    = "doubao-seedance-2-0-mini-260615";
   l_limit->resolution_    = "480p";
   l_sqls.emplace_back(std::move(l_install_1));
-  l_sqls.emplace_back(insert(l_sql).into<sd2::ai_episode_model_resolution_limit>().values(*l_limit));
+  l_sqls.emplace_back(insert(l_sql).into<ai_model_authorization>().values(*l_limit));
   co_await l_sql.run_sql(std::move(l_sqls));
 
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = *l_episode));
@@ -113,9 +113,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_episode_model_resolut
   auto l_sql = get_sqlite_database();
   using namespace orm;
   auto l_result = select(l_sql)
-                      .columns(object<sd2::ai_episode_model_resolution_limit>())
-                      .from<sd2::ai_episode_model_resolution_limit>()
-                      .where(c(&sd2::ai_episode_model_resolution_limit::ai_episode_id_) == episode_id_)()
+                      .columns(object<ai_model_authorization>())
+                      .from<ai_model_authorization>()
+                      .where(c(&ai_model_authorization::policy_id_) == episode_id_)()
                       .to_vector();
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_result));
 }
@@ -126,13 +126,13 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_episode_model_resolut
   auto l_sql              = get_sqlite_database();
   auto l_json             = in_handle->get_json();
 
-  auto l_limit            = std::make_shared<sd2::ai_episode_model_resolution_limit>();
-  l_limit->ai_episode_id_ = episode_id_;
+  auto l_limit            = std::make_shared<ai_model_authorization>();
+  l_limit->policy_id_ = episode_id_;
   l_json.get_to(*l_limit);
 
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
-  l_sqls.emplace_back(insert(l_sql).into<sd2::ai_episode_model_resolution_limit>().values(*l_limit));
+  l_sqls.emplace_back(insert(l_sql).into<ai_model_authorization>().values(*l_limit));
   co_await l_sql.run_sql(std::move(l_sqls));
 
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = *l_limit));
@@ -145,8 +145,8 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_model_resolution_limit_i
   auto l_sql = get_sqlite_database();
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
-  l_sqls.emplace_back(delete_from(l_sql).from<sd2::ai_episode_model_resolution_limit>().where(
-      c(&sd2::ai_episode_model_resolution_limit::uuid_id_) == limit_id_
+  l_sqls.emplace_back(delete_from(l_sql).from<ai_model_authorization>().where(
+      c(&ai_model_authorization::uuid_id_) == limit_id_
   ));
   co_await l_sql.run_sql(std::move(l_sqls));
 

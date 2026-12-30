@@ -8,9 +8,9 @@
 #include <string>
 #include <string_view>
 
-namespace doodle::seedance2 {
+namespace doodle {
 
-enum class DOODLE_CORE_API task_status {
+enum class DOODLE_CORE_API ai_run_status {
   preparing,
   queued,
   running,
@@ -21,33 +21,33 @@ enum class DOODLE_CORE_API task_status {
   expired,
 };
 
-enum class DOODLE_CORE_API task_type {
+enum class DOODLE_CORE_API ai_run_type {
   picture,
   video,
   inference,
 };
 DOODLE_JSON_SERIALIZE_ENUM_STRICT(
-    task_type, {{task_type::picture, "picture"}, {task_type::video, "video"}, {task_type::inference, "inference"}}
+    ai_run_type, {{ai_run_type::picture, "picture"}, {ai_run_type::video, "video"}, {ai_run_type::inference, "inference"}}
 );
 DOODLE_JSON_SERIALIZE_ENUM_STRICT(
-    task_status,
+    ai_run_status,
 
-    {{task_status::preparing, "preparing"},
-     {task_status::queued, "queued"},
-     {task_status::running, "running"},
-     {task_status::cancelled, "cancelled"},
-     {task_status::succeeded, "succeeded"},
-     {task_status::failed, "failed"},
-     {task_status::violation, "violation"},
-     {task_status::expired, "expired"}}
+    {{ai_run_status::preparing, "preparing"},
+     {ai_run_status::queued, "queued"},
+     {ai_run_status::running, "running"},
+     {ai_run_status::cancelled, "cancelled"},
+     {ai_run_status::succeeded, "succeeded"},
+     {ai_run_status::failed, "failed"},
+     {ai_run_status::violation, "violation"},
+     {ai_run_status::expired, "expired"}}
 );
 
-struct DOODLE_CORE_API task {
+struct DOODLE_CORE_API ai_run {
   DOODLE_BASE_FIELDS();
   uuid user_id_;
-  task_status status_{task_status::preparing};
-  task_type type_{task_type::video};
-  task_backend backend_{task_backend::seedance2};
+  ai_run_status status_{ai_run_status::preparing};
+  ai_run_type type_{ai_run_type::video};
+  ai_backend backend_{ai_backend::seedance2};
   nlohmann::json data_request_;
   std::string text_prompt_;
   std::string model_name_;
@@ -56,19 +56,19 @@ struct DOODLE_CORE_API task {
   nlohmann::json data_response_;
   uuid ai_studio_id_;
 
-  std::string task_id_;
+  std::string provider_task_id_;
   chrono::system_zoned_time created_at_{chrono::current_zone(), chrono::system_clock::now()};
   chrono::system_zoned_time ended_at_{chrono::current_zone(), chrono::system_clock::now()};
 
   uuid project_uuid_id_;
   uuid entity_id_;
   std::int64_t completion_tokens_{doodle_config::g_max_task_completion_tokens};
-  uuid ai_generate_entity_id_;
+  uuid subproject_entity_id_;
   uuid subproject_id_;
 
   std::int64_t retry_count_{0};
   bool archived_;
-  friend void to_json(nlohmann::json& j, const task& p) {
+  friend void to_json(nlohmann::json& j, const ai_run& p) {
     j["id"]                    = p.uuid_id_;
     j["user_id"]               = p.user_id_;
     j["status"]                = p.status_;
@@ -88,18 +88,18 @@ struct DOODLE_CORE_API task {
     j["project_uuid_id"]       = p.project_uuid_id_;
     j["entity_id"]             = p.entity_id_;
     j["completion_tokens"]     = p.completion_tokens_;
-    j["ai_generate_entity_id"] = p.ai_generate_entity_id_;
+    j["ai_generate_entity_id"] = p.subproject_entity_id_;
     j["subproject_id"]         = p.subproject_id_;
     j["retry_count"]           = p.retry_count_;
   }
-  friend void from_json(const nlohmann::json& j, task& p) {
+  friend void from_json(const nlohmann::json& j, ai_run& p) {
     j.at("data_request").get_to(p.data_request_);
     j.at("ai_studio_id").get_to(p.ai_studio_id_);
     j.at("project_uuid_id").get_to(p.project_uuid_id_);
     if (j.contains("entity_id")) j.at("entity_id").get_to(p.entity_id_);
     j.at("type").get_to(p.type_);
     j.at("backend").get_to(p.backend_);
-    j.at("ai_generate_entity_id").get_to(p.ai_generate_entity_id_);
+    j.at("ai_generate_entity_id").get_to(p.subproject_entity_id_);
 
     if (j.contains("archived")) j.at("archived").get_to(p.archived_);
     if (j.contains("model_name")) j.at("model_name").get_to(p.model_name_);
@@ -130,18 +130,18 @@ struct DOODLE_CORE_API person_token {
   }
 };
 
-struct DOODLE_CORE_API task_similarity {
+struct DOODLE_CORE_API ai_run_similarity {
   DOODLE_BASE_FIELDS();
-  uuid task_id_;
-  uuid similar_task_id_;
+  uuid run_id_;
+  uuid similar_run_id_;
   double similarity_{0.0};
 
-  friend void to_json(nlohmann::json& j, const task_similarity& p) {
+  friend void to_json(nlohmann::json& j, const ai_run_similarity& p) {
     j["id"]              = p.uuid_id_;
-    j["task_id"]         = p.task_id_;
-    j["similar_task_id"] = p.similar_task_id_;
+    j["task_id"]         = p.run_id_;
+    j["similar_task_id"] = p.similar_run_id_;
     j["similarity"]      = p.similarity_;
   }
 };
 
-}  // namespace doodle::seedance2
+}  // namespace doodle

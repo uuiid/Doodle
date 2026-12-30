@@ -67,23 +67,23 @@ class apipy_queue_t {
   }
   // 传入状态只有 preparing 和 running
   boost::asio::awaitable<ai_client_base::run_task_result_t> acquire(
-      std::shared_ptr<ai_client_base> in_client, const doodle::seedance2::task& in_task
+      std::shared_ptr<ai_client_base> in_client, const ai_run& in_task
   ) {
-    ai_client_base::run_task_result_t l_result{.status_ = doodle::seedance2::task_status::failed};
-    if (in_task.status_ == doodle::seedance2::task_status::running) {
+    ai_client_base::run_task_result_t l_result{.status_ = ai_run_status::failed};
+    if (in_task.status_ == ai_run_status::running) {
       if (auto l_done = take(in_task.uuid_id_)) co_return *std::move(l_done);
-      l_result.status_ = doodle::seedance2::task_status::running;
+      l_result.status_ = ai_run_status::running;
       co_return l_result;
     }
 
     if (!semaphore_.try_acquire()) {
-      l_result.status_ = doodle::seedance2::task_status::preparing;
+      l_result.status_ = ai_run_status::preparing;
       co_return l_result;
     }
     {
       hash_map_t::accessor l_accessor;
       map_.insert(l_accessor, in_task.uuid_id_);
-      l_accessor->second.status_ = doodle::seedance2::task_status::running;
+      l_accessor->second.status_ = ai_run_status::running;
     }
 
     boost::asio::co_spawn(
@@ -91,7 +91,7 @@ class apipy_queue_t {
         [in_client = std::move(in_client), in_task]() -> boost::asio::awaitable<void> {
           boost::scope::scope_exit l_release{[]() { get().semaphore_.release(); }};
           ai_client_base::run_task_result_t l_result{};
-          l_result.status_ = doodle::seedance2::task_status::failed;
+          l_result.status_ = ai_run_status::failed;
           try {
             l_result = co_await in_client->submit_task(in_task);
           } catch (...) {
@@ -104,7 +104,7 @@ class apipy_queue_t {
         boost::asio::detached
     );
 
-    l_result.status_ = doodle::seedance2::task_status::running;
+    l_result.status_ = ai_run_status::running;
     co_return l_result;
   }
 
@@ -112,8 +112,8 @@ class apipy_queue_t {
     hash_map_t::accessor l_accessor;
     if (!map_.find(l_accessor, in_id)) return std::nullopt;
     const auto l_status = l_accessor->second.status_;
-    if (l_status == doodle::seedance2::task_status::running || l_status == doodle::seedance2::task_status::queued ||
-        l_status == doodle::seedance2::task_status::preparing)
+    if (l_status == ai_run_status::running || l_status == ai_run_status::queued ||
+        l_status == ai_run_status::preparing)
       return std::nullopt;
     auto l_result = std::move(l_accessor->second);
     map_.erase(l_accessor);
@@ -270,11 +270,11 @@ nlohmann::json apipy_image_client::strip_b64_payload(nlohmann::json in_body) {
   return in_body;
 }
 
-doodle::seedance2::task_status apipy_image_client::response_t::get_status(int in_status_code) const {
+ai_run_status apipy_image_client::response_t::get_status(int in_status_code) const {
   const bool l_http_ok = in_status_code >= 200 && in_status_code < 300;
-  if (!l_http_ok) return doodle::seedance2::task_status::failed;
-  if (has_url() || has_b64_json()) return doodle::seedance2::task_status::succeeded;
-  return doodle::seedance2::task_status::failed;
+  if (!l_http_ok) return ai_run_status::failed;
+  if (has_url() || has_b64_json()) return ai_run_status::succeeded;
+  return ai_run_status::failed;
 }
 
 FSys::path apipy_image_client::write_b64_to_cache(std::string_view in_b64, std::string_view in_ext) const {
@@ -361,11 +361,11 @@ ai_client_base::request_info_t apipy_image_client::collect_request_info(const nl
   return l_info;
 }
 
-std::size_t apipy_image_client::default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const {
+std::size_t apipy_image_client::default_consumed_tokens(const ai_run_type& in_task_type) const {
   switch (in_task_type) {
-    case doodle::seedance2::task_type::video:
+    case ai_run_type::video:
       return doodle_config::g_max_task_completion_tokens;
-    case doodle::seedance2::task_type::inference:
+    case ai_run_type::inference:
       return doodle_config::g_ark_inference_default_consumed_tokens;
     default:
       return doodle_config::g_ark_inference_default_consumed_tokens;
@@ -373,24 +373,24 @@ std::size_t apipy_image_client::default_consumed_tokens(const doodle::seedance2:
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> apipy_image_client::run_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   auto& l_queue = apipy_queue_t::get();
   return l_queue.acquire(shared_from_this(), in_task);
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> apipy_image_client::submit_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   run_task_result_t l_result{};
-  l_result.status_ = doodle::seedance2::task_status::failed;
+  l_result.status_ = ai_run_status::failed;
 
-  if (in_task.type_ == doodle::seedance2::task_type::inference) {
+  if (in_task.type_ == ai_run_type::inference) {
     logger_->error("API易 图片后端不支持推理任务");
     l_result.data_response_ = nlohmann::json{{"error", "API易 图片后端不支持推理任务"}};
     co_return l_result;
   }
-  if (in_task.type_ == doodle::seedance2::task_type::video) {
+  if (in_task.type_ == ai_run_type::video) {
     logger_->error("API易 图片后端不支持视频任务");
     l_result.data_response_ = nlohmann::json{{"error", "API易 图片后端不支持视频任务"}};
     co_return l_result;
@@ -443,7 +443,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> apipy_image_client::su
                             l_res.result_ == boost::beast::http::status::service_unavailable;
   l_result.task_id_       = l_res.header_value("x-request-id");
 
-  if (l_result.status_ != doodle::seedance2::task_status::succeeded) {
+  if (l_result.status_ != ai_run_status::succeeded) {
     SPDLOG_LOGGER_ERROR(
         logger_, "API易 图片生成失败: HTTP {} body {}", l_res.result_, l_result.data_response_.dump()
     );
@@ -467,7 +467,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> apipy_image_client::su
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> apipy_image_client::query_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   throw_exception(doodle_error{"apipy_image_client 是同步后端, 结果只在 run_task 的返回值里, 没有 query_task"});
   co_return run_task_result_t{};

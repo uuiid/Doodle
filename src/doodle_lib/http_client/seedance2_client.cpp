@@ -41,9 +41,9 @@ constexpr std::string_view k_supported_ratios[]{"16:9", "4:3", "1:1", "3:4", "9:
 
 // ─── 工具方法 ────────────────────────────────────────────────────────────────
 
-doodle::seedance2::task_status seedance2_client::parse_status(const nlohmann::json& in_body) {
-  return in_body.contains("status") ? in_body.at("status").get<doodle::seedance2::task_status>()
-                                    : doodle::seedance2::task_status::failed;
+ai_run_status seedance2_client::parse_status(const nlohmann::json& in_body) {
+  return in_body.contains("status") ? in_body.at("status").get<ai_run_status>()
+                                    : ai_run_status::failed;
 }
 
 bool seedance2_client::is_retryable_error(const nlohmann::json& in_body) {
@@ -126,7 +126,7 @@ ai_client_base::request_info_t seedance2_client::collect_request_info(const nloh
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::submit_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   auto l_ip          = co_await get_ip_str();
 
@@ -173,7 +173,7 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::subm
     l_result.task_id_ = l_result.data_response_.at("id").get<std::string>();
 
   l_result.status_ =
-      l_result.task_id_.empty() ? doodle::seedance2::task_status::failed : doodle::seedance2::task_status::queued;
+      l_result.task_id_.empty() ? ai_run_status::failed : ai_run_status::queued;
   l_result.need_retry_ = is_retryable_error(l_result.data_response_);
 
   co_return l_result;
@@ -196,10 +196,10 @@ ai_client_base::run_task_result_t seedance2_client::parse_inference_response(
         in_body.contains("status") && in_body.at("status").is_string() ? in_body.at("status").get<std::string>() : "";
     // 没有 status 字段的兼容实现: 有 output 就当作成功
     l_result.status_ = (l_status == "completed" || (l_status.empty() && in_body.contains("output")))
-                           ? doodle::seedance2::task_status::succeeded
-                           : doodle::seedance2::task_status::failed;
+                           ? ai_run_status::succeeded
+                           : ai_run_status::failed;
   } else {
-    l_result.status_ = doodle::seedance2::task_status::failed;
+    l_result.status_ = ai_run_status::failed;
   }
   if (in_body.contains("usage") && in_body.at("usage").is_object()) {
     const auto& l_usage     = in_body.at("usage");
@@ -211,13 +211,13 @@ ai_client_base::run_task_result_t seedance2_client::parse_inference_response(
 }
 
 boost::asio::experimental::generator<sse_event_t> seedance2_client::run_infer_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   return run_infer_task_impl(boost::asio::any_io_executor{g_io_context().get_executor()}, this, in_task);
 }
 
 boost::asio::experimental::generator<sse_event_t> seedance2_client::run_infer_task_impl(
-    boost::asio::any_io_executor in_executor, seedance2_client* in_self, doodle::seedance2::task in_task
+    boost::asio::any_io_executor in_executor, seedance2_client* in_self, ai_run in_task
 ) {
   auto l_body = in_task.data_request_;
 
@@ -240,11 +240,11 @@ boost::asio::experimental::generator<sse_event_t> seedance2_client::run_infer_ta
 }
 
 boost::asio::awaitable<ai_client_base::run_task_result_t> seedance2_client::query_task(
-    const doodle::seedance2::task& in_task
+    const ai_run& in_task
 ) {
   http_request_t l_request{};
   l_request.method_             = boost::beast::http::verb::get;
-  l_request.target_             = fmt::format("/api/v3/contents/generations/tasks/{}", in_task.task_id_);
+  l_request.target_             = fmt::format("/api/v3/contents/generations/tasks/{}", in_task.provider_task_id_);
   l_request.response_body_type_ = http_response_body_type::json;
   l_request.header_.set(boost::beast::http::field::content_type, "application/json");
   l_request.header_.set(boost::beast::http::field::authorization, fmt::format("Bearer {}", token_));
@@ -294,11 +294,11 @@ boost::asio::awaitable<void> seedance2_client::download_result(run_task_result_t
   }
 }
 
-std::size_t seedance2_client::default_consumed_tokens(const doodle::seedance2::task_type& in_task_type) const {
+std::size_t seedance2_client::default_consumed_tokens(const ai_run_type& in_task_type) const {
   switch (in_task_type) {
-    case doodle::seedance2::task_type::video:
+    case ai_run_type::video:
       return doodle_config::g_max_task_completion_tokens;
-    case doodle::seedance2::task_type::inference:
+    case ai_run_type::inference:
       return doodle_config::g_ark_inference_default_consumed_tokens;
     default:
       return 5000;

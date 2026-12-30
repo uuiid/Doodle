@@ -48,16 +48,16 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(doodle_ai_depth_estimation_video, post) {
   DOODLE_CHICK(l_is_video, "请上传视频文件 (.mp4/.mov/.avi)");
 
   // 1. insert::values() 自动生成 uuid_id_（insert.h:92-93）
-  auto l_preview = std::make_shared<sd2::ai_preview_file>();
+  auto l_preview = std::make_shared<media_file>();
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
   l_preview->extension_         = l_ext;
-  l_sqls.emplace_back(insert(l_sql).into<sd2::ai_preview_file>().values(*l_preview));
+  l_sqls.emplace_back(insert(l_sql).into<media_file>().values(*l_preview));
 
-  auto l_ref                    = std::make_shared<sd2::ai_entity_reference_preview>();
-  l_ref->ai_generate_entity_id_ = entity_id_;
-  l_ref->preview_file_          = l_preview->uuid_id_;  // values() 后 uuid 已生成
-  l_sqls.emplace_back(insert(l_sql).into<sd2::ai_entity_reference_preview>().values(*l_ref));
+  auto l_ref                    = std::make_shared<ai_reference>();
+  l_ref->subproject_entity_id_ = entity_id_;
+  l_ref->media_file_id_          = l_preview->uuid_id_;  // values() 后 uuid 已生成
+  l_sqls.emplace_back(insert(l_sql).into<ai_reference>().values(*l_ref));
 
   // 2. 创建分布式任务
   auto l_task         = std::make_shared<server_task_info>();
@@ -87,7 +87,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(doodle_ai_depth_estimation_video, post) {
 // GET /api/seedance2/depth/{depth_id} — 工作机下载输入视频
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(doodle_ai_depth_estimation_file, get) {
   auto l_sql     = get_sqlite_database();
-  auto l_preview = l_sql.get_by_uuid<sd2::ai_preview_file>(depth_id_);
+  auto l_preview = l_sql.get_by_uuid<media_file>(depth_id_);
   auto& l_ctx    = g_kitsu_ctx();
   auto l_file_picture = l_ctx.get_sd2_pictures_file(depth_id_, l_preview.extension_);
   auto l_file_tmp     = l_file_picture;
@@ -102,7 +102,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(doodle_ai_depth_estimation_file, put) {
   DOODLE_CHICK_HTTP(!l_file.empty() && FSys::exists(l_file), bad_request, "必须上传深度估计结果视频");
 
   auto l_sql     = get_sqlite_database();
-  auto l_preview = l_sql.get_by_uuid<sd2::ai_preview_file>(depth_id_);
+  auto l_preview = l_sql.get_by_uuid<media_file>(depth_id_);
   auto& l_ctx    = g_kitsu_ctx();
 
   auto l_file_picture   = l_ctx.get_sd2_pictures_file(depth_id_, l_preview.extension_);
@@ -135,16 +135,16 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(doodle_ai_depth_estimation_file, put) {
   // 查找关联的 ai_entity_reference_preview 并广播完成
   using namespace orm;
   auto l_ref = select(l_sql)
-                   .columns(object<sd2::ai_entity_reference_preview>())
-                   .from<sd2::ai_entity_reference_preview>()
-                   .where(c(&sd2::ai_entity_reference_preview::preview_file_) == depth_id_)
+                   .columns(object<ai_reference>())
+                   .from<ai_reference>()
+                   .where(c(&ai_reference::media_file_id_) == depth_id_)
                    .limit(1)()
                    .to_optional();
 
   if (l_ref) {
     socket_io::broadcast(
         socket_io::seedance2_entity_reference_new_broadcast_t{
-            .reference_id_ = l_ref->uuid_id_, .entity_id_ = l_ref->ai_generate_entity_id_, .preview_file_id_ = depth_id_
+            .reference_id_ = l_ref->uuid_id_, .entity_id_ = l_ref->subproject_entity_id_, .preview_file_id_ = depth_id_
         }
     );
   }

@@ -72,9 +72,9 @@ auto get_sd2_tasks_for_person(const uuid& in_person_id) {
   auto l_sql = get_sqlite_database();
   using namespace orm;
   return select(l_sql)
-      .columns(object<sd2::task>())
-      .from<sd2::task>()
-      .where(c(&sd2::task::user_id_) == in_person_id && !c(&sd2::task::archived_))()
+      .columns(object<ai_run>())
+      .from<ai_run>()
+      .where(c(&ai_run::user_id_) == in_person_id && !c(&ai_run::archived_))()
       .to_vector();
 }
 
@@ -109,9 +109,9 @@ void create_preview_picture(const FSys::path& in_file_path, const uuid& in_id) {
 
 class seedance2_task_run_manager {
   struct task_info {
-    explicit task_info(const sd2::task& in_task, const ai_studio& in_ai_studio)
+    explicit task_info(const ai_run& in_task, const ai_studio& in_ai_studio)
         : task_(in_task), ai_studio_(in_ai_studio) {}
-    sd2::task task_;
+    ai_run task_;
     ai_studio ai_studio_;
   };
 
@@ -121,16 +121,16 @@ class seedance2_task_run_manager {
     auto l_sql = get_sqlite_database();
     using namespace orm;
     return select(l_sql)
-        .columns(object<sd2::task>(), object<ai_studio>())
-        .from<sd2::task>()
+        .columns(object<ai_run>(), object<ai_studio>())
+        .from<ai_run>()
         .where(
-            (c(&sd2::task::status_) == sd2::task_status::preparing ||
-             c(&sd2::task::status_) == sd2::task_status::queued ||
-             c(&sd2::task::status_) == sd2::task_status::running) &&
-            (c(&sd2::task::type_) == sd2::task_type::video || c(&sd2::task::type_) == sd2::task_type::picture)
+            (c(&ai_run::status_) == ai_run_status::preparing ||
+             c(&ai_run::status_) == ai_run_status::queued ||
+             c(&ai_run::status_) == ai_run_status::running) &&
+            (c(&ai_run::type_) == ai_run_type::video || c(&ai_run::type_) == ai_run_type::picture)
 
         )
-        .left_outer_join<ai_studio>(&ai_studio::uuid_id_, &sd2::task::ai_studio_id_)()
+        .left_outer_join<ai_studio>(&ai_studio::uuid_id_, &ai_run::ai_studio_id_)()
         .to_vector<task_info>();
   }
 
@@ -147,20 +147,20 @@ class seedance2_task_run_manager {
    * 只有需要区别对待的分支才分叉。
    */
   boost::asio::awaitable<void> run_once(
-      const sd2::task& in_task, const std::shared_ptr<ai_client_base>& in_client
+      const ai_run& in_task, const std::shared_ptr<ai_client_base>& in_client
   ) try {
     auto l_result = co_await in_client->run_task(in_task);
     auto l_sql    = get_sqlite_database();
     using namespace orm;
     sql_modify_statement_vector_t l_sql_modify_statements;
     auto l_update             = update(l_sql)
-                                    .from<sd2::task>()
-                                    .set(c(&sd2::task::data_response_) = l_result.data_response_)
-                                    .where(c(&sd2::task::uuid_id_) == in_task.uuid_id_);
-    sd2::task_status l_status = l_result.status_;
+                                    .from<ai_run>()
+                                    .set(c(&ai_run::data_response_) = l_result.data_response_)
+                                    .where(c(&ai_run::uuid_id_) == in_task.uuid_id_);
+    ai_run_status l_status = l_result.status_;
 
     switch (l_result.status_) {
-      case sd2::task_status::succeeded: {
+      case ai_run_status::succeeded: {
         // 两条路径都会到这里:
         //   * 同步任务(推理 / API易 图片): 提交那一次就直接成功;
         //   * 异步任务: 查询到 succeeded, 文件已由 run_task 下载落盘。
@@ -168,38 +168,38 @@ class seedance2_task_run_manager {
         // 异步生成类的计费口径是 completion_tokens_(本站点数); 推理类是 total_tokens_(模型用量)。
         const auto l_charge        = l_result.completion_tokens_ > 0 ? l_result.completion_tokens_ : l_actual_tokens;
         l_update.set(
-            c(&sd2::task::status_) = sd2::task_status::succeeded, c(&sd2::task::task_id_) = l_result.task_id_,
-            c(&sd2::task::ended_at_) = chrono::system_zoned_time{chrono::current_zone(), chrono::system_clock::now()},
-            c(&sd2::task::completion_tokens_) = l_charge
+            c(&ai_run::status_) = ai_run_status::succeeded, c(&ai_run::provider_task_id_) = l_result.task_id_,
+            c(&ai_run::ended_at_) = chrono::system_zoned_time{chrono::current_zone(), chrono::system_clock::now()},
+            c(&ai_run::completion_tokens_) = l_charge
         );
         // 结果文件(异步任务在这里才拿到, 同步任务在返回值里已经填好)
         if (!l_result.result_file_paths_.empty()) {
           auto l_adjusted_file = l_result.result_file_paths_[0];
           // 结果文件生成后, 从真实文件名取后缀
-          sd2::ai_preview_file l_preview_file{};
+          media_file l_preview_file{};
           l_preview_file.extension_ = l_adjusted_file.extension().generic_string();
-          l_sql_modify_statements.emplace_back(insert(l_sql).into<sd2::ai_preview_file>().values(l_preview_file));
+          l_sql_modify_statements.emplace_back(insert(l_sql).into<media_file>().values(l_preview_file));
           l_update.set(
-              c(&sd2::task::file_extension_) = l_preview_file.extension_,
-              c(&sd2::task::preview_file_)   = l_preview_file.uuid_id_
+              c(&ai_run::file_extension_) = l_preview_file.extension_,
+              c(&ai_run::preview_file_)   = l_preview_file.uuid_id_
           );
           // 缩略图与落库顺序无关: 它读的是磁盘上的文件, 而文件已由 run_task 下载好。
           create_preview_picture(l_adjusted_file, l_preview_file.uuid_id_);
         }
-        l_status = sd2::task_status::succeeded;
+        l_status = ai_run_status::succeeded;
         // 预扣的是 default_consumed_tokens, 按实际的 l_charge 退补
         l_sql_modify_statements.emplace_back(
             add_remaining_tokens_for_person(l_sql, in_task.user_id_, in_task.completion_tokens_ - l_charge)
         );
         break;
       }
-      case sd2::task_status::preparing:
-      case sd2::task_status::queued:
-      case sd2::task_status::running: {
+      case ai_run_status::preparing:
+      case ai_run_status::queued:
+      case ai_run_status::running: {
         // 中间态: 记下 task_id 与状态(首次提交会带回来 task_id), 等下一次轮询。
         // 状态没变时不写状态字段, 省掉一次无谓的 update。
-        if (!l_result.task_id_.empty()) l_update.set(c(&sd2::task::task_id_) = l_result.task_id_);
-        if (in_task.status_ != l_result.status_) l_update.set(c(&sd2::task::status_) = l_result.status_);
+        if (!l_result.task_id_.empty()) l_update.set(c(&ai_run::provider_task_id_) = l_result.task_id_);
+        if (in_task.status_ != l_result.status_) l_update.set(c(&ai_run::status_) = l_result.status_);
         l_status = l_result.status_;
         break;
       }
@@ -207,15 +207,15 @@ class seedance2_task_run_manager {
         // failed / cancelled / violation / expired —— 终态失败
         // 超时的失败可以重试: 退回 preparing, 由下一轮重新提交
         if (l_result.need_retry_ && in_task.retry_count_ < 100) {
-          l_update.set(c(&sd2::task::retry_count_) = c(&sd2::task::retry_count_) + 1);
-          l_update.set(c(&sd2::task::status_) = sd2::task_status::preparing);
-          l_status = sd2::task_status::preparing;
+          l_update.set(c(&ai_run::retry_count_) = c(&ai_run::retry_count_) + 1);
+          l_update.set(c(&ai_run::status_) = ai_run_status::preparing);
+          l_status = ai_run_status::preparing;
           break;
         }
         l_update.set(
-            c(&sd2::task::status_)   = l_result.status_,
-            c(&sd2::task::ended_at_) = chrono::system_zoned_time{chrono::current_zone(), chrono::system_clock::now()},
-            c(&sd2::task::completion_tokens_) = l_result.completion_tokens_
+            c(&ai_run::status_)   = l_result.status_,
+            c(&ai_run::ended_at_) = chrono::system_zoned_time{chrono::current_zone(), chrono::system_clock::now()},
+            c(&ai_run::completion_tokens_) = l_result.completion_tokens_
         );
         l_status = l_result.status_;
         // 失败或者其他状态，返还 token
@@ -227,7 +227,7 @@ class seedance2_task_run_manager {
             update(l_sql)
                 .from<sd2::ai_generate_entity>()
                 .set(c(&sd2::ai_generate_entity::generate_count_) = c(&sd2::ai_generate_entity::generate_count_) - 1)
-                .where(c(&sd2::ai_generate_entity::uuid_id_) == in_task.ai_generate_entity_id_)
+                .where(c(&sd2::ai_generate_entity::uuid_id_) == in_task.subproject_entity_id_)
         );
         break;
       }
@@ -284,43 +284,43 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task, get) {
   auto l_sql = get_sqlite_database();
   using namespace orm;
   auto l_result = select(l_sql)
-                      .columns(object<sd2::task>())
-                      .from<sd2::task>()
-                      .where(c(&sd2::task::ai_generate_entity_id_) == entity_id_)()
+                      .columns(object<ai_run>())
+                      .from<ai_run>()
+                      .where(c(&ai_run::subproject_entity_id_) == entity_id_)()
                       .to_vector();
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_result));
 }
 namespace {
 // 对比传入的任务和一批任务的相似度
-std::vector<sd2::task_similarity> compare_task_similarity(
-    const sd2::task& in_task, const std::vector<std::tuple<uuid, std::string>>& in_tasks
+std::vector<ai_run_similarity> compare_task_similarity(
+    const ai_run& in_task, const std::vector<std::tuple<uuid, std::string>>& in_tasks
 ) {
-  std::vector<sd2::task_similarity> l_result;
+  std::vector<ai_run_similarity> l_result;
   l_result.reserve(in_tasks.size());
   auto l_cache = rapidfuzz::fuzz::CachedWRatio(in_task.text_prompt_);  // 缓存 in_task 的文本，提升性能
   for (const auto& [l_uuid, l_text_prompt] : in_tasks) {
     auto l_similarity = l_cache.similarity(l_text_prompt);
     if (l_similarity < 75) continue;  // 相似度小于 75 的任务不考虑
     l_result.emplace_back(
-        sd2::task_similarity{
-            .task_id_         = in_task.uuid_id_,
-            .similar_task_id_ = l_uuid,
+        ai_run_similarity{
+            .run_id_         = in_task.uuid_id_,
+            .similar_run_id_ = l_uuid,
             .similarity_      = l_similarity,
         }
     );
   }
   return l_result;
 }
-std::vector<sd2::task_similarity> get_task_similarity_for_person(
-    const decltype(get_sqlite_database())& l_sql, const sd2::task& in_task
+std::vector<ai_run_similarity> get_task_similarity_for_person(
+    const decltype(get_sqlite_database())& l_sql, const ai_run& in_task
 ) {
   using namespace orm;
   // 只检查最近 50 条任务
   auto l_tasks = select(l_sql)
-                     .columns(&sd2::task::uuid_id_, &sd2::task::text_prompt_)
-                     .from<sd2::task>()
-                     .where(c(&sd2::task::user_id_) == in_task.user_id_ && !c(&sd2::task::archived_))
-                     .order_by(&sd2::task::created_at_, false)
+                     .columns(&ai_run::uuid_id_, &ai_run::text_prompt_)
+                     .from<ai_run>()
+                     .where(c(&ai_run::user_id_) == in_task.user_id_ && !c(&ai_run::archived_))
+                     .order_by(&ai_run::created_at_, false)
                      .limit(50)()
                      .to_vector();
   return compare_task_similarity(in_task, l_tasks);
@@ -335,7 +335,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task, post) {
   if (get_remaining_tokens_for_person(person_.person_.uuid_id_) - doodle_config::g_max_task_completion_tokens <= 0)
     throw_exception(doodle_error{"当周可用token数量不足，请联系管理员"});
 
-  auto l_task = std::make_shared<sd2::task>();
+  auto l_task = std::make_shared<ai_run>();
   auto l_sql  = get_sqlite_database();
   auto l_json = in_handle->get_json();
 
@@ -344,7 +344,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task, post) {
   // (见 run_inference_task), 不需要 ai_generate_entity / 分辨率 / 当周配额预扣。
   // 不在这里明确拒绝的话, 下面那句「缺少分辨率」会给出误导性的错误。
   DOODLE_CHICK_HTTP(
-      l_task->type_ != sd2::task_type::inference, bad_request, "推理任务由服务端执行, 不能通过子项目任务接口提交"
+      l_task->type_ != ai_run_type::inference, bad_request, "推理任务由服务端执行, 不能通过子项目任务接口提交"
   );
   l_task->user_id_       = person_.person_.uuid_id_;
   l_task->ai_studio_id_  = person_.get_ai_studio_id();
@@ -364,15 +364,15 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task, post) {
 
   {
     using namespace orm;
-    auto l_entity = l_sql.get_by_uuid<sd2::ai_generate_entity>(l_task->ai_generate_entity_id_);
+    auto l_entity = l_sql.get_by_uuid<sd2::ai_generate_entity>(l_task->subproject_entity_id_);
     auto l_result = select(l_sql)
-                        .columns(count(&sd2::ai_episode_model_resolution_limit::id_))
-                        .from<sd2::ai_episode_model_resolution_limit>()
+                        .columns(count(&ai_model_authorization::id_))
+                        .from<ai_model_authorization>()
                         .where(
-                            c(&sd2::ai_episode_model_resolution_limit::ai_episode_id_) == l_entity.ai_episode_id_ &&
-                            c(&sd2::ai_episode_model_resolution_limit::model_name_) == l_info.model_ &&
-                            c(&sd2::ai_episode_model_resolution_limit::resolution_) == l_info.resolution_ &&
-                            c(&sd2::ai_episode_model_resolution_limit::backend_) == l_task->backend_
+                            c(&ai_model_authorization::policy_id_) == l_entity.ai_episode_id_ &&
+                            c(&ai_model_authorization::model_name_) == l_info.model_ &&
+                            c(&ai_model_authorization::resolution_) == l_info.resolution_ &&
+                            c(&ai_model_authorization::backend_) == l_task->backend_
                         )  //
                     ()
                         .to_single();
@@ -380,7 +380,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task, post) {
   }
   {
     using namespace orm;
-    auto l_entity  = l_sql.get_by_uuid<sd2::ai_generate_entity>(l_task->ai_generate_entity_id_);
+    auto l_entity  = l_sql.get_by_uuid<sd2::ai_generate_entity>(l_task->subproject_entity_id_);
     auto l_episode = l_sql.get_by_uuid<sd2::ai_episode>(l_entity.ai_episode_id_);
     DOODLE_CHICK_HTTP(
         l_entity.generate_count_ < l_episode.limit_count_ || l_episode.limit_count_ == 0, bad_request,
@@ -390,16 +390,16 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task, post) {
   {
     using namespace orm;
     sql_modify_statement_vector_t l_sqls;
-    l_sqls.emplace_back(insert(l_sql).into<sd2::task>().values(*l_task));
+    l_sqls.emplace_back(insert(l_sql).into<ai_run>().values(*l_task));
     auto l_result_map = get_task_similarity_for_person(l_sql, *l_task);
     l_sqls.emplace_back(add_remaining_tokens_for_person(l_sql, person_.person_.uuid_id_, -l_task->completion_tokens_));
     l_sqls.emplace_back(
         update(l_sql)
             .from<sd2::ai_generate_entity>()
             .set(c(&sd2::ai_generate_entity::generate_count_) = c(&sd2::ai_generate_entity::generate_count_) + 1)
-            .where(c(&sd2::ai_generate_entity::uuid_id_) == l_task->ai_generate_entity_id_)
+            .where(c(&sd2::ai_generate_entity::uuid_id_) == l_task->subproject_entity_id_)
     );
-    l_sqls.emplace_back(insert(l_sql).into<sd2::task_similarity>().set_range(l_result_map));
+    l_sqls.emplace_back(insert(l_sql).into<ai_run_similarity>().set_range(l_result_map));
     co_await l_sql.run_sql(std::move(l_sqls));
   }
   seedance2_task_run_manager::Get().run();
@@ -410,63 +410,63 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task_instance, put) {
   person_.check_subproject_access(subproject_id_);
 
   auto l_sql  = get_sqlite_database();
-  auto l_task = l_sql.get_by_uuid<sd2::task>(id_);
+  auto l_task = l_sql.get_by_uuid<ai_run>(id_);
   DOODLE_CHICK_HTTP(
-      l_task.status_ == sd2::task_status::preparing || l_task.status_ == sd2::task_status::queued ||
-          (l_task.status_ == sd2::task_status::running && l_task.backend_ == sd2::task_backend::seedance2),
+      l_task.status_ == ai_run_status::preparing || l_task.status_ == ai_run_status::queued ||
+          (l_task.status_ == ai_run_status::running && l_task.backend_ == ai_backend::seedance2),
       bad_request, "只有准备中或排队中,运行中的任务可以取消"
   );
 
   // preparing 状态尚未提交到外部, 直接置为 cancelled 并归还 token
-  if (l_task.status_ != sd2::task_status::preparing) {
+  if (l_task.status_ != ai_run_status::preparing) {
     auto l_studio = l_sql.get_by_uuid<ai_studio>(person_.get_ai_studio_id());
     auto l_client = core_set::get_set().ai_client_factory_->get_client(l_task, l_studio);
 
-    DOODLE_CHICK_HTTP(!l_task.task_id_.empty(), internal_server_error, "task id 为空, 无法查询");
+    DOODLE_CHICK_HTTP(!l_task.provider_task_id_.empty(), internal_server_error, "task id 为空, 无法查询");
     auto l_res = co_await l_client->query_task(l_task);
     DOODLE_CHICK_HTTP(
-        (l_res.status_ == sd2::task_status::queued || l_res.status_ == sd2::task_status::running) &&
-            l_task.backend_ == sd2::task_backend::seedance2,
+        (l_res.status_ == ai_run_status::queued || l_res.status_ == ai_run_status::running) &&
+            l_task.backend_ == ai_backend::seedance2,
         bad_request, "只有排队中和运行中的任务可以取消"
     );
 #ifdef DOODLE_SEED2
-    co_await l_client->cancel_task(l_task.task_id_);
+    co_await l_client->cancel_task(l_task.provider_task_id_);
 #endif
   }
 
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
   l_sqls.emplace_back(update(l_sql)
-                          .from<sd2::task>()
-                          .set(c(&sd2::task::status_) = sd2::task_status::cancelled)
+                          .from<ai_run>()
+                          .set(c(&ai_run::status_) = ai_run_status::cancelled)
                           .set(
-                              c(&sd2::task::ended_at_) =
+                              c(&ai_run::ended_at_) =
                                   chrono::system_zoned_time{chrono::current_zone(), chrono::system_clock::now()},
-                              c(&sd2::task::completion_tokens_) = 0
+                              c(&ai_run::completion_tokens_) = 0
                           )
-                          .where(c(&sd2::task::uuid_id_) == l_task.uuid_id_));
+                          .where(c(&ai_run::uuid_id_) == l_task.uuid_id_));
   l_sqls.emplace_back(add_remaining_tokens_for_person(l_sql, l_task.user_id_, l_task.completion_tokens_));
   l_sqls.emplace_back(
       update(l_sql)
           .from<sd2::ai_generate_entity>()
           .set(c(&sd2::ai_generate_entity::generate_count_) = c(&sd2::ai_generate_entity::generate_count_) - 1)
-          .where(c(&sd2::ai_generate_entity::uuid_id_) == l_task.ai_generate_entity_id_)
+          .where(c(&sd2::ai_generate_entity::uuid_id_) == l_task.subproject_entity_id_)
   );
   co_await l_sql.run_sql(std::move(l_sqls));
-  l_task.status_ = sd2::task_status::cancelled;
+  l_task.status_ = ai_run_status::cancelled;
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_task));
 }
 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task_instance, delete_) {
   person_.check_subproject_access(subproject_id_);
   auto l_sql  = get_sqlite_database();
-  auto l_task = l_sql.get_by_uuid<sd2::task>(id_);
+  auto l_task = l_sql.get_by_uuid<ai_run>(id_);
   using namespace orm;
   sql_modify_statement_vector_t l_sqls{};
   l_sqls.emplace_back(update(l_sql)
-                          .from<sd2::task>()
-                          .set(c(&sd2::task::archived_) = true)
-                          .where(c(&sd2::task::uuid_id_) == l_task.uuid_id_));
+                          .from<ai_run>()
+                          .set(c(&ai_run::archived_) = true)
+                          .where(c(&ai_run::uuid_id_) == l_task.uuid_id_));
   co_await l_sql.run_sql(std::move(l_sqls));
   co_return std::make_unique<http_body_json_t>(nlohmann::json{{"id", id_}});
 }
@@ -474,7 +474,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task_instance, delete_) 
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task_instance, get) {
   person_.check_subproject_access(subproject_id_);
   auto l_sql  = get_sqlite_database();
-  auto l_task = l_sql.get_by_uuid<sd2::task>(id_);
+  auto l_task = l_sql.get_by_uuid<ai_run>(id_);
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_task));
 }
 
@@ -482,10 +482,10 @@ struct seedance2_task_sum_result {
   std::optional<std::int64_t> completion_tokens_sum_{0};
   std::int64_t task_count_{0};
   std::string model_name_;
-  sd2::task_backend backend_;
+  ai_backend backend_;
   explicit seedance2_task_sum_result(
       std::optional<std::int64_t> completion_tokens_sum, std::int64_t task_count, std::string model_name,
-      sd2::task_backend backend
+      ai_backend backend
   )
       : completion_tokens_sum_(std::move(completion_tokens_sum)),
         task_count_(task_count),
@@ -506,9 +506,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task, get) {
 
   std::int32_t l_size   = 100;
   std::int32_t l_offset = 0;
-  std::optional<sd2::task_status> l_status{};
-  std::optional<sd2::task_type> l_task_type{};
-  std::optional<sd2::task_backend> l_backend{};
+  std::optional<ai_run_status> l_status{};
+  std::optional<ai_run_type> l_task_type{};
+  std::optional<ai_backend> l_backend{};
   uuid l_project{};
   uuid l_user_id{};
   std::optional<chrono::system_zoned_time> l_time_beg{};
@@ -519,9 +519,9 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task, get) {
   for (auto&& [key, value, has_value] : in_handle->url_.params()) {
     if (key == "size") l_size = std::stoi(value);
     if (key == "offset") l_offset = std::stoi(value);
-    if (key == "status") l_status = magic_enum::enum_cast<sd2::task_status>(value).value();
-    if (key == "task_type") l_task_type = magic_enum::enum_cast<sd2::task_type>(value).value();
-    if (key == "backend") l_backend = magic_enum::enum_cast<sd2::task_backend>(value).value();
+    if (key == "status") l_status = magic_enum::enum_cast<ai_run_status>(value).value();
+    if (key == "task_type") l_task_type = magic_enum::enum_cast<ai_run_type>(value).value();
+    if (key == "backend") l_backend = magic_enum::enum_cast<ai_backend>(value).value();
     if (key == "project") l_project = from_uuid_str(value);
     if (key == "user_id") l_user_id = from_uuid_str(value);
     if (key == "time_beg") l_time_beg = from_chrono_time_zone_str(value);
@@ -533,65 +533,65 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task, get) {
 
   auto l_query =
       select(l_sql)
-          .columns(object<sd2::task>())
-          .from<sd2::task>()
-          .join<sd2::subproject>(c(&sd2::task::subproject_id_) == c(&sd2::subproject::uuid_id_))
-          .join<sd2::ai_generate_entity>(c(&sd2::task::ai_generate_entity_id_) == c(&sd2::ai_generate_entity::uuid_id_))
-          .order_by(&sd2::task::created_at_, false);
+          .columns(object<ai_run>())
+          .from<ai_run>()
+          .join<subproject>(c(&ai_run::subproject_id_) == c(&subproject::uuid_id_))
+          .join<sd2::ai_generate_entity>(c(&ai_run::subproject_entity_id_) == c(&sd2::ai_generate_entity::uuid_id_))
+          .order_by(&ai_run::created_at_, false);
   auto l_query_sum =
       select(l_sql)
           .columns(
-              sum(&sd2::task::completion_tokens_), count(&sd2::task::uuid_id_), &sd2::task::model_name_,
-              &sd2::task::backend_
+              sum(&ai_run::completion_tokens_), count(&ai_run::uuid_id_), &ai_run::model_name_,
+              &ai_run::backend_
           )
-          .from<sd2::task>()
-          .join<sd2::subproject>(c(&sd2::task::subproject_id_) == c(&sd2::subproject::uuid_id_))
-          .join<sd2::ai_generate_entity>(c(&sd2::task::ai_generate_entity_id_) == c(&sd2::ai_generate_entity::uuid_id_))
-          .group_by(&sd2::task::model_name_, &sd2::task::backend_);
+          .from<ai_run>()
+          .join<subproject>(c(&ai_run::subproject_id_) == c(&subproject::uuid_id_))
+          .join<sd2::ai_generate_entity>(c(&ai_run::subproject_entity_id_) == c(&sd2::ai_generate_entity::uuid_id_))
+          .group_by(&ai_run::model_name_, &ai_run::backend_);
   if (!person_.is_manager()) {
-    auto l_link_entity = c(&sd2::task::ai_generate_entity_id_) == c(&sd2::ai_generate_entity::uuid_id_);
+    auto l_link_entity = c(&ai_run::subproject_entity_id_) == c(&sd2::ai_generate_entity::uuid_id_);
     auto l_accessible_subproject =
-        c(&sd2::subproject::uuid_id_)
+        c(&subproject::uuid_id_)
             .in(select(l_sql)
-                    .columns(&sd2::subproject_person_link::subproject_id_)
-                    .from<sd2::subproject_person_link>()
-                    .where(c(&sd2::subproject_person_link::person_id_) == person_.person_.uuid_id_)) &&
-        !c(&sd2::task::archived_);
+                    .columns(&subproject_person_link::subproject_id_)
+                    .from<subproject_person_link>()
+                    .where(c(&subproject_person_link::person_id_) == person_.person_.uuid_id_)) &&
+        !c(&ai_run::archived_);
     l_query.where(l_accessible_subproject && l_link_entity),
         l_query_sum.where(l_accessible_subproject && l_link_entity);
   }
   if (l_status)
-    l_query.where(c(&sd2::task::status_) == *l_status), l_query_sum.where(c(&sd2::task::status_) == *l_status);
+    l_query.where(c(&ai_run::status_) == *l_status), l_query_sum.where(c(&ai_run::status_) == *l_status);
   if (l_task_type)
-    l_query.where(c(&sd2::task::type_) == *l_task_type), l_query_sum.where(c(&sd2::task::type_) == *l_task_type);
+    l_query.where(c(&ai_run::type_) == *l_task_type), l_query_sum.where(c(&ai_run::type_) == *l_task_type);
   if (l_backend)
-    l_query.where(c(&sd2::task::backend_) == *l_backend), l_query_sum.where(c(&sd2::task::backend_) == *l_backend);
+    l_query.where(c(&ai_run::backend_) == *l_backend), l_query_sum.where(c(&ai_run::backend_) == *l_backend);
   if (!l_project.is_nil())
-    l_query.where(c(&sd2::subproject::project_id_) == l_project),
-        l_query_sum.where(c(&sd2::subproject::project_id_) == l_project);
+    l_query.where(c(&subproject::project_id_) == l_project),
+        l_query_sum.where(c(&subproject::project_id_) == l_project);
   if (!l_user_id.is_nil())
-    l_query.where(c(&sd2::task::user_id_) == l_user_id), l_query_sum.where(c(&sd2::task::user_id_) == l_user_id);
+    l_query.where(c(&ai_run::user_id_) == l_user_id), l_query_sum.where(c(&ai_run::user_id_) == l_user_id);
   if (l_time_beg)
-    l_query.where(c(&sd2::task::created_at_) >= *l_time_beg),
-        l_query_sum.where(c(&sd2::task::created_at_) >= *l_time_beg);
+    l_query.where(c(&ai_run::created_at_) >= *l_time_beg),
+        l_query_sum.where(c(&ai_run::created_at_) >= *l_time_beg);
   if (l_time_end)
-    l_query.where(c(&sd2::task::created_at_) <= *l_time_end),
-        l_query_sum.where(c(&sd2::task::created_at_) <= *l_time_end);
+    l_query.where(c(&ai_run::created_at_) <= *l_time_end),
+        l_query_sum.where(c(&ai_run::created_at_) <= *l_time_end);
   if (!l_episode.is_nil())
     l_query.where(c(&sd2::ai_generate_entity::ai_episode_id_) == l_episode),
         l_query_sum.where(c(&sd2::ai_generate_entity::ai_episode_id_) == l_episode);
   if (!l_id.is_nil())
-    l_query.where(c(&sd2::task::uuid_id_) == l_id), l_query_sum.where(c(&sd2::task::uuid_id_) == l_id);
+    l_query.where(c(&ai_run::uuid_id_) == l_id), l_query_sum.where(c(&ai_run::uuid_id_) == l_id);
   if (!l_department.is_nil())
-    l_query.where(c(&sd2::task::uuid_id_)
+    l_query.where(c(&ai_run::uuid_id_)
                       .in(select(l_sql)
                               .columns(&person_department_link::person_id_)
                               .where(c(&person_department_link::department_id_) == l_department))),
-        l_query.where(c(&sd2::task::uuid_id_)
+        l_query.where(c(&ai_run::uuid_id_)
                           .in(select(l_sql)
                                   .columns(&person_department_link::person_id_)
                                   .where(c(&person_department_link::department_id_) == l_department))),
-        l_query.where(c(&sd2::task::uuid_id_)
+        l_query.where(c(&ai_run::uuid_id_)
                           .in(select(l_sql)
                                   .columns(&person_department_link::person_id_)
                                   .where(c(&person_department_link::department_id_) == l_department)));
@@ -611,10 +611,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task_instance, get) {
   auto l_sql = get_sqlite_database();
   person_.check_manager();
   nlohmann::json l_json;
-  l_json               = l_sql.get_by_uuid<sd2::task>(task_);
+  l_json               = l_sql.get_by_uuid<ai_run>(task_);
   l_json["entity"]     = l_sql.get_by_uuid<sd2::ai_generate_entity>(l_json["ai_episode_id_"].get<uuid>());
   l_json["episode"]    = l_sql.get_by_uuid<sd2::ai_episode>(l_json["ai_episode_id_"].get<uuid>());
-  l_json["subproject"] = l_sql.get_by_uuid<sd2::subproject>(l_json["subproject_id_"].get<uuid>());
+  l_json["subproject"] = l_sql.get_by_uuid<subproject>(l_json["subproject_id_"].get<uuid>());
   co_return std::make_unique<http_body_json_t>(l_json);
 }
 
@@ -634,10 +634,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_task_date, get) {
       chrono::current_zone(), chrono::sys_days{date_end_} + chrono::days{1} - chrono::seconds{1}
   };
   auto l_query = select(l_sql)
-                     .columns(object<sd2::task>())
-                     .from<sd2::task>()
-                     .where(c(&sd2::task::created_at_) >= l_date_start && c(&sd2::task::created_at_) <= l_date_end)
-                     .order_by(&sd2::task::created_at_, false);
+                     .columns(object<ai_run>())
+                     .from<ai_run>()
+                     .where(c(&ai_run::created_at_) >= l_date_start && c(&ai_run::created_at_) <= l_date_end)
+                     .order_by(&ai_run::created_at_, false);
   co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_query().to_vector()));
 }
 

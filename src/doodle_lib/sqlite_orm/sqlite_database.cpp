@@ -87,102 +87,102 @@ void sqlite_storage::regs_all() {
   // 注意: 可空引用列未赋值时是 nil uuid, 由 sqlite_statement.h 绑定成 NULL, 而 NULL 永远满足外键,
   // 所以"未赋值的可选引用"不会误报违规.
   // 注意: 修改外键动作**不会**改动已有表 —— ON DELETE 是写进 CREATE TABLE 的, 必须重建表才能生效.
-  reg_table<seedance2::ai_preview_file>("seedance2_ai_preview_file")
-      .add_column("id", &seedance2::ai_preview_file::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &seedance2::ai_preview_file::uuid_id_, unique(), not_null())
-      .add_column("extension", &seedance2::ai_preview_file::extension_);
+  reg_table<media_file>("seedance2_ai_preview_file")
+      .add_column("id", &media_file::id_, primary_key(), autoincrement())
+      .add_column("uuid_id", &media_file::uuid_id_, unique(), not_null())
+      .add_column("extension", &media_file::extension_);
 
-  reg_table<seedance2::task>("seedance2_task_2")
-      .add_column("id", &seedance2::task::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &seedance2::task::uuid_id_, unique(), not_null())
-      .add_column("user_id", &seedance2::task::user_id_)
-      .add_column("status", &seedance2::task::status_)
-      .add_column("type", &seedance2::task::type_, not_null())
-      .add_column("backend", &seedance2::task::backend_, not_null())
-      .add_column("data_request", &seedance2::task::data_request_)
-      .add_column("text_prompt", &seedance2::task::text_prompt_)
-      .add_column("model_name", &seedance2::task::model_name_)
-      .add_column("preview_file", &seedance2::task::preview_file_)
-      .add_column("file_extension", &seedance2::task::file_extension_)
-      .add_column("data_response", &seedance2::task::data_response_)
-      .add_column("ai_studio_id", &seedance2::task::ai_studio_id_)
-      .add_column("task_id", &seedance2::task::task_id_)
-      .add_column("created_at", &seedance2::task::created_at_)
-      .add_column("ended_at", &seedance2::task::ended_at_)
-      .add_column("project_uuid_id", &seedance2::task::project_uuid_id_)
-      .add_column("entity_id", &seedance2::task::entity_id_)
-      .add_column("completion_tokens", &seedance2::task::completion_tokens_)
-      .add_column("ai_generate_entity_id", &seedance2::task::ai_generate_entity_id_)
-      .add_column("subproject_id", &seedance2::task::subproject_id_)
-      .add_column("retry_count", &seedance2::task::retry_count_)
-      .add_column("archived", &seedance2::task::archived_)
-      .add_foreign_key(&seedance2::task::project_uuid_id_, &project::uuid_id_, foreign_key_action::set_null)
-      .add_foreign_key(&seedance2::task::user_id_, &person::uuid_id_, foreign_key_action::set_null)
-      .add_foreign_key(&seedance2::task::ai_studio_id_, &ai_studio::uuid_id_, foreign_key_action::set_null)
+  reg_table<ai_run>("seedance2_task_2")
+      .add_column("id", &ai_run::id_, primary_key(), autoincrement())
+      .add_column("uuid_id", &ai_run::uuid_id_, unique(), not_null())
+      .add_column("user_id", &ai_run::user_id_)
+      .add_column("status", &ai_run::status_)
+      .add_column("type", &ai_run::type_, not_null())
+      .add_column("backend", &ai_run::backend_, not_null())
+      .add_column("data_request", &ai_run::data_request_)
+      .add_column("text_prompt", &ai_run::text_prompt_)
+      .add_column("model_name", &ai_run::model_name_)
+      .add_column("preview_file", &ai_run::preview_file_)
+      .add_column("file_extension", &ai_run::file_extension_)
+      .add_column("data_response", &ai_run::data_response_)
+      .add_column("ai_studio_id", &ai_run::ai_studio_id_)
+      .add_column("task_id", &ai_run::provider_task_id_)
+      .add_column("created_at", &ai_run::created_at_)
+      .add_column("ended_at", &ai_run::ended_at_)
+      .add_column("project_uuid_id", &ai_run::project_uuid_id_)
+      .add_column("entity_id", &ai_run::entity_id_)
+      .add_column("completion_tokens", &ai_run::completion_tokens_)
+      .add_column("ai_generate_entity_id", &ai_run::subproject_entity_id_)
+      .add_column("subproject_id", &ai_run::subproject_id_)
+      .add_column("retry_count", &ai_run::retry_count_)
+      .add_column("archived", &ai_run::archived_)
+      .add_foreign_key(&ai_run::project_uuid_id_, &project::uuid_id_, foreign_key_action::set_null)
+      .add_foreign_key(&ai_run::user_id_, &person::uuid_id_, foreign_key_action::set_null)
+      .add_foreign_key(&ai_run::ai_studio_id_, &ai_studio::uuid_id_, foreign_key_action::set_null)
       .add_foreign_key(
-          &seedance2::task::preview_file_, &seedance2::ai_preview_file::uuid_id_, foreign_key_action::set_null
+          &ai_run::preview_file_, &media_file::uuid_id_, foreign_key_action::set_null
       )
-      .add_foreign_key(&seedance2::task::subproject_id_, &seedance2::subproject::uuid_id_, foreign_key_action::set_null)
+      .add_foreign_key(&ai_run::subproject_id_, &subproject::uuid_id_, foreign_key_action::set_null)
       .add_foreign_key(
-          &seedance2::task::ai_generate_entity_id_, &seedance2::ai_generate_entity::uuid_id_,
+          &ai_run::subproject_entity_id_, &seedance2::ai_generate_entity::uuid_id_,
           foreign_key_action::set_null
       )
       .add_index(
-          create_index<seedance2::task>().on(&seedance2::task::status_, &seedance2::task::created_at_)
+          create_index<ai_run>().on(&ai_run::status_, &ai_run::created_at_)
       )
       .add_index(
-          create_index<seedance2::task>()
+          create_index<ai_run>()
               .on(
-                  &seedance2::task::status_, &seedance2::task::model_name_, &seedance2::task::backend_,
-                  &seedance2::task::completion_tokens_, &seedance2::task::subproject_id_,
-                  &seedance2::task::ai_generate_entity_id_, &seedance2::task::uuid_id_
+                  &ai_run::status_, &ai_run::model_name_, &ai_run::backend_,
+                  &ai_run::completion_tokens_, &ai_run::subproject_id_,
+                  &ai_run::subproject_entity_id_, &ai_run::uuid_id_
               )
       )
       .add_index(
-          create_index<seedance2::task>()
-              .on(&seedance2::task::project_uuid_id_, &seedance2::task::entity_id_, &seedance2::task::created_at_)
+          create_index<ai_run>()
+              .on(&ai_run::project_uuid_id_, &ai_run::entity_id_, &ai_run::created_at_)
       );
 
-  reg_table<seedance2::task_similarity>("seedance2_task_similarity")
-      .add_column("id", &seedance2::task_similarity::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &seedance2::task_similarity::uuid_id_, unique(), not_null())
-      .add_column("task_id", &seedance2::task_similarity::task_id_, not_null())
-      .add_column("similar_task_id", &seedance2::task_similarity::similar_task_id_, not_null())
-      .add_column("similarity", &seedance2::task_similarity::similarity_)
-      .add_foreign_key(&seedance2::task_similarity::task_id_, &seedance2::task::uuid_id_, foreign_key_action::cascade)
+  reg_table<ai_run_similarity>("seedance2_task_similarity")
+      .add_column("id", &ai_run_similarity::id_, primary_key(), autoincrement())
+      .add_column("uuid_id", &ai_run_similarity::uuid_id_, unique(), not_null())
+      .add_column("task_id", &ai_run_similarity::run_id_, not_null())
+      .add_column("similar_task_id", &ai_run_similarity::similar_run_id_, not_null())
+      .add_column("similarity", &ai_run_similarity::similarity_)
+      .add_foreign_key(&ai_run_similarity::run_id_, &ai_run::uuid_id_, foreign_key_action::cascade)
       .add_foreign_key(
-          &seedance2::task_similarity::similar_task_id_, &seedance2::task::uuid_id_, foreign_key_action::cascade
+          &ai_run_similarity::similar_run_id_, &ai_run::uuid_id_, foreign_key_action::cascade
       );
 
-  reg_table<seedance2::subproject>("seedance2_subproject")
-      .add_column("id", &seedance2::subproject::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &seedance2::subproject::uuid_id_, unique(), not_null())
-      .add_column("name", &seedance2::subproject::name_, not_null())
-      .add_column("project_id", &seedance2::subproject::project_id_, not_null())
-      .add_column("created_user_id", &seedance2::subproject::created_user_id_, not_null())
-      .add_column("preview_file", &seedance2::subproject::preview_file_)
-      .add_column("archived", &seedance2::subproject::archived_)
-      .add_column("created_at", &seedance2::subproject::created_at_)
-      .add_foreign_key(&seedance2::subproject::project_id_, &project::uuid_id_, foreign_key_action::cascade)
+  reg_table<subproject>("seedance2_subproject")
+      .add_column("id", &subproject::id_, primary_key(), autoincrement())
+      .add_column("uuid_id", &subproject::uuid_id_, unique(), not_null())
+      .add_column("name", &subproject::name_, not_null())
+      .add_column("project_id", &subproject::project_id_, not_null())
+      .add_column("created_user_id", &subproject::created_user_id_, not_null())
+      .add_column("preview_file", &subproject::preview_file_)
+      .add_column("archived", &subproject::archived_)
+      .add_column("created_at", &subproject::created_at_)
+      .add_foreign_key(&subproject::project_id_, &project::uuid_id_, foreign_key_action::cascade)
       // created_user_id 是 not_null, 不能配 ON DELETE SET NULL: 删除 person 时 SQLite 会尝试
       // 把该列置 NULL, 直接撞上 NOT NULL 约束而失败. no_action 表示"创建过子项目的人不允许删除".
-      .add_foreign_key(&seedance2::subproject::created_user_id_, &person::uuid_id_, foreign_key_action::no_action)
+      .add_foreign_key(&subproject::created_user_id_, &person::uuid_id_, foreign_key_action::no_action)
       .add_foreign_key(
-          &seedance2::subproject::preview_file_, &seedance2::ai_preview_file::uuid_id_, foreign_key_action::set_null
+          &subproject::preview_file_, &media_file::uuid_id_, foreign_key_action::set_null
       );
 
-  reg_table<seedance2::subproject_person_link>("seedance2_subproject_person_link")
-      .add_column("id", &seedance2::subproject_person_link::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &seedance2::subproject_person_link::uuid_id_, unique(), not_null())
-      .add_column("subproject_id", &seedance2::subproject_person_link::subproject_id_, not_null())
-      .add_column("person_id", &seedance2::subproject_person_link::person_id_, not_null())
+  reg_table<subproject_person_link>("seedance2_subproject_person_link")
+      .add_column("id", &subproject_person_link::id_, primary_key(), autoincrement())
+      .add_column("uuid_id", &subproject_person_link::uuid_id_, unique(), not_null())
+      .add_column("subproject_id", &subproject_person_link::subproject_id_, not_null())
+      .add_column("person_id", &subproject_person_link::person_id_, not_null())
       .add_foreign_key(
-          &seedance2::subproject_person_link::subproject_id_, &seedance2::subproject::uuid_id_,
+          &subproject_person_link::subproject_id_, &subproject::uuid_id_,
           foreign_key_action::cascade
       )
-      .add_foreign_key(&seedance2::subproject_person_link::person_id_, &person::uuid_id_, foreign_key_action::cascade)
+      .add_foreign_key(&subproject_person_link::person_id_, &person::uuid_id_, foreign_key_action::cascade)
       .add_unique_index(
-          &seedance2::subproject_person_link::subproject_id_, &seedance2::subproject_person_link::person_id_
+          &subproject_person_link::subproject_id_, &subproject_person_link::person_id_
       );
 
   reg_table<seedance2::ai_episode>("seedance2_ai_episode")
@@ -196,42 +196,42 @@ void sqlite_storage::regs_all() {
       .add_column("limit_count", &seedance2::ai_episode::limit_count_, default_value("0"s))
       .add_foreign_key(&seedance2::ai_episode::entity_id_, &entity::uuid_id_, foreign_key_action::set_null)
       .add_foreign_key(
-          &seedance2::ai_episode::subproject_id_, &seedance2::subproject::uuid_id_, foreign_key_action::cascade
+          &seedance2::ai_episode::subproject_id_, &subproject::uuid_id_, foreign_key_action::cascade
       );
 
-  reg_table<seedance2::ai_episode_model_resolution_limit>("seedance2_ai_episode_model_resolution_limit")
-      .add_column("id", &seedance2::ai_episode_model_resolution_limit::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &seedance2::ai_episode_model_resolution_limit::uuid_id_, unique(), not_null())
-      .add_column("ai_episode_id", &seedance2::ai_episode_model_resolution_limit::ai_episode_id_, not_null())
-      .add_column("model_name", &seedance2::ai_episode_model_resolution_limit::model_name_, not_null())
-      .add_column("resolution", &seedance2::ai_episode_model_resolution_limit::resolution_, not_null())
+  reg_table<ai_model_authorization>("seedance2_ai_episode_model_resolution_limit")
+      .add_column("id", &ai_model_authorization::id_, primary_key(), autoincrement())
+      .add_column("uuid_id", &ai_model_authorization::uuid_id_, unique(), not_null())
+      .add_column("ai_episode_id", &ai_model_authorization::policy_id_, not_null())
+      .add_column("model_name", &ai_model_authorization::model_name_, not_null())
+      .add_column("resolution", &ai_model_authorization::resolution_, not_null())
       .add_column(
-          "backend", &seedance2::ai_episode_model_resolution_limit::backend_, not_null(), default_value("seedance2"s)
+          "backend", &ai_model_authorization::backend_, not_null(), default_value("seedance2"s)
       )
       .add_foreign_key(
-          &seedance2::ai_episode_model_resolution_limit::ai_episode_id_, &seedance2::ai_episode::uuid_id_,
+          &ai_model_authorization::policy_id_, &seedance2::ai_episode::uuid_id_,
           foreign_key_action::cascade
       )
       .add_unique_index(
-          &seedance2::ai_episode_model_resolution_limit::ai_episode_id_,
-          &seedance2::ai_episode_model_resolution_limit::model_name_,
-          &seedance2::ai_episode_model_resolution_limit::resolution_
+          &ai_model_authorization::policy_id_,
+          &ai_model_authorization::model_name_,
+          &ai_model_authorization::resolution_
       );
 
-  reg_table<seedance2::ai_category>("seedance2_ai_category")
-      .add_column("id", &seedance2::ai_category::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &seedance2::ai_category::uuid_id_, unique(), not_null())
-      .add_column("name", &seedance2::ai_category::name_, not_null())
-      .add_column("description", &seedance2::ai_category::description_)
-      .add_column("type", &seedance2::ai_category::type_, not_null())
-      .add_column("subproject_id", &seedance2::ai_category::subproject_id_, not_null())
-      .add_column("parent_id", &seedance2::ai_category::parent_id_)
-      .add_column("order", &seedance2::ai_category::order_, default_value("0"s))
+  reg_table<subproject_directory>("seedance2_ai_category")
+      .add_column("id", &subproject_directory::id_, primary_key(), autoincrement())
+      .add_column("uuid_id", &subproject_directory::uuid_id_, unique(), not_null())
+      .add_column("name", &subproject_directory::name_, not_null())
+      .add_column("description", &subproject_directory::description_)
+      .add_column("type", &subproject_directory::type_, not_null())
+      .add_column("subproject_id", &subproject_directory::subproject_id_, not_null())
+      .add_column("parent_id", &subproject_directory::parent_id_)
+      .add_column("order", &subproject_directory::order_, default_value("0"s))
       .add_foreign_key(
-          &seedance2::ai_category::subproject_id_, &seedance2::subproject::uuid_id_, foreign_key_action::cascade
+          &subproject_directory::subproject_id_, &subproject::uuid_id_, foreign_key_action::cascade
       )
       .add_foreign_key(
-          &seedance2::ai_category::parent_id_, &seedance2::ai_category::uuid_id_, foreign_key_action::restrict
+          &subproject_directory::parent_id_, &subproject_directory::uuid_id_, foreign_key_action::restrict
       );
 
   reg_table<seedance2::ai_generate_entity>("seedance2_ai_generate_entity")
@@ -250,7 +250,7 @@ void sqlite_storage::regs_all() {
           &seedance2::ai_generate_entity::ai_episode_id_, &seedance2::ai_episode::uuid_id_, foreign_key_action::cascade
       )
       .add_foreign_key(
-          &seedance2::ai_generate_entity::ai_category_id_, &seedance2::ai_category::uuid_id_,
+          &seedance2::ai_generate_entity::ai_category_id_, &subproject_directory::uuid_id_,
           foreign_key_action::set_null
       )
       .add_foreign_key(&seedance2::ai_generate_entity::shot_uuid_id_, &entity::uuid_id_, foreign_key_action::set_null)
@@ -258,11 +258,11 @@ void sqlite_storage::regs_all() {
           &seedance2::ai_generate_entity::project_uuid_id_, &project::uuid_id_, foreign_key_action::cascade
       )
       .add_foreign_key(
-          &seedance2::ai_generate_entity::preview_file_, &seedance2::ai_preview_file::uuid_id_,
+          &seedance2::ai_generate_entity::preview_file_, &media_file::uuid_id_,
           foreign_key_action::set_null
       )
       .add_foreign_key(
-          &seedance2::ai_generate_entity::main_task_id_, &seedance2::task::uuid_id_, foreign_key_action::set_null
+          &seedance2::ai_generate_entity::main_task_id_, &ai_run::uuid_id_, foreign_key_action::set_null
       );
 
   reg_table<seedance2::ai_generate_entity_sub_task>("seedance2_ai_generate_entity_sub_task")
@@ -276,41 +276,41 @@ void sqlite_storage::regs_all() {
           foreign_key_action::cascade
       )
       .add_foreign_key(
-          &seedance2::ai_generate_entity_sub_task::task_id_, &seedance2::task::uuid_id_, foreign_key_action::cascade
+          &seedance2::ai_generate_entity_sub_task::task_id_, &ai_run::uuid_id_, foreign_key_action::cascade
       )
       .add_unique_index(
           &seedance2::ai_generate_entity_sub_task::ai_generate_entity_id_,
           &seedance2::ai_generate_entity_sub_task::task_id_
       );
 
-  reg_table<seedance2::ai_entity_reference_preview>("seedance2_ai_entity_reference_preview")
-      .add_column("id", &seedance2::ai_entity_reference_preview::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &seedance2::ai_entity_reference_preview::uuid_id_, unique(), not_null())
-      .add_column("ai_generate_entity_id", &seedance2::ai_entity_reference_preview::ai_generate_entity_id_, not_null())
-      .add_column("preview_file", &seedance2::ai_entity_reference_preview::preview_file_, not_null())
+  reg_table<ai_reference>("seedance2_ai_entity_reference_preview")
+      .add_column("id", &ai_reference::id_, primary_key(), autoincrement())
+      .add_column("uuid_id", &ai_reference::uuid_id_, unique(), not_null())
+      .add_column("ai_generate_entity_id", &ai_reference::subproject_entity_id_, not_null())
+      .add_column("preview_file", &ai_reference::media_file_id_, not_null())
       .add_foreign_key(
-          &seedance2::ai_entity_reference_preview::ai_generate_entity_id_, &seedance2::ai_generate_entity::uuid_id_,
+          &ai_reference::subproject_entity_id_, &seedance2::ai_generate_entity::uuid_id_,
           foreign_key_action::cascade
       )
       .add_foreign_key(
-          &seedance2::ai_entity_reference_preview::preview_file_, &seedance2::ai_preview_file::uuid_id_,
+          &ai_reference::media_file_id_, &media_file::uuid_id_,
           foreign_key_action::cascade
       );
 
-  reg_table<seedance2::person_token>("seedance2_person_token")
-      .add_column("id", &seedance2::person_token::id_, primary_key(), autoincrement())
-      .add_column("uuid_id", &seedance2::person_token::uuid_id_, unique(), not_null())
-      .add_column("date", &seedance2::person_token::date_)
-      .add_column("person_id", &seedance2::person_token::person_id_)
-      .add_column("token_amount", &seedance2::person_token::token_consumed_)
-      .add_column("task_count", &seedance2::person_token::task_count_)
-      .add_column("project_count", &seedance2::person_token::project_count_)
-      .add_column("video_count", &seedance2::person_token::video_count_)
-      .add_column("picture_count", &seedance2::person_token::picture_count_)
-      .add_column("inference_count", &seedance2::person_token::inference_count_)
-      .add_foreign_key(&seedance2::person_token::person_id_, &person::uuid_id_, foreign_key_action::cascade)
-      .add_index(&seedance2::person_token::date_)
-      .add_unique_index(&seedance2::person_token::date_, &seedance2::person_token::person_id_);
+  reg_table<person_token>("seedance2_person_token")
+      .add_column("id", &person_token::id_, primary_key(), autoincrement())
+      .add_column("uuid_id", &person_token::uuid_id_, unique(), not_null())
+      .add_column("date", &person_token::date_)
+      .add_column("person_id", &person_token::person_id_)
+      .add_column("token_amount", &person_token::token_consumed_)
+      .add_column("task_count", &person_token::task_count_)
+      .add_column("project_count", &person_token::project_count_)
+      .add_column("video_count", &person_token::video_count_)
+      .add_column("picture_count", &person_token::picture_count_)
+      .add_column("inference_count", &person_token::inference_count_)
+      .add_foreign_key(&person_token::person_id_, &person::uuid_id_, foreign_key_action::cascade)
+      .add_index(&person_token::date_)
+      .add_unique_index(&person_token::date_, &person_token::person_id_);
 
   reg_table<ai_studio>("ai_studio")
       .add_column("id", &ai_studio::id_, primary_key(), autoincrement())
@@ -1126,7 +1126,7 @@ void sqlite_storage::regs_all() {
       .add_column("updated_at", &seedance2::infinite_canvas::updated_at_)
       .add_foreign_key(&seedance2::infinite_canvas::project_uuid_id_, &project::uuid_id_, foreign_key_action::cascade)
       .add_foreign_key(
-          &seedance2::infinite_canvas::subproject_id_, &seedance2::subproject::uuid_id_, foreign_key_action::set_null
+          &seedance2::infinite_canvas::subproject_id_, &subproject::uuid_id_, foreign_key_action::set_null
       )
       .add_foreign_key(
           &seedance2::infinite_canvas::ai_episode_id_, &seedance2::ai_episode::uuid_id_, foreign_key_action::set_null

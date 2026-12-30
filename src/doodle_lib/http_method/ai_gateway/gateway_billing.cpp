@@ -67,10 +67,10 @@ boost::asio::awaitable<void> settle_gateway_billing(
                            : static_cast<std::int64_t>(doodle_config::g_ark_inference_default_consumed_tokens))
            : std::int64_t{0};
 
-  seedance2::task l_task{};
-  l_task.type_                = seedance2::task_type::inference;
+  ai_run l_task{};
+  l_task.type_                = ai_run_type::inference;
   l_task.backend_             = in_billing.backend_;
-  l_task.status_              = l_ok ? seedance2::task_status::succeeded : seedance2::task_status::failed;
+  l_task.status_              = l_ok ? ai_run_status::succeeded : ai_run_status::failed;
   l_task.user_id_             = in_billing.person_id_;
   l_task.project_uuid_id_     = in_billing.project_id_;
   l_task.entity_id_           = in_billing.entity_id_;
@@ -83,7 +83,7 @@ boost::asio::awaitable<void> settle_gateway_billing(
   if (in_response.is_object() && in_response.contains("model") && in_response.at("model").is_string())
     l_task.model_name_ = in_response.at("model").get<std::string>();
   if (in_response.is_object() && in_response.contains("id") && in_response.at("id").is_string())
-    l_task.task_id_ = in_response.at("id").get<std::string>();
+    l_task.provider_task_id_ = in_response.at("id").get<std::string>();
   nlohmann::json l_response = nlohmann::json::object();
   if (!l_usage.empty()) l_response["usage"] = std::move(l_usage);
   l_task.data_response_ = std::move(l_response);
@@ -92,7 +92,7 @@ boost::asio::awaitable<void> settle_gateway_billing(
   try {
     using namespace orm;
     sql_modify_statement_vector_t l_sqls{};
-    l_sqls.emplace_back(insert(l_sql).into<seedance2::task>().values(l_task));
+    l_sqls.emplace_back(insert(l_sql).into<ai_run>().values(l_task));
     if (l_charge > 0)
       l_sqls.emplace_back(add_remaining_tokens_for_person(l_sql, in_billing.person_id_, -l_charge));
     co_await l_sql.run_sql(std::move(l_sqls));
