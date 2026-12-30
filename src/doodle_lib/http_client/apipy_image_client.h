@@ -33,15 +33,16 @@ class DOODLELIB_API apipy_image_client : public ai_client_base {
     std::string bytes_;
   };
 
-  struct response_t {
+  struct output_t {
     std::string url_;
     std::string b64_json_;
+  };
+
+  struct response_t {
+    std::vector<output_t> outputs_;
     std::int64_t input_tokens_{0};
     std::int64_t output_tokens_{0};
     std::int64_t total_tokens_{0};
-
-    [[nodiscard]] bool has_url() const { return !url_.empty(); }
-    [[nodiscard]] bool has_b64_json() const { return !b64_json_.empty(); }
 
     [[nodiscard]] ai_run_status get_status(int in_status_code) const;
   };

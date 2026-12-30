@@ -47,16 +47,6 @@ constexpr std::int32_t g_max_reference_image_side{2048};
 constexpr std::string_view g_compressed_ext{".png"};
 constexpr std::string_view g_compressed_mime{"image/png"};
 
-const nlohmann::json& first_data_item(const nlohmann::json& in_body) {
-  static const nlohmann::json l_empty = nlohmann::json::object();
-  if (!in_body.is_object()) return l_empty;
-  if (!in_body.contains("data")) return l_empty;
-  const auto& l_data = in_body.at("data");
-  if (!l_data.is_array() || l_data.empty()) return l_empty;
-  const auto& l_item = l_data.front();
-  return l_item.is_object() ? l_item : l_empty;
-}
-
 class apipy_queue_t {
  public:
   static constexpr std::ptrdiff_t g_max_inflight{10};
@@ -242,13 +232,16 @@ apipy_image_client::response_t apipy_image_client::parse_response(const nlohmann
   response_t l_res{};
   if (!in_body.is_object()) return l_res;
 
-  const auto& l_item = first_data_item(in_body);
-  if (l_item.contains("url") && l_item.at("url").is_string()) l_res.url_ = l_item.at("url").get<std::string>();
-  if (l_item.contains("b64_json") && l_item.at("b64_json").is_string())
-    l_res.b64_json_ = l_item.at("b64_json").get<std::string>();
-  if (l_res.b64_json_.starts_with("data:"))
-    if (const auto l_comma = l_res.b64_json_.find(','); l_comma != std::string::npos)
-      l_res.b64_json_.erase(0, l_comma + 1);
+  if (const auto l_data = in_body.find("data"); l_data != in_body.end() && l_data->is_array()) {
+    for (const auto& l_item : *l_data) {
+      if (!l_item.is_object()) continue;
+      output_t l_output{};
+      if (l_item.contains("url") && l_item.at("url").is_string()) l_item.at("url").get_to(l_output.url_);
+      if (l_output.url_.empty() && l_item.contains("b64_json") && l_item.at("b64_json").is_string())
+        l_item.at("b64_json").get_to(l_output.b64_json_);
+      if (!l_output.url_.empty() || !l_output.b64_json_.empty()) l_res.outputs_.push_back(std::move(l_output));
+    }
+  }
 
   if (in_body.contains("usage") && in_body.at("usage").is_object()) {
     const auto& l_usage  = in_body.at("usage");
@@ -273,7 +266,7 @@ nlohmann::json apipy_image_client::strip_b64_payload(nlohmann::json in_body) {
 ai_run_status apipy_image_client::response_t::get_status(int in_status_code) const {
   const bool l_http_ok = in_status_code >= 200 && in_status_code < 300;
   if (!l_http_ok) return ai_run_status::failed;
-  if (has_url() || has_b64_json()) return ai_run_status::succeeded;
+  if (!outputs_.empty()) return ai_run_status::succeeded;
   return ai_run_status::failed;
 }
 
@@ -450,13 +443,13 @@ boost::asio::awaitable<ai_client_base::run_task_result_t> apipy_image_client::su
     co_return l_result;
   }
 
-  if (l_response.has_url()) {
-    l_result.result_files_.push_back(l_response.url_);
-    l_result.result_file_paths_.push_back(co_await download_raw_file(l_response.url_));
-  } else if (l_response.has_b64_json()) {
-    l_result.result_file_paths_.push_back(write_b64_to_cache(l_response.b64_json_, g_default_ext));
-  } else {
-    DOODLE_CHICK(false, "API易 图片响应里既没有 url 也没有 b64_json");
+  for (const auto& l_output : l_response.outputs_) {
+    if (!l_output.url_.empty()) {
+      l_result.result_files_.push_back(l_output.url_);
+      l_result.result_file_paths_.push_back(co_await download_raw_file(l_output.url_));
+    } else {
+      l_result.result_file_paths_.push_back(write_b64_to_cache(l_output.b64_json_, g_default_ext));
+    }
   }
 
   SPDLOG_LOGGER_INFO(

@@ -30,10 +30,9 @@ orm::update_t add_remaining_tokens_for_person(sqlite_database& in_sql, const uui
       .set(c(&person::remaining_completion_tokens_) = c(&person::remaining_completion_tokens_) + in_tokens)
       .where(c(&person::uuid_id_) == in_person);
 }
-std::int64_t get_remaining_tokens_for_person(const uuid& in_person) {
-  auto l_sql = get_sqlite_database();
+std::int64_t get_remaining_tokens_for_person(const sqlite_database& in_sql, const uuid& in_person) {
   using namespace orm;
-  return select(l_sql)
+  return select(in_sql)
       .columns(&person::remaining_completion_tokens_)
       .from<person>()
       .where(c(&person::uuid_id_) == in_person)()

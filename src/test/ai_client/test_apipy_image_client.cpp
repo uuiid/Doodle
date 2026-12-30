@@ -183,6 +183,23 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(test_apipy_image_client, get) {
     FSys::remove(l_path, l_ec);
   });
 
+  l_result["submit_multiple_outputs"] = run_case([&] {
+    auto l_client = make_client();
+    auto l_body   = make_b64_ok();
+    auto& l_data  = std::get<nlohmann::json>(l_body.body_).at("data");
+    l_data.push_back({{"b64_json", std::string{"data:image/png;base64,"} + std::string{k_png_b64}}});
+    l_client.main_sender()->add_rule(boost::beast::http::verb::post, std::string{k_generations_target}, {l_body});
+    const auto l_res = await_sync(l_client.submit_task(make_task(ai_run_type::picture, make_image_request())));
+    DOODLE_CHICK(l_res.result_file_paths_.size() == 2 && l_res.result_file_paths_[0] != l_res.result_file_paths_[1],
+                 "多图响应未生成两个独立文件");
+    for (const auto& l_path : l_res.result_file_paths_) {
+      DOODLE_CHICK(FSys::file_size(l_path) > 0, "输出为空");
+      FSys::remove(l_path);
+    }
+    for (const auto& l_item : l_res.data_response_.at("data"))
+      DOODLE_CHICK(!l_item.contains("b64_json"), "多图响应残留 b64_json");
+  });
+
   l_result["submit_b64_stripped"] = run_case([&] {
     auto l_client = make_client();
     l_client.main_sender()->add_rule(boost::beast::http::verb::post, std::string{k_generations_target}, {make_b64_ok()});

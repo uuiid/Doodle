@@ -332,11 +332,12 @@ seedance2_subproject_task::seedance2_subproject_task() { seedance2_task_run_mana
 DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_task, post) {
   person_.check_subproject_access(subproject_id_);
 
-  if (get_remaining_tokens_for_person(person_.person_.uuid_id_) - doodle_config::g_max_task_completion_tokens <= 0)
+  auto l_sql = get_sqlite_database();
+  if (get_remaining_tokens_for_person(l_sql, person_.person_.uuid_id_) - doodle_config::g_max_task_completion_tokens <=
+      0)
     throw_exception(doodle_error{"当周可用token数量不足，请联系管理员"});
 
   auto l_task = std::make_shared<ai_run>();
-  auto l_sql  = get_sqlite_database();
   auto l_json = in_handle->get_json();
 
   l_json.get_to(*l_task);

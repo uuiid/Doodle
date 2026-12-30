@@ -23,7 +23,7 @@ orm::update_t add_remaining_tokens_for_person(
     sqlite_database& in_sql, const uuid& in_person_id, std::int64_t in_tokens
 );
 // 获取当周人员可以使用的 token 数量
-std::int64_t get_remaining_tokens_for_person(const uuid& in_person_id);
+std::int64_t get_remaining_tokens_for_person(const sqlite_database& in_sql, const uuid& in_person_id);
 
 // 任务相关 ------------------
 // /api/seedance2/thumbnail/{id}.png
