@@ -173,6 +173,7 @@ test.describe('doodle user测试', () => {
       'entity_source_id',
       'entity_type_name',
       'entity_canceled',
+      'production_mode',
       'sequence_name',
       'episode_id',
       'episode_name',

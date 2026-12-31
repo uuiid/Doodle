@@ -497,6 +497,7 @@ struct open_tasks_get_t {
   decltype(entity::parent_id_) entity_source_id_;
   decltype(asset_type::name_) entity_type_name_;
   decltype(entity::canceled_) entity_canceled_;
+  decltype(entity::production_mode_) production_mode_;
   decltype(entity::name_) sequence_name_;
   decltype(entity::uuid_id_) episode_id_;
   decltype(entity::name_) episode_name_;
@@ -526,6 +527,7 @@ struct open_tasks_get_t {
     in_j["entity_source_id"]       = in_p.entity_source_id_;
     in_j["entity_type_name"]       = in_p.entity_type_name_;
     in_j["entity_canceled"]        = in_p.entity_canceled_;
+    in_j["production_mode"]        = in_p.production_mode_;
     in_j["sequence_name"]          = in_p.sequence_name_;
     in_j["episode_id"]             = in_p.episode_id_;
     in_j["episode_name"]           = in_p.episode_name_;
@@ -569,6 +571,7 @@ struct data_tasks_open_tasks_get_args {
     for (auto&& [task, l_entity_asset_extend, project_name, project_has_avatar,
 
                 entity_uuid_id, entity_name, entity_description, entity_preview_file_id, entity_canceled,
+                entity_production_mode,
                 entity_source_id,
 
                 sequence_name,
@@ -586,7 +589,7 @@ struct data_tasks_open_tasks_get_args {
                  object<task>(), object<entity_asset_extend>(), &project::name_, &project::has_avatar_,
 
                  &entity::uuid_id_, &entity::name_, &entity::description_, &entity::preview_file_id_,
-                 &entity::canceled_, &entity::source_id_,
+                 &entity::canceled_, &entity::production_mode_, &entity::source_id_,
 
                  sequence->*&entity::name_,
 
@@ -632,6 +635,7 @@ struct data_tasks_open_tasks_get_args {
               .entity_source_id_       = entity_source_id,
               .entity_type_name_       = asset_type_name,
               .entity_canceled_        = entity_canceled,
+              .production_mode_        = entity_production_mode,
               .sequence_name_          = sequence_name,
               .episode_id_             = episode_uuid_id,
               .episode_name_           = episode_name,

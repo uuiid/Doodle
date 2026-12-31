@@ -54,6 +54,7 @@ void to_json(nlohmann::json& j, const todo_t& p) {
   j["entity_source_id"]       = p.entity_source_id_;
   j["entity_type_name"]       = p.asset_type_name_;
   j["entity_canceled"]        = p.entity_canceled_;
+  j["production_mode"]        = p.production_mode_;
 
   j["sequence_name"]          = nlohmann::json::value_t::null;
   j["episode_id"]             = "";

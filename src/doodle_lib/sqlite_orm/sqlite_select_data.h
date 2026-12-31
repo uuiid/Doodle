@@ -82,6 +82,7 @@ struct todo_t {
         entity_preview_file_id_(in_entity.preview_file_id_),
         asset_type_name_(in_asset_type),
         entity_canceled_(in_entity.canceled_),
+        production_mode_(in_entity.production_mode_),
         entity_parent_id_(in_entity.parent_id_),
         entity_source_id_(in_entity.source_id_),
         task_type_name_(in_task_type_name),
@@ -140,6 +141,7 @@ struct todo_t {
 
   decltype(asset_type::name_) asset_type_name_;
   decltype(entity::canceled_) entity_canceled_;
+  decltype(entity::production_mode_) production_mode_;
   decltype(entity::parent_id_) entity_parent_id_;
   decltype(entity::source_id_) entity_source_id_;
   decltype(task_type::name_) task_type_name_;
