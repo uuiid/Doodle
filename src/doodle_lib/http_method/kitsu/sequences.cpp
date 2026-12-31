@@ -15,6 +15,8 @@
 #include <doodle_lib/sqlite_orm/sqlite_database.h>
 #include <doodle_lib/sqlite_orm/sqlite_select_data.h>
 
+#include <magic_enum/magic_enum.hpp>
+
 namespace doodle::http {
 namespace {
 
@@ -24,12 +26,12 @@ struct get_get_entities_and_tasks_select_t {
 
   static get_get_entities_and_tasks_select_t get(
       const person& in_person, const uuid& in_project_id, const uuid& in_entity_type_id, std::int32_t in_offset = 0,
-      std::int32_t in_limit = 300
+      std::int32_t in_limit = 300, const std::vector<production_mode>& in_production_mode = {}
   );
 };
 get_get_entities_and_tasks_select_t get_get_entities_and_tasks_select_t::get(
     const person& in_person, const uuid& in_project_id, const uuid& in_entity_type_id, std::int32_t in_offset,
-    std::int32_t in_limit
+    std::int32_t in_limit, const std::vector<production_mode>& in_production_mode
 ) {
   auto l_sql = get_sqlite_database();
   using namespace orm;
@@ -41,6 +43,7 @@ get_get_entities_and_tasks_select_t get_get_entities_and_tasks_select_t::get(
   auto l_where            = dynamic_column_operations{};
   l_where.add_condition(c(&entity::entity_type_id_) == in_entity_type_id);
   if (!in_project_id.is_nil()) l_where.add_condition(c(&entity::project_id_) == in_project_id);
+  if (!in_production_mode.empty()) l_where.add_condition(c(&entity::production_mode_).in(in_production_mode));
   if (in_person.role_ == person_role_type::outsource)
     l_where.add_condition(c(&entity::uuid_id_).in(l_outsource_select));
 
@@ -215,14 +218,16 @@ struct sequences_with_tasks_result {
 
 auto get_get_entities_and_tasks(
     const person& in_person, const uuid& in_project_id, const uuid& in_entity_type_id, std::int32_t in_offset = 0,
-    std::int32_t in_limit = 300
+    std::int32_t in_limit = 300, const std::vector<production_mode>& in_production_mode = {}
 ) {
   DOODLE_CHICK(!in_entity_type_id.is_nil(), "实体类型id不可为空");
 
   std::vector<sequences_with_tasks_result> l_ret{};
 
   auto l_row =
-      get_get_entities_and_tasks_select_t::get(in_person, in_project_id, in_entity_type_id, in_offset, in_limit);
+      get_get_entities_and_tasks_select_t::get(
+          in_person, in_project_id, in_entity_type_id, in_offset, in_limit, in_production_mode
+      );
   auto l_sql                    = get_sqlite_database();
   auto l_subscriptions_for_user = l_sql.get_person_subscriptions(in_person, in_project_id, in_entity_type_id);
 
@@ -272,14 +277,21 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(sequences_with_tasks, get) {
   uuid l_project_uuid{};
   std::int32_t l_offset{};
   std::int32_t l_limit{};
+  std::vector<production_mode> l_production_mode{};
   for (auto&& [key, value, has] : in_handle->url_.params()) {
     if (key == "project_id" && has) l_project_uuid = from_uuid_str(value);
+    if (key == "production_mode" && has) {
+      auto l_mode = magic_enum::enum_cast<production_mode>(value);
+      DOODLE_CHICK_HTTP(l_mode.has_value(), bad_request, "未知的 production_mode: {}", value);
+      l_production_mode.emplace_back(l_mode.value());
+    }
     if (key == "offset" && has) l_offset = std::stoi(value);
     if (key == "limit" && has) l_limit = std::stoi(value);
   }
 
   auto l_r = get_get_entities_and_tasks(
-      person_.person_, l_project_uuid, l_type_id.uuid_id_, l_offset ? l_offset : 0, l_limit ? l_limit : 300
+      person_.person_, l_project_uuid, l_type_id.uuid_id_, l_offset ? l_offset : 0, l_limit ? l_limit : 300,
+      l_production_mode
   );
   co_return std::make_unique<http_body_json_t>(nlohmann::json{} = l_r);
 }

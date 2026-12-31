@@ -159,8 +159,29 @@ production_mode = ai
 
 - `with-tasks` 和任务列表里的 `production_mode` 是扁平字段，键名固定为 `production_mode`。
 - 创建镜头、资产、集数的 POST 响应也会返回实体，因此包含 `production_mode`。
-- 当前 `with-tasks` 接口没有按 `production_mode` 查询的参数。需要只看 AI / 半AI / 手工时，请在前端按返回的 `production_mode` 过滤，或另提后端查询参数需求。
+- 三个 `with-tasks` 接口均支持 `production_mode` 查询参数，可按单值或多值过滤；`production_mode` 是枚举值 `manual` / `half_ai` / `ai`，重复传参按 OR 过滤，非法值返回 400。
 - 通知列表、工时统计、casting、播放列表摘要等接口返回的是摘要字段，未纳入本次 `production_mode` 补齐范围。
+
+### 3.1 with-tasks 制作方式查询参数
+
+```http
+GET /api/data/shots/with-tasks?project_id=<uuid>&production_mode=ai
+GET /api/data/shots/with-tasks?project_id=<uuid>&production_mode=manual&production_mode=half_ai
+```
+
+同样适用于：
+
+- `GET /api/data/assets/with-tasks`
+- `GET /api/data/sequences/with-tasks`
+
+规则：
+
+- 不传 `production_mode`：返回全部制作方式。
+- 传一个值：只返回该制作方式。
+- 重复传多个值：多个值之间为 OR。
+- 与 `project_id`、`sequence_id`、`entity_type_id` 等既有条件是 AND。
+- 过滤在服务端分页前执行，`offset` / `limit` 以过滤后的结果为准。
+- 非法值（或空值）返回 `400 bad_request`，响应体包含未知的 `production_mode`。
 
 ## 4. 实体类型与 entity_category 的变化
 

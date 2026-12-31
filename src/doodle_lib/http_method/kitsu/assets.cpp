@@ -23,6 +23,7 @@
 
 #include "sqlite_orm/orm/alias.h"
 #include "sqlite_orm/orm/select.h"
+#include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <spdlog/spdlog.h>
 #include <string>
@@ -312,6 +313,7 @@ struct make_with_tasks_sql_result_t {
   std::int32_t offset_{0};
   std::int32_t limit_{300};
   std::vector<uuid> entity_type_id_;
+  std::vector<production_mode> production_mode_;
   std::vector<std::int32_t> ji_du_filter_;
   bool ji_du_filter_is_null{false};
   std::vector<uuid> ji_shu_lie_filter_;
@@ -341,6 +343,8 @@ struct make_with_tasks_sql_result_t {
     } else {
       if (!project_id_.is_nil()) l_dynamic_where.add_condition(c(&entity::project_id_) == project_id_);
       if (!entity_type_id_.empty()) l_dynamic_where.add_condition(c(&entity::entity_type_id_).in(entity_type_id_));
+      if (!production_mode_.empty())
+        l_dynamic_where.add_condition(c(&entity::production_mode_).in(production_mode_));
 
       if (!ji_du_filter_.empty())
         l_dynamic_where.add_condition(c(&entity_asset_extend::ji_du_).in(ji_du_filter_));
@@ -416,6 +420,11 @@ auto make_with_tasks_sql_result(person& in_person, const boost::urls::url& in_ur
   make_with_tasks_sql_result_t l_data{in_person, in_id};
   for (auto&& l_i : in_url.params()) {
     if (l_i.has_value && l_i.key == "entity_type_id") l_data.entity_type_id_.emplace_back(from_uuid_str(l_i.value));
+    if (l_i.has_value && l_i.key == "production_mode") {
+      auto l_mode = magic_enum::enum_cast<production_mode>(l_i.value);
+      DOODLE_CHICK_HTTP(l_mode.has_value(), bad_request, "未知的 production_mode: {}", l_i.value);
+      l_data.production_mode_.emplace_back(l_mode.value());
+    }
     if (l_i.has_value && l_i.key == "ji_du") {
       if (l_i.value == "null")
         l_data.ji_du_filter_is_null = true;

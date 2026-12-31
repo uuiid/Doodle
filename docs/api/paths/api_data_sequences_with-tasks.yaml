@@ -37,6 +37,16 @@ get:
         format: int32
         default: 300
       description: 每页条数；省略或为 `0` 时默认 `300`
+    - name: production_mode
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+          - manual
+          - half_ai
+          - ai
+      description: 制作方式，可重复传参按 OR 过滤；不传不过滤；非法值返回 400
   responses:
     '200':
       description: 序列列表（对象，列表挂在 `data`）

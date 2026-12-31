@@ -24,6 +24,7 @@
 #include <boost/url/url.hpp>
 
 #include "sqlite_orm/orm/column_operations.h"
+#include <magic_enum/magic_enum.hpp>
 #include <map>
 #include <range/v3/view/unique.hpp>
 #include <spdlog/spdlog.h>
@@ -190,6 +191,7 @@ auto make_shots_with_tasks_result(const person& in_person, const boost::urls::ur
   std::vector<uuid> l_episode_id_;
   std::vector<uuid> l_sequence_id_;
   std::vector<uuid> l_entity_type_id_;
+  std::vector<production_mode> l_production_mode_;
   std::int32_t l_offset_{};
   std::int32_t l_limit_{300};
 
@@ -198,6 +200,11 @@ auto make_shots_with_tasks_result(const person& in_person, const boost::urls::ur
     if (key == "episode_id" && has) l_episode_id_.emplace_back(from_uuid_str(value));
     if (key == "sequence_id" && has) l_sequence_id_.emplace_back(from_uuid_str(value));
     if (key == "entity_type_id" && has) l_entity_type_id_.emplace_back(from_uuid_str(value));
+    if (key == "production_mode" && has) {
+      auto l_mode = magic_enum::enum_cast<production_mode>(value);
+      DOODLE_CHICK_HTTP(l_mode.has_value(), bad_request, "未知的 production_mode: {}", value);
+      l_production_mode_.emplace_back(l_mode.value());
+    }
     if (key == "offset" && has) l_offset_ = std::stoi(value);
     if (key == "limit" && has) l_limit_ = std::stoi(value);
   }
@@ -227,6 +234,8 @@ auto make_shots_with_tasks_result(const person& in_person, const boost::urls::ur
   if (!l_episode_id_.empty()) l_dynamic_query.add_condition(c(episode->*&entity::uuid_id_).in(l_episode_id_));
   if (!l_sequence_id_.empty()) l_dynamic_query.add_condition(c(sequence->*&entity::uuid_id_).in(l_sequence_id_));
   if (!l_entity_type_id_.empty()) l_dynamic_query.add_condition(c(&entity::entity_type_id_).in(l_entity_type_id_));
+  if (!l_production_mode_.empty())
+    l_dynamic_query.add_condition(c(&entity::production_mode_).in(l_production_mode_));
   if (!in_shot_id_.is_nil()) l_dynamic_query.add_condition(c(&entity::uuid_id_) == in_shot_id_);
 
   std::vector<shots_with_tasks_result> l_ret{};

@@ -7,6 +7,17 @@ get:
 
     请求体与响应体的字段结构尚未逐字段整理，请以处理器实现为准。
   operationId: data_assets_with_tasks_get
+  parameters:
+    - name: production_mode
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+          - manual
+          - half_ai
+          - ai
+      description: 制作方式，可重复传参按 OR 过滤；不传不过滤；非法值返回 400
   responses:
     '200':
       description: JSON 响应（字段结构尚未逐字段整理）

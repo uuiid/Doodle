@@ -13,7 +13,6 @@ import { readJson } from './helpers.js';
 const DEBUG_SQL = `${URL}/api/doodle/debug/sql`;
 
 const SHOT_TYPE = 'c8b65ac0-e0b7-4da5-b4d2-9b466be0788e';
-const EPISODE_TYPE = '8a5067a7-f1d8-4954-9a1e-ac70738fa00d';
 const SEQUENCE_TYPE = 'e00f8293-81d8-4f04-8309-a6c2e0f652ec';
 
 function blobOf(uuid) {
@@ -62,39 +61,31 @@ function totalTaskCount(rows) {
   return rows.reduce((sum, r) => sum + (r.tasks?.length ?? 0), 0);
 }
 
-// 造数：剧集 → 场次 → 3 个镜头（1 任务/1 干系人、2 任务/每任务 2 干系人、无任务），外加 1 个散镜头
+// 造数：序列 → 3 个镜头（1 任务/1 干系人、2 任务/每任务 2 干系人、无任务），外加 1 个散镜头
 async function seedScenario(request, ids) {
-  const episodeId = crypto.randomUUID();
   const sequenceId = crypto.randomUUID();
-  const ctx = { ...ids, episodeId, sequenceId, episodeName: 'sc_ep01', sequenceName: 'sc01', shots: [] };
+  const ctx = { ...ids, sequenceId, sequenceName: 'sc01', shots: [] };
 
   await runSql(
     request,
     `INSERT INTO entity(uuid, name, project_id, entity_type_id)
-       VALUES(${blobOf(episodeId)}, ${q(ctx.episodeName)}, ${blobOf(ctx.projectId)}, ${blobOf(EPISODE_TYPE)});`
-  );
-  await runSql(
-    request,
-    `INSERT INTO entity(uuid, name, project_id, entity_type_id, parent_id)
-       VALUES(${blobOf(sequenceId)}, ${q(ctx.sequenceName)}, ${blobOf(ctx.projectId)}, ${blobOf(
-      SEQUENCE_TYPE
-    )}, ${blobOf(episodeId)});`
+       VALUES(${blobOf(sequenceId)}, ${q(ctx.sequenceName)}, ${blobOf(ctx.projectId)}, ${blobOf(SEQUENCE_TYPE)});`
   );
 
   const definitions = [
-    { name: 'sh010', tasks: 1, assigneesPerTask: 1 },
-    { name: 'sh020', tasks: 2, assigneesPerTask: 2 },
-    { name: 'sh030', tasks: 0, assigneesPerTask: 0 },
+    { name: 'sh010', tasks: 1, assigneesPerTask: 1, mode: 'manual' },
+    { name: 'sh020', tasks: 2, assigneesPerTask: 2, mode: 'ai' },
+    { name: 'sh030', tasks: 0, assigneesPerTask: 0, mode: 'half_ai' },
   ];
 
   for (const def of definitions) {
     const shotId = crypto.randomUUID();
     await runSql(
       request,
-      `INSERT INTO entity(uuid, name, project_id, entity_type_id, parent_id, nb_frames)
+      `INSERT INTO entity(uuid, name, project_id, entity_type_id, parent_id, nb_frames, production_mode)
          VALUES(${blobOf(shotId)}, ${q(def.name)}, ${blobOf(ctx.projectId)}, ${blobOf(SHOT_TYPE)}, ${blobOf(
         sequenceId
-      )}, 96);`
+      )}, 96, ${q(def.mode)});`
     );
     await runSql(
       request,
@@ -134,16 +125,16 @@ async function seedScenario(request, ids) {
       tasks.push({ id: taskId, name: taskName, assignees });
     }
 
-    ctx.shots.push({ id: shotId, name: def.name, tasks });
+    ctx.shots.push({ id: shotId, name: def.name, tasks, mode: def.mode });
   }
 
   const looseId = crypto.randomUUID();
   await runSql(
     request,
-    `INSERT INTO entity(uuid, name, project_id, entity_type_id)
-       VALUES(${blobOf(looseId)}, 'loose_shot', ${blobOf(ctx.projectId)}, ${blobOf(SHOT_TYPE)});`
+    `INSERT INTO entity(uuid, name, project_id, entity_type_id, production_mode)
+       VALUES(${blobOf(looseId)}, 'loose_shot', ${blobOf(ctx.projectId)}, ${blobOf(SHOT_TYPE)}, 'manual');`
   );
-  ctx.shots.push({ id: looseId, name: 'loose_shot', tasks: [] });
+  ctx.shots.push({ id: looseId, name: 'loose_shot', tasks: [], mode: 'manual' });
 
   return ctx;
 }
@@ -193,10 +184,12 @@ test.describe('shots with-tasks（CTE 分页）', () => {
   test('GET — 按项目返回全部镜头及其字段', async ({ request }) => {
     const rows = await requireShots(request, { project_id: ctx.projectId });
     expect(shotNames(rows).sort()).toEqual(ctx.shots.map((s) => s.name).sort());
+    const seededByName = new Map(ctx.shots.map((s) => [s.name, s]));
     for (const row of rows) {
       expect(row.project_id).toBe(ctx.projectId);
       expect(row.project_name).toBe('shots_cte_project');
       expect(row.entity_type_id).toBe(SHOT_TYPE);
+      expect(row.production_mode).toBe(seededByName.get(row.name).mode);
       expect(Array.isArray(row.tasks)).toBe(true);
     }
   });
@@ -286,9 +279,68 @@ test.describe('shots with-tasks（CTE 分页）', () => {
     const shots = await requireShots(request, { project_id: ctx.projectId, entity_type_id: SHOT_TYPE });
     expect(shots).toHaveLength(ctx.shots.length);
 
-    const episodes = await requireShots(request, { project_id: ctx.projectId, entity_type_id: EPISODE_TYPE });
-    expect(shotNames(episodes)).toEqual([ctx.episodeName]);
-    expect(totalTaskCount(episodes)).toBe(0);
+    const sequences = await requireShots(request, { project_id: ctx.projectId, entity_type_id: SEQUENCE_TYPE });
+    expect(shotNames(sequences)).toEqual([ctx.sequenceName]);
+    expect(totalTaskCount(sequences)).toBe(0);
+  });
+
+  test('GET — production_mode 单值过滤', async ({ request }) => {
+    const manual = await requireShots(request, { project_id: ctx.projectId, production_mode: 'manual' });
+    expect(shotNames(manual).sort()).toEqual(['loose_shot', 'sh010']);
+
+    const ai = await requireShots(request, { project_id: ctx.projectId, production_mode: 'ai' });
+    expect(shotNames(ai)).toEqual(['sh020']);
+
+    const halfAi = await requireShots(request, { project_id: ctx.projectId, production_mode: 'half_ai' });
+    expect(shotNames(halfAi)).toEqual(['sh030']);
+  });
+
+  test('GET — production_mode 多值按 OR 过滤', async ({ request }) => {
+    const rows = await requireShots(request, {
+      project_id: ctx.projectId,
+      production_mode: ['manual', 'ai'],
+    });
+    expect(shotNames(rows).sort()).toEqual(['loose_shot', 'sh010', 'sh020']);
+  });
+
+  test('GET — production_mode 与 entity_type_id / sequence_id 组合过滤', async ({ request }) => {
+    const bySequence = await requireShots(request, {
+      project_id: ctx.projectId,
+      sequence_id: ctx.sequenceId,
+      production_mode: 'ai',
+    });
+    expect(shotNames(bySequence)).toEqual(['sh020']);
+
+    const byType = await requireShots(request, {
+      project_id: ctx.projectId,
+      entity_type_id: SHOT_TYPE,
+      production_mode: 'half_ai',
+    });
+    expect(shotNames(byType)).toEqual(['sh030']);
+  });
+
+  test('GET — production_mode 过滤在分页前生效', async ({ request }) => {
+    const paged = await requireShots(request, {
+      project_id: ctx.projectId,
+      production_mode: ['manual', 'ai'],
+      limit: 1,
+      offset: 0,
+    });
+    expect(shotNames(paged)).toEqual(['loose_shot']);
+
+    const nextPage = await requireShots(request, {
+      project_id: ctx.projectId,
+      production_mode: ['manual', 'ai'],
+      limit: 2,
+      offset: 1,
+    });
+    expect(shotNames(nextPage)).toEqual(['sh010', 'sh020']);
+  });
+
+  test('GET — production_mode 非法值返回 400', async ({ request }) => {
+    const res = await fetchShots(request, { project_id: ctx.projectId, production_mode: 'unknown' });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain('production_mode');
   });
 
   test('GET — person_id 参数已移除，传了也不影响结果', async ({ request }) => {

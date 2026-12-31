@@ -28,7 +28,10 @@ async function runSql(request, sql) {
 
 async function fetchSequences(request, params = {}) {
   const search = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) search.append(k, String(v));
+  for (const [k, v] of Object.entries(params)) {
+    if (Array.isArray(v)) v.forEach((item) => search.append(k, String(item)));
+    else search.append(k, String(v));
+  }
   const suffix = search.toString() ? `?${search}` : '';
   const res = await request.get(`${URL}/api/data/sequences/with-tasks${suffix}`, { headers: authHeader });
   return readJson(res);
@@ -73,14 +76,17 @@ test.describe('sequences with-tasks（CTE 分页）', () => {
 
     // 4 个序列，任务数依次 0 / 1 / 3 / 0
     const counts = [0, 1, 3, 0];
+    const modes = ['manual', 'ai', 'half_ai', 'manual'];
     const sequences = [];
     for (let i = 0; i < counts.length; ++i) {
       const seqId = crypto.randomUUID();
       const name = `seq_cte_${i}`;
       await runSql(
         request,
-        `INSERT INTO entity(uuid, name, project_id, entity_type_id)
-           VALUES(${blobOf(seqId)}, ${q(name)}, ${blobOf(ids.projectId)}, ${blobOf(SEQUENCE_TYPE)});`
+        `INSERT INTO entity(uuid, name, project_id, entity_type_id, production_mode)
+           VALUES(${blobOf(seqId)}, ${q(name)}, ${blobOf(ids.projectId)}, ${blobOf(SEQUENCE_TYPE)}, ${q(
+          modes[i]
+        )});`
       );
       for (let t = 0; t < counts[i]; ++t) {
         const taskId = crypto.randomUUID();
@@ -98,7 +104,7 @@ test.describe('sequences with-tasks（CTE 分页）', () => {
           );
         }
       }
-      sequences.push({ id: seqId, name, tasks: counts[i] });
+      sequences.push({ id: seqId, name, tasks: counts[i], mode: modes[i] });
     }
     ctx = { ...ids, sequences };
   });
@@ -113,6 +119,8 @@ test.describe('sequences with-tasks（CTE 分页）', () => {
   test('按项目返回全部序列', async ({ request }) => {
     const rows = await requireSequences(request, { project_id: ctx.projectId, limit: 100 });
     expect(names(rows).sort()).toEqual(ctx.sequences.map((s) => s.name).sort());
+    const seededByName = new Map(ctx.sequences.map((s) => [s.name, s]));
+    for (const row of rows) expect(row.production_mode).toBe(seededByName.get(row.name).mode);
   });
 
   test('每个序列的任务数不受分页影响', async ({ request }) => {
@@ -169,6 +177,49 @@ test.describe('sequences with-tasks（CTE 分页）', () => {
         }
       }
     }
+  });
+
+  test('production_mode 单值与多值过滤', async ({ request }) => {
+    const manual = await requireSequences(request, { project_id: ctx.projectId, production_mode: 'manual' });
+    expect(names(manual).sort()).toEqual(['seq_cte_0', 'seq_cte_3']);
+
+    const ai = await requireSequences(request, { project_id: ctx.projectId, production_mode: 'ai' });
+    expect(names(ai)).toEqual(['seq_cte_1']);
+
+    const halfAi = await requireSequences(request, { project_id: ctx.projectId, production_mode: 'half_ai' });
+    expect(names(halfAi)).toEqual(['seq_cte_2']);
+
+    const multi = await requireSequences(request, {
+      project_id: ctx.projectId,
+      production_mode: ['manual', 'ai'],
+    });
+    expect(names(multi).sort()).toEqual(['seq_cte_0', 'seq_cte_1', 'seq_cte_3']);
+  });
+
+  test('production_mode 过滤在分页前生效', async ({ request }) => {
+    const all = await requireSequences(request, {
+      project_id: ctx.projectId,
+      production_mode: ['manual', 'ai'],
+      limit: 100,
+    });
+    const paged = [];
+    for (let offset = 0; offset < all.length; offset += 1) {
+      const page = await requireSequences(request, {
+        project_id: ctx.projectId,
+        production_mode: ['manual', 'ai'],
+        offset,
+        limit: 1,
+      });
+      expect(page).toHaveLength(1);
+      paged.push(...names(page));
+    }
+    expect(paged).toEqual(names(all));
+  });
+
+  test('production_mode 非法值返回 400', async ({ request }) => {
+    const res = await fetchSequences(request, { project_id: ctx.projectId, production_mode: 'unknown' });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain('production_mode');
   });
 
   test('未登录返回 401', async ({ request }) => {

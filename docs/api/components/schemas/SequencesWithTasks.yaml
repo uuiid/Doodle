@@ -54,6 +54,13 @@ properties:
   canceled:
     type: boolean
     description: 是否作废
+  production_mode:
+    type: string
+    enum:
+      - manual
+      - half_ai
+      - ai
+    description: 制作方式，取自 `entity.production_mode`
   tasks:
     type: array
     description: 该序列下的任务列表（同一任务只出现一次，`assignees` 为该任务的全部指派人）
