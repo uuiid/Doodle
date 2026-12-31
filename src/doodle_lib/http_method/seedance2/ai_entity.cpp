@@ -57,7 +57,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_entity, post) {
       auto l_episode_entity = l_sql.get_by_uuid<entity>(l_episode.entity_id_);
       l_project_id          = l_episode_entity.project_id_;
       if (!l_generate_entity->ai_category_id_.is_nil()) {
-        l_type_id = asset_type::get_ai_id();
+        l_type_id = asset_type::get_ai_asset_id();
       } else {
         l_type_id   = asset_type::get_shot_id();
         l_parent_id = l_episode_entity.uuid_id_;
@@ -66,7 +66,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_entity, post) {
       auto l_category = l_sql.get_by_uuid<subproject_directory>(l_generate_entity->ai_category_id_);
       auto l_subproject = l_sql.get_by_uuid<subproject>(l_category.subproject_id_);
       l_project_id      = l_subproject.project_id_;
-      l_type_id         = asset_type::get_ai_id();
+      l_type_id         = asset_type::get_ai_asset_id();
     } else {
       l_project_id = l_json.at("project_uuid_id").get<uuid>();
       l_type_id    = asset_type::get_shot_id();
@@ -76,6 +76,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_entity, post) {
                       .columns(object<entity>())
                       .from<entity>()
                       .where(c(&entity::project_id_) == l_project_id && c(&entity::entity_type_id_) == l_type_id &&
+                             c(&entity::production_mode_) == production_mode::ai &&
                              c(&entity::name_) == l_name &&
                              (l_parent_id.is_nil() ? c(&entity::parent_id_) == nullptr
                                                    : c(&entity::parent_id_) == l_parent_id))()
@@ -86,6 +87,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_entity, post) {
       l_entity->name_           = l_name;
       l_entity->project_id_     = l_project_id;
       l_entity->entity_type_id_ = l_type_id;
+      l_entity->production_mode_ = production_mode::ai;
       l_entity->parent_id_      = l_parent_id;
       l_entity->created_by_     = person_.person_.uuid_id_;
       l_entity->status_         = entity_status::standby;

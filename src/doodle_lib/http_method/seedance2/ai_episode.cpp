@@ -49,9 +49,10 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_episode, post) {
   auto l_entity = std::make_shared<entity>();
   if (l_json.contains("entity_id") && !l_json.at("entity_id").get<uuid>().is_nil()) {
     *l_entity = l_sql.get_by_uuid<entity>(l_json.at("entity_id").get<uuid>());
+    auto l_entity_type = l_sql.get_by_uuid<asset_type>(l_entity->entity_type_id_);
     DOODLE_CHICK_HTTP(
         l_entity->project_id_ == l_subproject.project_id_ &&
-            l_entity->entity_type_id_ == asset_type::get_sequence_id(),
+            l_entity_type.entity_category_ == entity_category::episode,
         bad_request, "集数实体不属于当前项目或类型不是 Sequence"
     );
   } else {
@@ -60,7 +61,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(seedance2_subproject_ai_episode, post) {
                       .columns(object<entity>())
                       .from<entity>()
                       .where(c(&entity::project_id_) == l_subproject.project_id_ &&
-                             c(&entity::entity_type_id_) == asset_type::get_sequence_id() &&
+                             c(&entity::entity_type_id_).in(l_sql.get_entity_type_ids(entity_category::episode)) &&
                              c(&entity::name_) == l_name && c(&entity::parent_id_) == nullptr)()
                       .to_optional();
     if (l_find.has_value()) {

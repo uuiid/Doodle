@@ -715,6 +715,7 @@ void sqlite_storage::regs_all() {
       .add_column("status", &entity::status_)
       .add_column("project_id", &entity::project_id_, not_null())
       .add_column("entity_type_id", &entity::entity_type_id_, not_null())
+      .add_column("production_mode", &entity::production_mode_, not_null(), default_value("manual"s))
       .add_column("parent_id", &entity::parent_id_)
       .add_column("source_id", &entity::source_id_)
       .add_column("preview_file_id", &entity::preview_file_id_)
@@ -728,10 +729,13 @@ void sqlite_storage::regs_all() {
       .add_foreign_key(&entity::created_by_, &person::uuid_id_, foreign_key_action::set_null)
       .add_foreign_key(&entity::parent_id_, &entity::uuid_id_, foreign_key_action::cascade)
       .add_foreign_key(&entity::source_id_, &entity::uuid_id_, foreign_key_action::cascade)
-      .add_unique_index(&entity::name_, &entity::project_id_, &entity::entity_type_id_, &entity::parent_id_)
+      .add_unique_index(
+          &entity::name_, &entity::project_id_, &entity::entity_type_id_, &entity::parent_id_,
+          &entity::production_mode_
+      )
       .add_index(
           create_unique_index<entity>()
-              .on(&entity::name_, &entity::project_id_, &entity::entity_type_id_)
+              .on(&entity::name_, &entity::project_id_, &entity::entity_type_id_, &entity::production_mode_)
               .where(c(&entity::parent_id_) == nullptr)
       );
 
@@ -1012,7 +1016,8 @@ void sqlite_storage::regs_all() {
       .add_column("name", &asset_type::name_, not_null(), unique())
       .add_column("short_name", &asset_type::short_name_)
       .add_column("description", &asset_type::description_)
-      .add_column("archived", &asset_type::archived_);
+      .add_column("archived", &asset_type::archived_)
+      .add_column("entity_category", &asset_type::entity_category_, not_null(), default_value("asset"s));
 
   reg_table<studio>("studio")
       .add_column("id", &studio::id_, primary_key(), autoincrement())
@@ -1300,9 +1305,11 @@ person sqlite_database::get_person_for_email(const std::string& in_email) {
   auto l_p = select(get_session()).columns(object<person>()).from<person>().where(c(&person::email_) == in_email)().to_single();
   return l_p;
 }
-std::vector<uuid> sqlite_database::get_temporal_type_ids() {
-  return std::vector{asset_type::get_episode_id(), asset_type::get_sequence_id(), asset_type::get_shot_id(),
-                     asset_type::get_edit_id(),    asset_type::get_scene_id(),    asset_type::get_concept_id()};
+std::vector<uuid> sqlite_database::get_entity_type_ids(entity_category in_category) {
+  auto l_ret{std::vector<uuid>{}};
+  for (auto&& i : get_all<asset_type>())
+    if (i.entity_category_ == in_category) l_ret.emplace_back(i.uuid_id_);
+  return l_ret;
 }
 
 std::vector<project> sqlite_database::get_person_projects(const person& in_user) {
@@ -1389,8 +1396,12 @@ std::set<uuid> sqlite_database::get_person_subscriptions(
   if (!in_project_id.is_nil()) l_dynamic_column_operations.add_condition(c(&task::project_id_) == in_project_id);
   if (!in_asset_type_uuid.empty())
     l_dynamic_column_operations.add_condition(c(&entity::entity_type_id_).in(in_asset_type_uuid));
-  else
-    l_dynamic_column_operations.add_condition(c(&entity::entity_type_id_).in(get_temporal_type_ids()));
+  else {
+    auto l_type_ids = get_entity_type_ids(entity_category::episode);
+    auto l_shot_ids = get_entity_type_ids(entity_category::shot);
+    l_type_ids.insert(l_type_ids.end(), l_shot_ids.begin(), l_shot_ids.end());
+    l_dynamic_column_operations.add_condition(c(&entity::entity_type_id_).in(l_type_ids));
+  }
 
   return select(get_session())
       .columns(&subscription::task_id_)

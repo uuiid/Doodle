@@ -37,9 +37,9 @@ std::vector<entity> get_entities_by_person_id_and_is_admin_and_is_shared(
 ) {
   auto l_sql = get_sqlite_database();
   using namespace orm;
-  auto l_temporal_type_ids = l_sql.get_temporal_type_ids();
-  auto l_dynamic_where     = dynamic_column_operations{};
-  l_dynamic_where.add_condition(c(&entity::entity_type_id_).not_in(l_temporal_type_ids));
+  auto l_asset_type_ids = l_sql.get_entity_type_ids(entity_category::asset);
+  auto l_dynamic_where  = dynamic_column_operations{};
+  l_dynamic_where.add_condition(c(&entity::entity_type_id_).in(l_asset_type_ids));
   if (!in_is_admin) {
     auto l_project_ids = select(l_sql)
                              .columns(&project_person_link::project_id_)
@@ -56,13 +56,13 @@ std::vector<entity_fts> search_entities_fts_by_keyword(
 ) {
   auto l_sql = get_sqlite_database();
   using namespace orm;
-  auto l_t = l_sql.get_temporal_type_ids();
+  auto l_asset_type_ids = l_sql.get_entity_type_ids(entity_category::asset);
 
   return select(l_sql)
       .columns(object<entity_fts>())
       .from<entity_fts>()
       .where(
-          c(any_column<entity_fts>()).match(in_keyword) && c(&entity_fts::entity_type_id_).not_in(l_t) &&
+          c(any_column<entity_fts>()).match(in_keyword) && c(&entity_fts::entity_type_id_).in(l_asset_type_ids) &&
           c(&entity_fts::project_id_) == in_project_id
       )
       .order_by(rank())
@@ -111,6 +111,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(projects_assets_new, post) {
       .status_         = entity_status::running,
       .project_id_     = l_data.project_id,
       .entity_type_id_ = l_data.asset_type_id,
+      .production_mode_ = production_mode::manual,
       .source_id_      = l_data.source_id,
       .created_by_     = person_.person_.uuid_id_,
   };
@@ -169,6 +170,7 @@ struct with_tasks_get_result_t {
         source_id_(in_entity.source_id_),
         is_casting_standby_(in_entity.is_casting_standby_),
         is_shared_(in_entity.is_shared_),
+        production_mode_(in_entity.production_mode_),
 
         ji_shu_lie_(in_asset_extend.ji_shu_lie_.is_nil() ? in_entity.parent_id_ : in_asset_extend.ji_shu_lie_),
         deng_ji_(in_asset_extend.deng_ji_),
@@ -192,6 +194,7 @@ struct with_tasks_get_result_t {
   decltype(entity::source_id_) source_id_;
   decltype(entity::is_casting_standby_) is_casting_standby_;
   decltype(entity::is_shared_) is_shared_;
+  decltype(entity::production_mode_) production_mode_;
   std::vector<uuid> casting_episode_ids_;
 
   // 额外的资产数据
@@ -285,6 +288,7 @@ struct with_tasks_get_result_t {
     j["source_id"]           = p.source_id_;
     j["is_casting_standby"]  = p.is_casting_standby_;
     j["is_shared"]           = p.is_shared_;
+    j["production_mode"]     = p.production_mode_;
     j["casting_episode_ids"] = p.casting_episode_ids_;
     j["tasks"]               = p.tasks_;
 
@@ -320,10 +324,10 @@ struct make_with_tasks_sql_result_t {
   auto operator()() const {
     using namespace orm;
 
-    auto l_sql               = get_sqlite_database();
-    auto l_temporal_type_ids = l_sql.get_temporal_type_ids();
-    auto l_dynamic_where     = dynamic_column_operations{};
-    l_dynamic_where.add_condition(c(&entity::entity_type_id_).not_in(l_temporal_type_ids));
+    auto l_sql            = get_sqlite_database();
+    auto l_asset_type_ids = l_sql.get_entity_type_ids(entity_category::asset);
+    auto l_dynamic_where  = dynamic_column_operations{};
+    l_dynamic_where.add_condition(c(&entity::entity_type_id_).in(l_asset_type_ids));
     if (person_.role_ == person_role_type::outsource)
       l_dynamic_where.add_condition(
           c(&entity::uuid_id_)
@@ -354,7 +358,6 @@ struct make_with_tasks_sql_result_t {
         l_dynamic_where.add_condition(c(&task::task_status_id_).in(task_status_id_filter_));
       if (!person_id_filter_.empty())
         l_dynamic_where.add_condition(c(&assignees_table::person_id_).in(person_id_filter_));
-      auto l_t = l_sql.get_temporal_type_ids();
 
       if (!search_key_.empty()) {
         if (search_key_.starts_with("name_:"))

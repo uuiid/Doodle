@@ -8,6 +8,19 @@
 
 namespace doodle {
 
+enum class entity_category {
+  shot,
+  episode,
+  asset,
+};
+DOODLE_JSON_SERIALIZE_ENUM_STRICT(
+    entity_category, {
+                          {entity_category::shot, "shot"},
+                          {entity_category::episode, "episode"},
+                          {entity_category::asset, "asset"},
+                      }
+)
+
 struct DOODLE_CORE_API task_type_asset_type_link {
   std::int64_t id_;
   uuid asset_type_id_;
@@ -21,6 +34,7 @@ struct DOODLE_CORE_API asset_type {
   std::string description_;
   std::vector<uuid> task_types_;
   bool archived_;
+  entity_category entity_category_{entity_category::asset};
 
   constexpr static auto put_property_list() {
     return std::tuple{
@@ -28,6 +42,7 @@ struct DOODLE_CORE_API asset_type {
         std::pair{"short_name", &asset_type::short_name_},  //
         std::pair{"description", &asset_type::description_},  //
         std::pair{"archived", &asset_type::archived_},      //
+        std::pair{"entity_category", &asset_type::entity_category_},  //
         // task_types_ 经由 task_type_asset_type_link 表单独维护, 不在此列
     };
   }
@@ -35,10 +50,6 @@ struct DOODLE_CORE_API asset_type {
   constexpr static uuid get_shot_id() {
     // c8b65ac0-e0b7-4da5-b4d2-9b466be0788e
     return {{0xc8, 0xb6, 0x5a, 0xc0, 0xe0, 0xb7, 0x4d, 0xa5, 0xb4, 0xd2, 0x9b, 0x46, 0x6b, 0xe0, 0x78, 0x8e}};
-  }
-  constexpr static uuid get_episode_id() {
-    // 8a5067a7-f1d8-4954-9a1e-ac70738fa00d
-    return {{0x8a, 0x50, 0x67, 0xa7, 0xf1, 0xd8, 0x49, 0x54, 0x9a, 0x1e, 0xac, 0x70, 0x73, 0x8f, 0xa0, 0x0d}};
   }
   constexpr static uuid get_sequence_id() {
     // e00f8293-81d8-4f04-8309-a6c2e0f652ec
@@ -84,16 +95,11 @@ struct DOODLE_CORE_API asset_type {
     return {{0x6d, 0x9d, 0x69, 0xf0, 0x42, 0x69, 0x46, 0xfc, 0x9c, 0x26, 0xa7, 0xf7, 0xbf, 0x2f, 0x30, 0xe3}};
   }
   // AI资产
-  constexpr static uuid get_ai_id() {
+  constexpr static uuid get_ai_asset_id() {
     // 6461808e-5fc6-4182-b99a-44b7855249ed
     return {{0x64, 0x61, 0x80, 0x8e, 0x5f, 0xc6, 0x41, 0x82, 0xb9, 0x9a, 0x44, 0xb7, 0x85, 0x52, 0x49, 0xed}};
   }
-  // 半AI资产
-  constexpr static uuid get_half_ai_id() {
-    // 9c966068-cde6-433e-9a2c-b7235739716b
-    return {{0x9c, 0x96, 0x60, 0x68, 0xcd, 0xe6, 0x43, 0x3e, 0x9a, 0x2c, 0xb7, 0x23, 0x57, 0x39, 0x71, 0x6b}};
-  }
-  constexpr static std::array<asset_type, 13> get_all_constant();
+  constexpr static std::array<asset_type, 11> get_all_constant();
 
   // from json
   template <typename BasicJsonType>
@@ -103,6 +109,7 @@ struct DOODLE_CORE_API asset_type {
     if (j.contains("description") && j.at("description").is_string()) j.at("description").get_to(p.description_);
     if (j.contains("task_types")) j.at("task_types").get_to(p.task_types_);
     j.at("archived").get_to(p.archived_);
+    if (j.contains("entity_category")) j.at("entity_category").get_to(p.entity_category_);
   }
   // to json
   template <typename BasicJsonType>
@@ -116,15 +123,15 @@ struct DOODLE_CORE_API asset_type {
       j["description"] = p.description_;
     j["task_types"] = p.task_types_;
     j["archived"]   = p.archived_;
+    j["entity_category"] = p.entity_category_;
   }
 };
 
-constexpr std::array<asset_type, 13> asset_type::get_all_constant() {
+constexpr std::array<asset_type, 11> asset_type::get_all_constant() {
   // clang-format off
   return {
-      asset_type{.uuid_id_ = get_shot_id(),     .name_ = "Shot",     .short_name_ = "Shot", },
-      asset_type{.uuid_id_ = get_episode_id(),  .name_ = "Episode",  .short_name_ = "Episode", },
-      asset_type{.uuid_id_ = get_sequence_id(), .name_ = "Sequence", .short_name_ = "Sequence", },
+      asset_type{.uuid_id_ = get_shot_id(),     .name_ = "Shot",     .short_name_ = "Shot", .entity_category_ = entity_category::shot, },
+      asset_type{.uuid_id_ = get_sequence_id(), .name_ = "Sequence", .short_name_ = "Sequence", .entity_category_ = entity_category::episode, },
       asset_type{.uuid_id_ = get_concept_id(),  .name_ = "Concept",  .short_name_ = "Concept", },
       asset_type{.uuid_id_ = get_edit_id(),     .name_ = "Edit",     .short_name_ = "Edit", },
       asset_type{.uuid_id_ = get_scene_id(),    .name_ = "Scene",    .short_name_ = "Scene", },
@@ -133,9 +140,8 @@ constexpr std::array<asset_type, 13> asset_type::get_all_constant() {
       asset_type{.uuid_id_ = get_ground_id(),    .name_ = "场景", .short_name_ = "场景", },
       asset_type{.uuid_id_ = get_prop_id(),      .name_ = "道具", .short_name_ = "道具", },
       asset_type{.uuid_id_ = get_effect_id(),    .name_ = "特效", .short_name_ = "特效", },
-      asset_type{.uuid_id_ = get_ai_id(),        .name_ = "AI",   .short_name_ = "AI", },
-      asset_type{.uuid_id_ = get_half_ai_id(),   .name_ = "半AI", .short_name_ = "半AI", },
-      asset_type{.uuid_id_ = get_scene_asset_id(), .name_ = "场景资产", .short_name_ = "场景资产", },
+      asset_type{.uuid_id_ = get_ai_asset_id(),  .name_ = "AI资产", .short_name_ = "AI资产", },
+      asset_type{.uuid_id_ = get_scene_asset_id(), .name_ = "地编资产", .short_name_ = "地编资产", },
   };
   // clang-format on
 }

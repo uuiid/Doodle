@@ -478,8 +478,8 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_project_entities_casting, put) {
   person_.check_in_project(project_id_);
   auto l_sql = get_sqlite_database();
   auto l_ent = std::make_shared<entity>(l_sql.get_by_uuid<entity>(entity_id_));
-  if (l_ent->entity_type_id_ == l_sql.get_entity_type_by_name(std::string{doodle_config::entity_type_episode}).uuid_id_)
-    throw_exception(doodle_error{"不能将 Episode 作为实体类型进行操作"});
+  if (l_sql.get_by_uuid<asset_type>(l_ent->entity_type_id_).entity_category_ == entity_category::episode)
+    throw_exception(doodle_error{"不能将集数作为实体类型进行操作"});
   if (person_.is_outsourcer())
     DOODLE_CHICK_HTTP(
         l_sql.is_entity_outsourced(entity_id_, person_.person_.studio_id_, l_ent->parent_id_), unauthorized,

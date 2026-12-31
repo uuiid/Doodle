@@ -6,6 +6,7 @@
 
 #include "doodle_core/metadata/entity.h"
 #include <doodle_core/metadata/computer.h>
+#include <doodle_core/metadata/entity_type.h>
 #include <doodle_core/metadata/project.h>
 #include <doodle_core/metadata/scan_data_t.h>
 
@@ -78,7 +79,7 @@ class DOODLELIB_API sqlite_database {
   orm::session session_{};
 
  public:
-  std::vector<uuid> get_temporal_type_ids();
+  std::vector<uuid> get_entity_type_ids(entity_category in_category);
 
   explicit sqlite_database(strand_type in_strand, orm::session in_session)
       : strand_(std::move(in_strand)), session_(std::move(in_session)) {}

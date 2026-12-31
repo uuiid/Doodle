@@ -388,33 +388,9 @@ struct sequence_episode_for_playlist_t : base_playlist_t {
     j["episode_name"] = p.episode_name_;
   }
 };
-struct episode_for_playlist_t : base_playlist_t {
-  explicit episode_for_playlist_t(
-      const entity& in_episode_ent, const uuid& in_task_id,
-      const std::map<uuid, std::vector<preview_files_for_entity_t>>& in_v, const uuid& in_task_type_id
-  )
-      : base_playlist_t(in_episode_ent, in_task_id, in_v, in_task_type_id) {}
-
-  friend bool operator<(const episode_for_playlist_t& lhs, const episode_for_playlist_t& rhs) {
-    return static_cast<const base_playlist_t&>(lhs) < static_cast<const base_playlist_t&>(rhs);
-  }
-  friend bool operator<=(const episode_for_playlist_t& lhs, const episode_for_playlist_t& rhs) { return !(rhs < lhs); }
-  friend bool operator>(const episode_for_playlist_t& lhs, const episode_for_playlist_t& rhs) { return rhs < lhs; }
-  friend bool operator>=(const episode_for_playlist_t& lhs, const episode_for_playlist_t& rhs) { return !(lhs < rhs); }
-
-  // uuid sequence_id_;
-  // std::string sequence_name_;
-  // to_json
-  friend void to_json(nlohmann::json& j, const episode_for_playlist_t& p) {
-    to_json(j, static_cast<const base_playlist_t&>(p));
-    j["sequence_id"]   = "";
-    j["sequence_name"] = "";
-  }
-};
 struct temp_playlist_t {
   using playlist_variant_t = std::variant<
-      shot_for_playlist_t, asset_for_playlist_t, sequence_for_playlist_t, sequence_episode_for_playlist_t,
-      episode_for_playlist_t>;
+      shot_for_playlist_t, asset_for_playlist_t, sequence_for_playlist_t, sequence_episode_for_playlist_t>;
   std::vector<playlist_variant_t> playlist_;
 
   // to_json
@@ -446,17 +422,20 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_project_playlists_temp, post) {
   std::vector<entity> l_entts{};
   l_entts.reserve(l_tasks.size());
   for (auto&& i : l_tasks) l_entts.emplace_back(l_sql.get_by_uuid<entity>(i.entity_id_));
+  std::map<uuid, entity_category> l_type_categories{};
+  for (auto&& i : l_sql.get_all<asset_type>()) l_type_categories.emplace(i.uuid_id_, i.entity_category_);
 
   temp_playlist_t l_playlist{};
   for (auto&& i : l_entts) {
-    if (i.entity_type_id_ == asset_type::get_shot_id()) {
+    auto l_category = l_type_categories.at(i.entity_type_id_);
+    if (l_category == entity_category::shot) {
       l_playlist.playlist_.emplace_back(
           shot_for_playlist_t{
               l_sql.get_by_uuid<entity>(i.parent_id_), i, l_tasks[0].uuid_id_,
               l_sql.get_preview_files_for_entity(i.uuid_id_), l_tasks[0].task_type_id_
           }
       );
-    } else if (i.entity_type_id_ == asset_type::get_sequence_id()) {
+    } else if (l_category == entity_category::episode) {
       if (i.parent_id_.is_nil())
         l_playlist.playlist_.emplace_back(
             sequence_for_playlist_t{
@@ -470,13 +449,6 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_project_playlists_temp, post) {
                 l_sql.get_preview_files_for_entity(i.uuid_id_), l_tasks[0].task_type_id_
             }
         );
-
-    } else if (i.entity_type_id_ == asset_type::get_episode_id()) {
-      l_playlist.playlist_.emplace_back(
-          episode_for_playlist_t{
-              i, l_tasks[0].uuid_id_, l_sql.get_preview_files_for_entity(i.uuid_id_), l_tasks[0].task_type_id_
-          }
-      );
     } else {
       l_playlist.playlist_.emplace_back(
           asset_for_playlist_t{

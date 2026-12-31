@@ -25,6 +25,19 @@ DOODLE_JSON_SERIALIZE_ENUM_STRICT(
                     {entity_status::complete, "complete"},
                     {entity_status::canceled, "canceled"}}
 )
+
+enum class production_mode {
+  manual,
+  half_ai,
+  ai,
+};
+DOODLE_JSON_SERIALIZE_ENUM_STRICT(
+    production_mode, {
+                         {production_mode::manual, "manual"},
+                         {production_mode::half_ai, "half_ai"},
+                         {production_mode::ai, "ai"},
+                     }
+)
 /// 解算状态
 const constexpr std::bitset<2> simulation_status_none       = 0b00;
 const constexpr std::bitset<2> simulation_status_cloth      = 0b01;
@@ -282,6 +295,7 @@ struct DOODLE_CORE_API entity {
   uuid project_id_;
   /// 实体类型外键
   uuid entity_type_id_;
+  production_mode production_mode_{production_mode::manual};
   /// 父外键(未知)
   uuid parent_id_;
   /// 源外键(指向集数uuid)
@@ -299,6 +313,7 @@ struct DOODLE_CORE_API entity {
     return std::tuple{
         std::pair{"description", &entity::description_},                //
         std::pair{"entity_type_id", &entity::entity_type_id_},          //
+        std::pair{"production_mode", &entity::production_mode_},         //
         std::pair{"is_shared", &entity::is_shared_},                    //
         std::pair{"name", &entity::name_},                              //
         std::pair{"ready_for", &entity::ready_for_},                    //
@@ -325,6 +340,7 @@ struct DOODLE_CORE_API entity {
     j["status"]               = p.status_;
     j["project_id"]           = p.project_id_;
     j["entity_type_id"]       = p.entity_type_id_;
+    j["production_mode"]      = p.production_mode_;
     j["parent_id"]            = p.parent_id_;
     j["source_id"]            = p.source_id_;
     j["preview_file_id"]      = p.preview_file_id_;
@@ -338,6 +354,7 @@ struct DOODLE_CORE_API entity {
   friend void from_json(const nlohmann::json& j, entity& p) {
     if (j.contains("description")) j.at("description").get_to(p.description_);
     if (j.contains("entity_type_id")) j.at("entity_type_id").get_to(p.entity_type_id_);
+    if (j.contains("production_mode")) j.at("production_mode").get_to(p.production_mode_);
     if (j.contains("is_shared")) j.at("is_shared").get_to(p.is_shared_);
     if (j.contains("name")) j.at("name").get_to(p.name_);
     if (j.contains("ready_for") && !j.at("ready_for").is_null()) j.at("ready_for").get_to(p.ready_for_);

@@ -56,6 +56,7 @@ struct shots_with_tasks_result {
         nb_entities_out_(in_shot.nb_entities_out_),
         is_casting_standby_(in_shot.is_casting_standby_),
         entity_type_id_(in_shot.entity_type_id_),
+        production_mode_(in_shot.production_mode_),
         frame_in_(in_shot_extend.frame_in_),
         frame_out_(in_shot_extend.frame_out_),
         fps_(0) {}
@@ -77,6 +78,7 @@ struct shots_with_tasks_result {
   decltype(entity::nb_entities_out_) nb_entities_out_;
   decltype(entity::is_casting_standby_) is_casting_standby_;
   decltype(entity::entity_type_id_) entity_type_id_;
+  decltype(entity::production_mode_) production_mode_;
 
   decltype(entity_shot_extend::frame_in_) frame_in_;
   decltype(entity_shot_extend::frame_out_) frame_out_;
@@ -172,6 +174,7 @@ struct shots_with_tasks_result {
     j["nb_entities_out"]    = p.nb_entities_out_;
     j["is_casting_standby"] = p.is_casting_standby_;
     j["entity_type_id"]     = p.entity_type_id_;
+    j["production_mode"]    = p.production_mode_;
     j["tasks"]              = p.tasks_;
     auto&& l_data           = j["data"];
     l_data["fps"];
@@ -199,7 +202,7 @@ auto make_shots_with_tasks_result(const person& in_person, const boost::urls::ur
     if (key == "limit" && has) l_limit_ = std::stoi(value);
   }
   if (l_entity_type_id_.empty())
-    l_entity_type_id_ = {asset_type::get_shot_id(), asset_type::get_ai_id(), asset_type::get_half_ai_id()};
+    l_entity_type_id_ = get_sqlite_database().get_entity_type_ids(entity_category::shot);
 
   // 构建动态查询条件
   using namespace doodle::orm;
@@ -347,7 +350,11 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_project_shots, post) {
           select(l_sql)
               .columns(object<entity>())
               .from<entity>()
-              .where(c(&entity::name_) == l_args.name_ && c(&entity::parent_id_) == l_args.sequence_id_ && c(&entity::project_id_) == project_id_ && c(&entity::entity_type_id_) == l_shot_type_id)()
+              .where(
+                  c(&entity::name_) == l_args.name_ && c(&entity::parent_id_) == l_args.sequence_id_ &&
+                  c(&entity::project_id_) == project_id_ && c(&entity::entity_type_id_) == l_shot_type_id &&
+                  c(&entity::production_mode_) == production_mode::manual
+              )()
               .to_vector<entity>();
       !l_list.empty())
     co_return std::make_unique<http_body_json_t>((nlohmann::json{} = l_list.front()));
@@ -358,6 +365,7 @@ DOODLE_HTTP_FUN_OVERRIDE_IMPLEMENT(data_project_shots, post) {
       .nb_frames_      = l_args.nb_frames_,
       .project_id_     = project_id_,
       .entity_type_id_ = l_shot_type_id,
+      .production_mode_ = production_mode::manual,
       .parent_id_      = l_args.sequence_id_,
       .created_by_     = person_.person_.uuid_id_
   });

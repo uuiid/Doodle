@@ -111,6 +111,7 @@ struct sequences_with_tasks_result {
         description_(in_entity.description_),
         preview_file_id_(in_entity.preview_file_id_),
         canceled_(in_entity.canceled_),
+        production_mode_(in_entity.production_mode_),
         ji_du2_(in_extend_.ji_du2_),
         frame_in_(0),
         frame_out_(0),
@@ -123,6 +124,7 @@ struct sequences_with_tasks_result {
   decltype(entity::description_) description_;
   decltype(entity::preview_file_id_) preview_file_id_;
   decltype(entity::canceled_) canceled_;
+  decltype(entity::production_mode_) production_mode_;
   decltype(entity_episode_extend::ji_du2_) ji_du2_;
 
   std::int32_t frame_in_;
@@ -205,6 +207,7 @@ struct sequences_with_tasks_result {
     j["fps"]             = p.fps_ ? nlohmann::json{} = p.fps_ : nlohmann::json::object();
     j["preview_file_id"] = p.preview_file_id_;
     j["canceled"]        = p.canceled_;
+    j["production_mode"] = p.production_mode_;
     j["tasks"]           = p.tasks_;
     j["shot_count"]      = p.shot_count_;
   }
