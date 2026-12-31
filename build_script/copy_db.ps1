@@ -1,6 +1,7 @@
 param (
   [switch]$Backup,
   [switch]$Copy,
+  [switch]$Upgrade,
   [string]$Kitsu_Ip = "192.168.40.188"
 )
 
@@ -79,19 +80,22 @@ if (-not ($Backup -or $Copy)) {
   Write-Host "请指定要执行的功能:"
   Write-Host "  -Backup  调用服务器 /api/doodle/backup 备份数据库"
   Write-Host "  -Copy    复制服务器上最新的备份数据库到本地 $DataDestination"
-  Write-Host "示例: .\copy_db.ps1 -Backup ; .\copy_db.ps1 -Copy ; .\copy_db.ps1 -Backup -Copy"
+  Write-Host "  -Upgrade  将本地数据库升级到最新版本"
+  Write-Host "示例: .\copy_db.ps1 -Backup ; .\copy_db.ps1 -Copy ; .\copy_db.ps1 -Copy -Upgrade ; .\copy_db.ps1 -Backup -Copy -Upgrade"
   exit 1
 }
 
 if ($Backup) { Invoke-ServerBackup }
 if ($Copy) { Copy-LatestDatabase }
-Import-Module -Name $PSScriptRoot\DbUpgrade.psm1 -Force
+if ($Upgrade) {
+  Import-Module -Name $PSScriptRoot\DbUpgrade.psm1 -Force
 
-$Arguments = @{
-    UpgradeRoot  = (Convert-Path "$PSScriptRoot\..\script\sql_upgrade")
-    DatabasePath = (Convert-Path "E:\build\kitsu_new.db")
-    SqliteExe    = (Convert-Path "E:\build\sqlite3.exe")
-    SkipBackup   = $true
+  $Arguments = @{
+      UpgradeRoot  = (Convert-Path "$PSScriptRoot\..\script\sql_upgrade")
+      DatabasePath = (Convert-Path "E:\build\kitsu_new.db")
+      SqliteExe    = (Convert-Path "E:\build\sqlite3.exe")
+      SkipBackup   = $true
+  }
+  $Result = Invoke-DatabaseUpgrade @Arguments
+  Write-Host "版本 $($Result.From) -> $($Result.To)"
 }
-$Result = Invoke-DatabaseUpgrade @Arguments
-Write-Host "版本 $($Result.From) -> $($Result.To)"

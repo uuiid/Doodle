@@ -152,7 +152,7 @@
     },
     {
       "label": "copy db",
-      "detail": "复制数据库文件, 可选择只复制或先备份再复制",
+      "detail": "复制数据库文件, 可选择是否先备份以及是否升级数据库",
       "type": "shell",
       "command": "& '${workspaceFolder}/build_script/copy_db.ps1' ${input:copy_db_opt}",
       "args": [],
@@ -364,9 +364,11 @@
       "id": "copy_db_opt",
       "type": "pickString",
       "description": "选择数据库操作",
-      "default": "-Copy",
+      "default": "-Copy -Upgrade",
       "options": [
+        "-Copy -Upgrade",
         "-Copy",
+        "-Backup -Copy -Upgrade",
         "-Backup -Copy"
       ]
     },
